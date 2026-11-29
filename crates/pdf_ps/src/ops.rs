@@ -589,10 +589,37 @@ pub fn register(it: &mut Interp) {
         Ok(())
     });
     it.reg("def", |i| {
-        let v = i.pop()?;
+        let mut v = i.pop()?;
         let k = i.pop()?;
+        if let (Val::Name(n), Val::Arr(a)) = (&k.v, &v.v) {
+            if v.x && a.len == FILL16_LEN && i.names.get(*n) == b"fill16Incr" && proc_text(i, a, 0) == FILL16 {
+                if let Some(native) = i.names.lookup(b".fill16incr").and_then(|s| i.systemdict.name(s)) {
+                    v = native;
+                }
+            }
+        }
         let d = i.d.last().unwrap().clone();
         i.dict_put(&d, k, v)
+    });
+    it.reg(".fill16incr", |i| {
+        // start string: big-endian 16-bit numbers counting up from start.
+        i.need(2)?;
+        let (Some(start), Val::Str(s)) = (i.peek(1)?.num(), i.peek(0)?.v.clone()) else { return err("typecheck", "fill16Incr") };
+        {
+            let mut data = s.data.borrow_mut();
+            for k in 0..s.len / 2 {
+                let v = (k as f64 + start).trunc();
+                if !(0.0..65536.0).contains(&v) {
+                    return err("rangecheck", "fill16Incr");
+                }
+                let v = v as u32;
+                data[s.off + 2 * k] = (v >> 8) as u8;
+                data[s.off + 2 * k + 1] = v as u8;
+            }
+        }
+        i.pop()?;
+        i.pop()?;
+        Ok(())
     });
     it.reg("load", |i| {
         let k = i.pop()?;
@@ -1121,6 +1148,36 @@ pub fn fmt_real(r: f64) -> String {
     }
 }
 
+/// `fill16Incr` of the Microsoft PostScript driver's prolog. It fills the
+/// identity CIDMap of every font, 65536 entries, in a loop of some twenty
+/// operators per entry: nine tenths of the work of a text job. A procedure
+/// with exactly this body is replaced by an operator that does the same.
+const FILL16: &str = "dup length 2 div 1 sub 0 1 3 -1 roll { 2 mul 3 copy 3 copy dup 2 div 4 -1 roll add cvi -8 bitshift put dup 1 add exch 2 div 4 -1 roll add cvi 255 and put pop } for pop pop";
+const FILL16_LEN: usize = 15;
+
+/// A procedure as text, for comparing it with a known one.
+fn proc_text(i: &Interp, a: &Arr, depth: usize) -> String {
+    let mut out = String::new();
+    for o in a.to_vec() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        match &o.v {
+            Val::Arr(inner) if o.x && depth < 4 => {
+                out.push_str("{ ");
+                out.push_str(&proc_text(i, inner, depth + 1));
+                out.push_str(" }");
+            }
+            Val::Name(n) if !o.x => {
+                out.push('/');
+                out.push_str(&i.names.text(*n));
+            }
+            _ => out.push_str(&String::from_utf8_lossy(&to_text(i, &o))),
+        }
+    }
+    out
+}
+
 pub fn to_text(i: &Interp, o: &Obj) -> Vec<u8> {
     match &o.v {
         Val::Int(v) => v.to_string().into_bytes(),
@@ -1261,4 +1318,51 @@ fn op_filter(i: &mut Interp) -> R {
     };
     let f = i.new_filter(dec, under, pred);
     i.push(Obj::lit(Val::File(f)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(src: &str) -> Interp {
+        let mut it = Interp::new(&crate::Options::default(), src.len());
+        if let Err(f) = it.run_program(src.as_bytes().to_vec()) {
+            match f {
+                Flow::Err(n, d) => panic!("{n}: {d}"),
+                Flow::Fatal(e) => panic!("{e}"),
+                _ => panic!("program stopped"),
+            }
+        }
+        it
+    }
+
+    fn top_str(it: &Interp, n: usize) -> Vec<u8> {
+        match &it.o[it.o.len() - 1 - n].v {
+            Val::Str(s) => s.to_vec(),
+            _ => panic!("string expected"),
+        }
+    }
+
+    #[test]
+    fn the_native_fill16incr_does_what_the_procedure_does() {
+        let body = "{dup length 2 div 1 sub 0 1 3 -1 roll {2 mul 3 copy 3 copy dup 2 div 4 -1 roll add cvi -8 bitshift put dup 1 add exch 2 div 4 -1 roll add cvi 255 and put pop}for pop pop}";
+        // Under another name the procedure is interpreted.
+        let src = format!("/slow {body} bind def /fill16Incr {body} bind def /a 600 string def /b 600 string def /c 7 string def /d 7 string def 250 a slow 250 b fill16Incr 65000 c slow 65000 d fill16Incr /fill16Incr load xcheck a b c d");
+        let it = run(&src);
+        assert_eq!(top_str(&it, 3), top_str(&it, 2));
+        assert_eq!(top_str(&it, 1), top_str(&it, 0));
+        assert_eq!(&top_str(&it, 2)[..4], [0, 250, 0, 251]);
+        assert_eq!(it.o.len(), 5, "both leave nothing on the stack");
+        // The replaced procedure is an operator, the other one still a procedure.
+        let slow = it.n_lookup("slow").unwrap();
+        assert!(matches!(slow.v, Val::Arr(_)));
+        let fast = it.n_lookup("fill16Incr").unwrap();
+        assert!(matches!(fast.v, Val::Op(_)));
+    }
+
+    #[test]
+    fn a_different_fill16incr_stays_a_procedure() {
+        let it = run("/fill16Incr {pop pop} bind def /fill16Incr load");
+        assert!(matches!(it.o.last().unwrap().v, Val::Arr(_)));
+    }
 }

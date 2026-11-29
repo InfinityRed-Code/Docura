@@ -27,7 +27,11 @@ fn checksum(b: &[u8]) -> u32 {
 /// given, `glyf` and `loca` are built from it (glyphs without data are
 /// empty), otherwise the tables must contain them.
 pub fn build(tables: &BTreeMap<[u8; 4], Vec<u8>>, glyphs: Option<&HashMap<u32, Vec<u8>>>, num_glyphs: usize) -> Vec<u8> {
-    let mut t: BTreeMap<[u8; 4], Vec<u8>> = tables.iter().filter(|(k, _)| !matches!(&k[..], b"gdir" | b"DSIG")).map(|(k, v)| (*k, v.clone())).collect();
+    // What a PDF viewer needs of an embedded TrueType font, nothing else
+    // (drivers also send kerning, layout and vertical metrics tables, which
+    // for a CJK font are megabytes).
+    let keep = |k: &[u8; 4]| matches!(&k[..], b"head" | b"hhea" | b"maxp" | b"hmtx" | b"cvt " | b"fpgm" | b"prep" | b"glyf" | b"loca" | b"cmap" | b"OS/2" | b"post" | b"name");
+    let mut t: BTreeMap<[u8; 4], Vec<u8>> = tables.iter().filter(|(k, _)| keep(k)).map(|(k, v)| (*k, v.clone())).collect();
     if let Some(g) = glyphs {
         let mut glyf = Vec::new();
         let mut loca = Vec::with_capacity((num_glyphs + 1) * 4);

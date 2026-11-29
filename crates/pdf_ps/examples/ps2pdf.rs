@@ -35,8 +35,15 @@ fn one(input: &Path, output: &Path, opts: &pdf_ps::Options) -> bool {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let opts = pdf_ps::Options { fonts: Some(Arc::new(pdf_ps::DirFonts::system())), ..Default::default() };
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // `--no-fonts`: do not look up installed fonts (text is then not
+    // searchable where the job carries no character codes).
+    let no_fonts = args.iter().any(|a| a == "--no-fonts");
+    args.retain(|a| a != "--no-fonts");
+    let mut opts = pdf_ps::Options::default();
+    if !no_fonts {
+        opts.fonts = Some(Arc::new(pdf_ps::DirFonts::system()));
+    }
     let ok = match args.as_slice() {
         [flag, dir, out] if flag == "--dir" => {
             let _ = std::fs::create_dir_all(out);

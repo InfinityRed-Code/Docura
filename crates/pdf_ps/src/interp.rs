@@ -318,6 +318,12 @@ impl Interp {
         self.d.iter().rev().find_map(|d| d.get(k))
     }
 
+    /// The value of a name, when both the name and a definition exist.
+    #[cfg(test)]
+    pub fn n_lookup(&self, name: &str) -> Option<Obj> {
+        self.lookup_opt(self.names.lookup(name.as_bytes())?)
+    }
+
     pub fn lookup(&self, s: Sym) -> R<Obj> {
         self.lookup_opt(s).ok_or_else(|| Flow::Err("undefined", self.names.text(s)))
     }

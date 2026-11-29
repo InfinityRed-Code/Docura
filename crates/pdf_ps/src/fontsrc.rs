@@ -53,6 +53,9 @@ impl DirFonts {
             v.push(env("WINDIR").unwrap_or_else(|| PathBuf::from(r"C:\Windows")).join("Fonts"));
             if let Some(l) = env("LOCALAPPDATA") {
                 v.push(l.join("Microsoft").join("Windows").join("Fonts"));
+                // Fonts Office downloads on demand (Aptos, its default font,
+                // is one of them); they are not installed for other programs.
+                v.push(l.join("Microsoft").join("FontCache"));
             }
         } else if cfg!(target_os = "macos") {
             v.push(PathBuf::from("/System/Library/Fonts"));
