@@ -19,22 +19,25 @@
     post    Ghostscript (PS) or pdf_reduce (PDF) on that file
     total   file + post = what the user waits for
 
-  Documents: GDI+ pages drawn here (text, fonts, photo, line drawing, mixed
-  paper sizes), Word and Excel through COM when installed (-Office), and the
-  PDFs of -PdfDir printed with Adobe Acrobat when installed.
+  The default printer of Windows is put back after every print job.
+
+  Documents: GDI+ pages drawn in this process (text, fonts, photo, line
+  drawing, a large-format bitmap as Docura's own printing sends it, mixed
+  paper sizes). Nothing here opens a window or starts another program: do not
+  add documents that drive Word, Excel, Acrobat or a browser, they pop up on
+  the screen of whoever sits at the computer.
 
   Needs: cargo build --release -p pdf_pdfa --example pdf_reduce
   Ghostscript is optional (without it the PS route has no "post" time).
 
   Usage (from the repository root):
-    powershell -ExecutionPolicy Bypass -File scripts\printer-bench.ps1 -Runs 5 -Office -PdfDir C:\some\pdfs
+    powershell -ExecutionPolicy Bypass -File scripts\printer-bench.ps1 -Runs 3
+    powershell -ExecutionPolicy Bypass -File scripts\printer-bench.ps1 -Runs 3 -Only "text-*,photo-a4"
 
   Keep this file ASCII-only (Windows PowerShell 5.1).
 #>
 param(
-    [int] $Runs = 5,
-    [switch] $Office,
-    [string] $PdfDir = '',
+    [int] $Runs = 3,
     [string] $BaseDir = (Join-Path $env:LOCALAPPDATA 'DocuraPrinterBench'),
     [string] $OutCsv = '',
     [string[]] $Only = @()
@@ -51,7 +54,6 @@ $TestPage  = Join-Path $Repo 'apps\desktop-tauri\src-tauri\testdata\print-testpa
 $Reduce    = Join-Path $Repo 'target\release\examples\pdf_reduce.exe'
 if (-not (Test-Path $Reduce)) { throw "build it first: cargo build --release -p pdf_pdfa --example pdf_reduce" }
 $Gs = Get-ChildItem 'C:\Program Files\gs\*\bin\gswin64c.exe' -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1 -ExpandProperty FullName
-$Acrobat = @('C:\Program Files\Adobe\Acrobat DC\Acrobat\Acrobat.exe', 'C:\Program Files (x86)\Adobe\Acrobat Reader DC\Reader\AcroRd32.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
 
 $Queues = @(
     @{ Key = 'PS';  Name = 'Docura Bench PS';  Dir = (Join-Path $BaseDir 'ps');  Port = 'docura-spool.ps' },
@@ -174,79 +176,54 @@ function Print-Drawing([string] $Printer) {
     $doc.Print()
 }
 
-# --- documents from other programs -------------------------------------------
-
-$script:Word = $null; $script:WordDoc = $null
-function Print-Word([string] $Printer) {
-    if (-not $script:Word) {
-        $script:Word = New-Object -ComObject Word.Application
-        $script:Word.Visible = $false
-        $script:WordDoc = $script:Word.Documents.Add()
-        $sel = $script:Word.Selection
-        for ($p = 1; $p -le 5; $p++) {
-            $sel.Style = 'Heading 1'; $sel.TypeText("Abschnitt $p"); $sel.TypeParagraph()
-            for ($i = 0; $i -lt 12; $i++) { $sel.TypeText($Lorem * 4); $sel.TypeParagraph() }
-            if ($p -lt 5) { $sel.InsertBreak(7) }
+$script:Plan = $null
+function Print-Raster([string] $Printer) {
+    # A large sheet sent as one bitmap, the way Docura prints a page (PDFium
+    # renders it, at most 4000 pixels wide): A0 landscape where the driver
+    # offers it.
+    if (-not $script:Plan) {
+        $bmp = New-Object System.Drawing.Bitmap(4000, 2828, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+        $g = [System.Drawing.Graphics]::FromImage($bmp)
+        $g.Clear([System.Drawing.Color]::White)
+        $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::Black, 2)
+        $font = New-Object System.Drawing.Font('Arial', 14)
+        $rnd = New-Object System.Random(5)
+        for ($i = 0; $i -lt 3000; $i++) {
+            $x = $rnd.Next(60, 3900); $y = $rnd.Next(60, 2760)
+            $g.DrawLine($pen, $x, $y, $x + $rnd.Next(-200, 200), $y + $rnd.Next(-200, 200))
+            if ($i % 40 -eq 0) { $g.DrawString("Achse $i", $font, [System.Drawing.Brushes]::Black, $x, $y) }
         }
+        $g.Dispose()
+        $script:Plan = $bmp
     }
-    # Word's own printer, not the default printer of Windows.
-    $wb = $script:Word.WordBasic
-    [void] $wb.GetType().InvokeMember('FilePrintSetup', 'InvokeMethod', $null, $wb, @($Printer, 1), $null, $null, @('Printer', 'DoNotSetAsSysDefault'))
-    $script:WordDoc.PrintOut($false)
+    $doc = New-PrintDocument $Printer 'Bench Plan' 'ISOA0' $true
+    $doc.add_PrintPage({
+        param($s, $e)
+        $e.Graphics.DrawImage($script:Plan, $e.PageBounds)
+        $e.HasMorePages = $false
+    })
+    $doc.Print()
 }
 
-$script:Excel = $null; $script:Sheet = $null
-function Print-Excel([string] $Printer) {
-    if (-not $script:Excel) {
-        $script:Excel = New-Object -ComObject Excel.Application
-        $script:Excel.Visible = $false
-        $script:Excel.DisplayAlerts = $false
-        $book = $script:Excel.Workbooks.Add()
-        $script:Sheet = $book.Worksheets.Item(1)
-        $values = New-Object 'object[,]' 200, 8
-        for ($r = 0; $r -lt 200; $r++) { for ($c = 0; $c -lt 8; $c++) { $values[$r, $c] = if ($c -eq 0) { "Position $r" } else { ($r + 1) * ($c + 3) * 1.19 } } }
-        $script:Sheet.Range('A1').Resize(200, 8).Value2 = $values
-        $script:Sheet.Range('A1').Resize(200, 8).Borders.LineStyle = 1
-    }
-    $m = [Type]::Missing
-    $script:Sheet.PrintOut($m, $m, 1, $false, $Printer)
+# With "Let Windows manage my default printer" Windows makes the printer of
+# the last print job the default printer, here a test queue. Remember the
+# default before printing and put it back right after.
+Add-Type -Namespace Docura -Name Spooler -MemberDefinition @'
+[DllImport("winspool.drv", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern bool GetDefaultPrinter(System.Text.StringBuilder name, ref int size);
+[DllImport("winspool.drv", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern bool SetDefaultPrinter(string name);
+'@
+
+function Get-DefaultPrinterName {
+    $size = 512
+    $name = New-Object System.Text.StringBuilder $size
+    if ([Docura.Spooler]::GetDefaultPrinter($name, [ref] $size)) { return $name.ToString() }
+    return ''
 }
 
-function Close-Office {
-    if ($script:WordDoc) { $script:WordDoc.Close($false) }
-    if ($script:Word) { $script:Word.Quit(); [void][Runtime.InteropServices.Marshal]::ReleaseComObject($script:Word) }
-    if ($script:Excel) { $script:Excel.Workbooks | ForEach-Object { $_.Close($false) }; $script:Excel.Quit(); [void][Runtime.InteropServices.Marshal]::ReleaseComObject($script:Excel) }
-    $script:Word = $null; $script:Excel = $null
-}
-
-# With "Let Windows manage my default printer" the last printer used becomes
-# the default, here a test queue. Windows goes back when the queue is removed;
-# make sure of it.
-function Restore-DefaultPrinter {
-    $now = (Get-CimInstance Win32_Printer -Filter 'Default = TRUE').Name
-    if ($script:DefaultPrinter -and $now -ne $script:DefaultPrinter) {
-        $old = Get-CimInstance Win32_Printer | Where-Object Name -eq $script:DefaultPrinter
-        if ($old) { [void](Invoke-CimMethod -InputObject $old -MethodName SetDefaultPrinter) }
-        Write-Warning "default printer was '$now' after the run; set back to '$script:DefaultPrinter'"
-    }
-}
-
-$script:AcrobatStarted = @()
-function Print-Acrobat([string] $Printer, [string] $Pdf) {
-    # /t prints with Acrobat's stored print settings and leaves it running.
-    $before = @(Get-Process Acrobat, AcroRd32 -ErrorAction SilentlyContinue | ForEach-Object Id)
-    Start-Process -FilePath $Acrobat -ArgumentList '/n', '/s', '/o', '/h', '/t', "`"$Pdf`"", "`"$Printer`""
-    Start-Sleep -Milliseconds 300
-    $script:AcrobatStarted += @(Get-Process Acrobat, AcroRd32 -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id } | ForEach-Object Id)
-}
-
-function Close-Acrobat {
-    # Only the processes started here.
-    for ($i = 0; $i -lt 3; $i++) {
-        foreach ($id in ($script:AcrobatStarted | Select-Object -Unique)) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
-        Start-Sleep -Milliseconds 300
-    }
-    $script:AcrobatStarted = @()
+function Restore-DefaultPrinter([string] $Name) {
+    if ($Name -and (Get-DefaultPrinterName) -ne $Name) { [void][Docura.Spooler]::SetDefaultPrinter($Name) }
 }
 
 # --- measuring ---------------------------------------------------------------
@@ -256,7 +233,7 @@ function Measure-Job($Queue, [scriptblock] $Print, [int] $TimeoutSec = 180) {
     $job = Join-Path (Split-Path $port) ('job-' + [Guid]::NewGuid().ToString('N') + [IO.Path]::GetExtension($port))
     if (Test-Path -LiteralPath $port) { Remove-Item -LiteralPath $port -Force }
     $sw = [Diagnostics.Stopwatch]::StartNew()
-    & $Print $Queue.Name
+    try { & $Print $Queue.Name } finally { Restore-DefaultPrinter $script:DefaultPrinter }
     $printMs = $sw.Elapsed.TotalMilliseconds
     # Complete = the spooler closed the file: renaming works (as in the app).
     while ($true) {
@@ -302,22 +279,10 @@ $Docs = [ordered]@{
     'text-10p-6fonts' = { param($p) Print-Text $p 10 @('Arial', 'Times New Roman', 'Segoe UI', 'Consolas', 'Calibri', 'Verdana') }
     'photo-a4'        = { param($p) Print-Photo $p }
     'drawing-a3'      = { param($p) Print-Drawing $p }
+    'raster-a0'       = { param($p) Print-Raster $p }
     'testpage-a4-a3-a0' = { param($p) & $TestPage -Printer $p -JobName 'Bench Testseite' }
 }
-if ($Office) {
-    $Docs['word-5p'] = { param($p) Print-Word $p }
-    $Docs['excel-200rows'] = { param($p) Print-Excel $p }
-}
-if ($PdfDir -and $Acrobat) {
-    $i = 0
-    foreach ($pdf in (Get-ChildItem -LiteralPath $PdfDir -Filter *.pdf | Sort-Object Length)) {
-        $i++
-        $path = $pdf.FullName
-        $Docs["acrobat-pdf$i-$([int]($pdf.Length / 1KB))k"] = [scriptblock]::Create("param(`$p) Print-Acrobat `$p '$($path.Replace("'", "''"))'")
-    }
-}
-
-$script:DefaultPrinter = (Get-CimInstance Win32_Printer -Filter 'Default = TRUE').Name
+$script:DefaultPrinter = Get-DefaultPrinterName
 $rows = @()
 try {
     Add-Queues
@@ -329,12 +294,7 @@ try {
         foreach ($q in $Queues) {
             $samples = @()
             try {
-                $count = $Runs
-                if ($name -like 'acrobat-*') { $count = [Math]::Min($Runs, 3) }
-                for ($r = 0; $r -lt $count; $r++) {
-                    $samples += Measure-Job $q $Docs[$name]
-                    if ($name -like 'acrobat-*') { Close-Acrobat }
-                }
+                for ($r = 0; $r -lt $Runs; $r++) { $samples += Measure-Job $q $Docs[$name] }
                 $row = [pscustomobject]@{
                     Doc = $name; Route = $q.Key; Runs = $samples.Count
                     PrintMs = [int](Get-Median ($samples | ForEach-Object Print))
@@ -346,7 +306,6 @@ try {
                     RawKiB = [int]($samples[-1].Raw / 1KB); OutKiB = [int]($samples[-1].Out / 1KB)
                 }
             } catch {
-                Close-Acrobat
                 Get-PrintJob -PrinterName $q.Name -ErrorAction SilentlyContinue | Remove-PrintJob -ErrorAction SilentlyContinue
                 $row = [pscustomobject]@{ Doc = $name; Route = $q.Key; Runs = 0; PrintMs = -1; FileMs = -1; PostMs = -1; TotalMs = -1; TotalMin = -1; TotalMax = -1; RawKiB = -1; OutKiB = -1 }
                 Write-Warning "$name on $($q.Key): $($_.Exception.Message)"
@@ -356,10 +315,8 @@ try {
         }
     }
 } finally {
-    try { Close-Office } catch { Write-Warning $_.Exception.Message }
-    Close-Acrobat
     Remove-Queues
-    Restore-DefaultPrinter
+    Restore-DefaultPrinter $script:DefaultPrinter
 }
 if ($OutCsv) { $rows | Export-Csv -LiteralPath $OutCsv -NoTypeInformation -Encoding UTF8 }
 Write-Host "Outputs of the last run of each document: $BaseDir\<route>\last"

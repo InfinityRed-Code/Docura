@@ -7,12 +7,18 @@
 ; without elevation, so the printer step always failed silently (#5).
 ;
 ; Install:   remove an old per-user install, ship Tesseract OCR (#6),
-;            register the "Docura PDF" virtual printer (#5), offer Ghostscript.
+;            register the "Docura PDF" virtual printer (#5) with the driver
+;            "Microsoft Print To PDF" that is part of Windows (#2).
 ; Update:    the same setup run over an installed copy (installer.nsi, our
 ;            template, sets $UpdateMode, #4): files are overwritten in place,
-;            Tesseract is replaced, the printer setup only checks/repairs the
-;            printer (never removes it), Ghostscript is not offered again.
+;            Tesseract is replaced, the printer setup checks/repairs the
+;            printer and switches a printer of version 1.4 or older (PostScript
+;            driver, needed Ghostscript) to the new driver. It never removes
+;            the printer.
 ; Uninstall: remove the printer, the Tesseract files and the setup script.
+;
+; Nothing here needs or offers Ghostscript any more (#2): it is an optional
+; fallback the app explains in its settings.
 
 !define DOCURA_PRINTER_NAME "Docura PDF"
 ; Evaluated here, at include time: inside the macros __FILEDIR__ would be the
@@ -31,7 +37,10 @@
 ; Run printer-setup.ps1 (installed to $INSTDIR) with -Action ACTION and leave
 ; its exit code in RESULT ("error" if PowerShell could not be started). The
 ; script logs to %ProgramData%\DocuraPDF\printer-setup.log; its stdout lands
-; in the installer's details list.
+; in the installer's details list. No mode is named: the script chooses the
+; PDF route, turns on the Windows feature "Microsoft Print to PDF" if it is
+; off (DISM, without asking and without restarting), and keeps the fallback
+; printer if that does not work (exit codes 2 and 3).
 !macro DocuraRunPrinterSetup ACTION RESULT
   !insertmacro DocuraPowerShellPath ${RESULT}
   nsExec::ExecToLog '"${RESULT}" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\printer-setup.ps1" -Action ${ACTION}'
@@ -127,29 +136,22 @@
   DetailPrint "Installing the virtual printer '${DOCURA_PRINTER_NAME}'"
   File "/oname=$INSTDIR\printer-setup.ps1" "${DOCURA_PRINTER_PS1}"
   !insertmacro DocuraRunPrinterSetup Install $R0
-  ${If} $R0 != 0
-    ReadEnvStr $R1 "ProgramData"
+  ReadEnvStr $R1 "ProgramData"
+  ; Every message box has a default answer (/SD): a silent install (/S)
+  ; never waits here.
+  ${If} $R0 == 0
+    DetailPrint "Virtual printer '${DOCURA_PRINTER_NAME}' installed"
+  ${ElseIf} $R0 == 3
+    DetailPrint "Virtual printer: 'Microsoft Print to PDF' was turned on but needs a restart of Windows; fallback printer in place. Log: $R1\DocuraPDF\printer-setup.log"
+    MessageBox MB_OK|MB_ICONINFORMATION "The Windows feature 'Microsoft Print to PDF', which the virtual printer '${DOCURA_PRINTER_NAME}' uses, was turned on, but Windows has to restart before it can be used.$\r$\n$\r$\nUntil then the printer works with the fallback driver, which needs Ghostscript to be installed. After the restart, open Docura PDF and choose Settings > Virtual printer > Switch printer (or run this installer again).$\r$\n$\r$\nDetails: $R1\DocuraPDF\printer-setup.log" /SD IDOK
+  ${ElseIf} $R0 == 2
+    DetailPrint "Virtual printer: 'Microsoft Print to PDF' could not be turned on; fallback printer in place. Log: $R1\DocuraPDF\printer-setup.log"
+    MessageBox MB_OK|MB_ICONEXCLAMATION "The Windows feature 'Microsoft Print to PDF', which the virtual printer '${DOCURA_PRINTER_NAME}' uses, could not be turned on.$\r$\n$\r$\nThe printer was set up with the fallback driver instead, which needs Ghostscript to be installed. To use the printer without Ghostscript, turn the feature on under 'Turn Windows features on or off', then open Docura PDF and choose Settings > Virtual printer > Switch printer.$\r$\n$\r$\nDetails: $R1\DocuraPDF\printer-setup.log" /SD IDOK
+  ${Else}
     DetailPrint "Virtual printer setup failed (exit code $R0). Log: $R1\DocuraPDF\printer-setup.log"
     MessageBox MB_OK|MB_ICONEXCLAMATION "The virtual printer '${DOCURA_PRINTER_NAME}' could not be installed (exit code $R0).$\r$\n$\r$\nDetails: $R1\DocuraPDF\printer-setup.log$\r$\n$\r$\nDocura PDF itself is installed. You can retry later in the app under Settings > Virtual printer > Install printer." /SD IDOK
-  ${Else}
-    DetailPrint "Virtual printer '${DOCURA_PRINTER_NAME}' installed"
   ${EndIf}
   Pop $R1
-  Pop $R0
-!macroend
-
-; Ghostscript converts the virtual printer's PostScript output (and PDF/A
-; exports). It is not bundled; offer the download page if it is missing.
-!macro DocuraOfferGhostscript
-  Push $R0
-  EnumRegKey $R0 HKLM "SOFTWARE\GPL Ghostscript" 0
-  ${If} $R0 == ""
-    MessageBox MB_YESNO|MB_ICONQUESTION \
-      "Docura PDF uses Ghostscript for PDF/A export and for the virtual printer.$\r$\n$\r$\nGhostscript was not detected. Open the official download page now?" \
-      /SD IDNO IDNO docura_skip_gs
-    ExecShell "open" "https://ghostscript.com/releases/gsdnld.html"
-    docura_skip_gs:
-  ${EndIf}
   Pop $R0
 !macroend
 
@@ -168,13 +170,9 @@
 
 !macro NSIS_HOOK_POSTINSTALL
   !insertmacro DocuraInstallTesseract
-  ; Install or, on an update, check and repair (printer-setup.ps1 is
-  ; idempotent and never removes a working printer).
+  ; Install or, on an update, check, repair and move to the current driver
+  ; (printer-setup.ps1 is idempotent and never removes a printer).
   !insertmacro DocuraInstallPrinter
-  ; Asked once, at the first installation.
-  ${If} $UpdateMode <> 1
-    !insertmacro DocuraOfferGhostscript
-  ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL

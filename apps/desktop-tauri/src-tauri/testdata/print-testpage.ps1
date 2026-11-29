@@ -9,6 +9,8 @@
   4 pt text, lines, a curve, a gradient and a transparent shape.
   -Pages N prints N pages of A4 only.
 
+  The default printer of Windows is the same after the script as before.
+
   Keep this file ASCII-only: Windows PowerShell 5.1 reads BOM-less scripts in
   the ANSI code page.
 #>
@@ -20,6 +22,27 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
+
+# With "Let Windows manage my default printer" Windows makes the printer of
+# the last print job the default printer, here a test queue. Remember the
+# default before printing and put it back right after.
+Add-Type -Namespace Docura -Name Spooler -MemberDefinition @'
+[DllImport("winspool.drv", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern bool GetDefaultPrinter(System.Text.StringBuilder name, ref int size);
+[DllImport("winspool.drv", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern bool SetDefaultPrinter(string name);
+'@
+
+function Get-DefaultPrinterName {
+    $size = 512
+    $name = New-Object System.Text.StringBuilder $size
+    if ([Docura.Spooler]::GetDefaultPrinter($name, [ref] $size)) { return $name.ToString() }
+    return ''
+}
+
+function Restore-DefaultPrinter([string] $Name) {
+    if ($Name -and (Get-DefaultPrinterName) -ne $Name) { [void][Docura.Spooler]::SetDefaultPrinter($Name) }
+}
 
 $doc = New-Object System.Drawing.Printing.PrintDocument
 $doc.PrinterSettings.PrinterName = $Printer
@@ -77,4 +100,5 @@ $doc.add_PrintPage({
     $e.HasMorePages = $script:page -lt $plan.Count
 })
 
-$doc.Print()
+$default = Get-DefaultPrinterName
+try { $doc.Print() } finally { Restore-DefaultPrinter $default }

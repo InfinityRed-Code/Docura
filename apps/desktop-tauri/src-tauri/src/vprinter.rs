@@ -15,11 +15,12 @@ pub const PDF_DRIVER: &str = "Microsoft Print To PDF";
 /// How a print job becomes a PDF.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
-    /// "Microsoft PS Class Driver" writes PostScript, Ghostscript converts
-    /// it (the way since the first version).
+    /// The fallback, for those who have Ghostscript installed: "Microsoft
+    /// PS Class Driver" writes PostScript, Ghostscript converts it (the
+    /// only way up to version 1.4).
     PostScript,
-    /// "Microsoft Print To PDF" writes the finished PDF to our port; the
-    /// app only post-processes it. No Ghostscript.
+    /// The standard: "Microsoft Print To PDF" writes the finished PDF to
+    /// our port; the app only post-processes it. No Ghostscript.
     Pdf,
 }
 
@@ -68,10 +69,10 @@ impl Route {
     }
 }
 
-static ROUTE: Mutex<Route> = Mutex::new(Route::PostScript);
+static ROUTE: Mutex<Route> = Mutex::new(Route::Pdf);
 
-/// Route the printer is installed with from now on. Jobs of both routes
-/// are processed whatever is set here.
+/// Route the printer is installed with (or switched to) from now on. Jobs
+/// of both routes are processed whatever is set here.
 pub fn set_route(route: Route) {
     *ROUTE.lock().unwrap() = route;
 }
@@ -302,6 +303,99 @@ fn title_from_job_name(job: &str) -> Option<String> {
     (!name.is_empty() && !EMPTY_JOB_NAMES.contains(&name)).then(|| name.to_string())
 }
 
+/// Longest file name (without ".pdf") made from a job name, in characters.
+const MAX_STEM_CHARS: usize = 120;
+
+/// Extensions of the documents people print: "Rechnung.docx" becomes
+/// "Rechnung.pdf", not "Rechnung.docx.pdf".
+const DOCUMENT_EXTENSIONS: [&str; 32] = [
+    "doc", "docx", "docm", "dot", "dotx", "rtf", "odt", "txt", "xls", "xlsx", "xlsm", "csv", "ods", "ppt", "pptx", "odp", "pdf", "htm", "html", "mht", "msg", "eml",
+    "xml", "vsd", "vsdx", "dwg", "dxf", "png", "jpg", "jpeg", "tif", "tiff",
+];
+
+/// Names Windows keeps for devices; no file may be called that.
+fn is_reserved_name(stem: &str) -> bool {
+    let base = stem.split('.').next().unwrap_or("").trim().to_ascii_uppercase();
+    let numbered = |prefix: &str| base.strip_prefix(prefix).is_some_and(|n| n.len() == 1 && n != "0" && n.chars().all(|c| c.is_ascii_digit()));
+    matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL") || numbered("COM") || numbered("LPT")
+}
+
+/// File name (without extension) for a document with this title: what
+/// Windows does not allow in file names is replaced, a document extension
+/// dropped. `None` when nothing usable is left.
+fn file_stem_from_title(title: &str) -> Option<String> {
+    let clean: String = title.chars().map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c }).collect();
+    let mut stem = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    if let Some((front, ext)) = stem.rsplit_once('.') {
+        if DOCUMENT_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()) && !front.trim().is_empty() {
+            stem = front.to_string();
+        }
+    }
+    let mut stem: String = stem.chars().take(MAX_STEM_CHARS).collect();
+    // Windows drops dots and blanks at the end of a name.
+    while stem.ends_with(['.', ' ']) {
+        stem.pop();
+    }
+    if stem.chars().all(|c| matches!(c, '_' | '.' | ' ' | '-')) {
+        return None;
+    }
+    if is_reserved_name(&stem) {
+        stem.insert(0, '_');
+    }
+    Some(stem)
+}
+
+/// Local date and time: year, month, day, hour, minute, second.
+type DateTime = (u32, u32, u32, u32, u32, u32);
+
+#[cfg(windows)]
+fn local_now() -> DateTime {
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    (t.wYear as u32, t.wMonth as u32, t.wDay as u32, t.wHour as u32, t.wMinute as u32, t.wSecond as u32)
+}
+
+#[cfg(not(windows))]
+fn local_now() -> DateTime {
+    // UTC: the printer only exists on Windows.
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let (days, rem) = (secs / 86400, secs % 86400);
+    let z = days as i64 + 719468;
+    let (era, doe) = (z.div_euclid(146097), z.rem_euclid(146097));
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
+    (y as u32, m as u32, d as u32, (rem / 3600) as u32, (rem % 3600 / 60) as u32, (rem % 60) as u32)
+}
+
+/// File name for a job whose name says nothing (and for the PostScript
+/// route, where the job name does not reach us).
+fn fallback_stem((y, mo, d, h, mi, s): DateTime) -> String {
+    format!("Docura PDF {y:04}-{mo:02}-{d:02} {h:02}.{mi:02}.{s:02}")
+}
+
+/// File name (without extension) for a job with this title.
+fn output_stem(title: Option<&str>, now: DateTime) -> String {
+    title.and_then(file_stem_from_title).unwrap_or_else(|| fallback_stem(now))
+}
+
+/// Create "`stem`.pdf" in `dir`, or "`stem` (2).pdf", "`stem` (3).pdf" …
+/// when that exists. The empty file reserves the name against other jobs.
+fn create_output(dir: &Path, stem: &str) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    for n in 1..=9999u32 {
+        let name = if n == 1 { format!("{stem}.pdf") } else { format!("{stem} ({n}).pdf") };
+        let path = dir.join(name);
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(_) => return Ok(path),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, format!("too many files named '{stem}'")))
+}
+
 /// `Producer` and `Creator` of PDFs from the PDF route.
 const PRODUCER: &str = "Docura PDF";
 const CREATOR: &str = "Docura PDF (virtual printer)";
@@ -339,10 +433,11 @@ fn postprocess_pdf(raw: &[u8], level: Option<&str>, convert: impl Fn(&[u8], &str
     Ok(job)
 }
 
-/// Post-process the claimed job file `work` and write the result to
-/// `out_pdf`. On failure the job file stays in the spool directory under a
-/// `failed-` name; an empty error means there was no job at all.
-fn finish_pdf_job(work: &Path, out_pdf: &Path, level: Option<&str>, convert: impl Fn(&[u8], &str) -> Result<Vec<u8>, String>) -> Result<PdfJob, String> {
+/// Post-process the claimed job file `work` and write the result into
+/// `out_dir`, named after the job (see `output_stem`). Returns the job and
+/// the file written. On failure the job file stays in the spool directory
+/// under a `failed-` name; an empty error means there was no job at all.
+fn finish_pdf_job(work: &Path, out_dir: &Path, level: Option<&str>, convert: impl Fn(&[u8], &str) -> Result<Vec<u8>, String>, now: DateTime) -> Result<(PdfJob, PathBuf), String> {
     let keep_failed = |why: String| {
         let name = work.file_name().and_then(|n| n.to_str()).unwrap_or("job.pdf.work");
         let dead = work.with_file_name(format!("failed-{}", name.trim_end_matches(".work")));
@@ -356,22 +451,22 @@ fn finish_pdf_job(work: &Path, out_pdf: &Path, level: Option<&str>, convert: imp
         return Err(String::new());
     }
     let job = postprocess_pdf(&raw, level, convert).map_err(keep_failed)?;
-    if let Some(dir) = out_pdf.parent() {
-        let _ = std::fs::create_dir_all(dir);
+    let out_pdf = create_output(out_dir, &output_stem(job.title.as_deref(), now)).map_err(|e| keep_failed(format!("{}: {e}", out_dir.display())))?;
+    if let Err(e) = std::fs::write(&out_pdf, &job.bytes) {
+        let _ = std::fs::remove_file(&out_pdf);
+        return Err(keep_failed(format!("{}: {e}", out_pdf.display())));
     }
-    std::fs::write(out_pdf, &job.bytes).map_err(|e| keep_failed(e.to_string()))?;
     let _ = std::fs::remove_file(work);
-    Ok(job)
+    Ok((job, out_pdf))
 }
 
 /// Worker for one claimed job of the PDF route.
 fn process_pdf(app: &AppHandle, work: &Path) {
-    let out_pdf = output_dir().join(format!("printed-{}.pdf", job_stamp()));
     let level = pdfa_default();
     let t = std::time::Instant::now();
     let convert = |bytes: &[u8], level: &str| crate::pdfa::convert_builtin(bytes, level, None).map(|(b, _)| b);
-    match finish_pdf_job(work, &out_pdf, level.as_deref(), convert) {
-        Ok(job) => {
+    match finish_pdf_job(work, &output_dir(), level.as_deref(), convert, local_now()) {
+        Ok((job, out_pdf)) => {
             if let Some(e) = &job.pdfa_error {
                 tracing::warn!("vprinter: PDF/A conversion failed: {e}");
             }
@@ -421,21 +516,21 @@ fn process_one(app: &AppHandle, ps: &Path) {
     if std::fs::rename(ps, &work).is_err() {
         return;
     }
-    let out_dir = output_dir();
-    let _ = std::fs::create_dir_all(&out_dir);
-    let out_pdf = out_dir.join(format!("printed-{stamp}.pdf"));
-
     let gs = match crate::find_ghostscript() {
         Some(g) => g,
         None => {
             let _ = std::fs::rename(&work, spool_dir().join(format!("failed-nogs-{stamp}.ps")));
-            let _ = app.emit(
-                "print-job-failed",
-                PrintJobFailed {
-                    message: "Ghostscript not installed — install it to process print jobs."
-                        .to_string(),
-                },
-            );
+            let _ = app.emit("print-job-failed", PrintJobFailed { message: NO_GHOSTSCRIPT.to_string() });
+            return;
+        }
+    };
+    // The job name does not get through PostScript ("%%Title: MSxpsPS"):
+    // the file is named after the time.
+    let out_pdf = match create_output(&output_dir(), &fallback_stem(local_now())) {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = std::fs::rename(&work, spool_dir().join(format!("failed-{stamp}.ps")));
+            let _ = app.emit("print-job-failed", PrintJobFailed { message: format!("Print job could not be saved: {e}") });
             return;
         }
     };
@@ -478,6 +573,8 @@ fn process_one(app: &AppHandle, ps: &Path) {
             );
         }
         other => {
+            // The name was only reserved.
+            let _ = std::fs::remove_file(&out_pdf);
             let dead = spool_dir().join(format!("failed-{stamp}.ps"));
             let _ = std::fs::rename(&work, &dead);
             let msg = format!("Ghostscript conversion failed: {other:?}");
@@ -486,6 +583,9 @@ fn process_one(app: &AppHandle, ps: &Path) {
         }
     }
 }
+
+/// A PostScript job arrived, but there is no Ghostscript to convert it.
+const NO_GHOSTSCRIPT: &str = "The printer uses the fallback route (PostScript), which needs Ghostscript, and Ghostscript is not installed. Switch the printer to \"Microsoft Print To PDF\" under Settings > Virtual printer, or install Ghostscript.";
 
 fn is_stable(p: &Path) -> bool {
     let s1 = std::fs::metadata(p).ok().map(|m| m.len()).unwrap_or(0);
@@ -528,43 +628,7 @@ pub async fn virtual_printer_status() -> VirtualPrinterInfo {
 pub async fn install_virtual_printer() -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
-        if route() == Route::Pdf {
-            return install_with_setup_script(Route::Pdf).await;
-        }
-        let port = port_path();
-        let spool = spool_dir();
-        std::fs::create_dir_all(&spool).map_err(|e| e.to_string())?;
-        std::fs::create_dir_all(output_dir()).map_err(|e| e.to_string())?;
-        let port_s = port.to_string_lossy().replace('\'', "''");
-        let spool_s = spool.to_string_lossy().replace('\'', "''");
-        let script = format!(
-            "$ErrorActionPreference='Stop'; \
-             New-Item -ItemType Directory -Force -Path '{spool}' | Out-Null; \
-             icacls '{spool}' /grant '*S-1-5-11:(OI)(CI)M' /grant '*S-1-5-18:(OI)(CI)F' /T | Out-Null; \
-             if (-not (Get-PrinterDriver -Name 'Microsoft PS Class Driver' -ErrorAction SilentlyContinue)) {{ \
-                try {{ Add-PrinterDriver -Name 'Microsoft PS Class Driver' }} \
-                catch {{ \
-                    $inf = Get-ChildItem 'C:\\Windows\\System32\\DriverStore\\FileRepository' -Filter 'prnms*.inf_amd64_*' -Directory | \
-                        ForEach-Object {{ Get-ChildItem $_.FullName -Filter '*.inf' -ErrorAction SilentlyContinue }} | \
-                        Where-Object {{ (Get-Content $_.FullName -Raw -ErrorAction SilentlyContinue) -match 'Microsoft PS Class Driver' }} | \
-                        Select-Object -First 1 -ExpandProperty FullName; \
-                    if ($inf) {{ pnputil /add-driver $inf /install | Out-Null; Add-PrinterDriver -Name 'Microsoft PS Class Driver' }} \
-                    else {{ throw 'Microsoft PS Class Driver not found in DriverStore' }} \
-                }} \
-             }}; \
-             if (-not (Get-PrinterPort -Name '{port}' -ErrorAction SilentlyContinue)) {{ Add-PrinterPort -Name '{port}' }}; \
-             if (-not (Get-Printer -Name '{name}' -ErrorAction SilentlyContinue)) {{ Add-Printer -Name '{name}' -DriverName 'Microsoft PS Class Driver' -PortName '{port}' }}",
-            port = port_s,
-            spool = spool_s,
-            name = PRINTER_NAME,
-        );
-        run_powershell_elevated(&script).await?;
-        if !is_printer_installed().await.unwrap_or(false) {
-            return Err("Printer install ran but the 'Docura PDF' printer is not present. \
-                        Likely cause: 'Microsoft PS Class Driver' could not be registered. \
-                        Check Windows Event Log → System for PrintService errors.".to_string());
-        }
-        Ok(())
+        install_with_setup_script(route()).await
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -601,16 +665,6 @@ pub async fn open_print_output_folder(app: AppHandle) -> Result<(), String> {
     app.opener()
         .open_path(dir.to_string_lossy().to_string(), None::<&str>)
         .map_err(|e| e.to_string())
-}
-
-#[cfg(target_os = "windows")]
-async fn is_printer_installed() -> Result<bool, String> {
-    let name = PRINTER_NAME;
-    let script = format!(
-        "if (Get-Printer -Name '{name}' -ErrorAction SilentlyContinue) {{ 'yes' }} else {{ 'no' }}"
-    );
-    let out = run_powershell_capture(&script).await?;
-    Ok(out.trim() == "yes")
 }
 
 /// What the spooler knows about our printer and the PDF route's driver.
@@ -685,7 +739,9 @@ fn elevated_launcher(args: &[String]) -> String {
     )
 }
 
-/// Install (or switch) the printer for `route` with the setup script.
+/// Install the printer for `route`, or switch an installed one to it, with
+/// the setup script (elevated). For the PDF route the script turns on the
+/// Windows feature "Microsoft Print to PDF" if it is off.
 #[cfg(target_os = "windows")]
 async fn install_with_setup_script(route: Route) -> Result<(), String> {
     let script = setup_script_path().ok_or("printer-setup.ps1 is missing in the program directory; run the Docura PDF installer again")?;
@@ -696,12 +752,24 @@ async fn install_with_setup_script(route: Route) -> Result<(), String> {
     if state.installed && state.driver.as_deref() == Some(route.driver()) {
         return Ok(());
     }
+    Err(setup_error(route, &state, failed.as_deref()))
+}
+
+/// Why the setup script did not leave the printer on `route`.
+fn setup_error(route: Route, state: &PrinterState, launcher_error: Option<&str>) -> String {
     let log = spool_dir().with_file_name("printer-setup.log");
-    Err(match (state.pdf_driver, failed) {
-        (false, _) => format!("The Windows feature 'Microsoft Print to PDF' is turned off, so the driver '{}' is missing. Turn it on under 'Turn Windows features on or off' and try again.", route.driver()),
-        (true, Some(e)) if e.trim().is_empty() => "Elevation cancelled or failed".to_string(),
-        (true, _) => format!("Printer setup failed. Details: {}", log.display()),
-    })
+    if route == Route::Pdf && !state.pdf_driver {
+        return format!(
+            "The Windows feature 'Microsoft Print to PDF' could not be turned on (a restart of Windows may be pending), so the driver '{}' is missing. Restart Windows or turn the feature on under 'Turn Windows features on or off', then try again. Details: {}",
+            route.driver(),
+            log.display()
+        );
+    }
+    match launcher_error {
+        // Start-Process fails without output when the UAC prompt is declined.
+        Some(e) if !e.contains("exit=") => "The administrator prompt was declined or could not be shown.".to_string(),
+        _ => format!("Printer setup failed. Details: {}", log.display()),
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -788,7 +856,7 @@ mod tests {
         assert!(script.contains(&format!("[string] $PrinterName = '{PRINTER_NAME}'")));
         assert!(hooks.contains(&format!("!define DOCURA_PRINTER_NAME \"{PRINTER_NAME}\"")));
         assert!(script.contains(&format!("$PsDriver    = '{PS_DRIVER}'")));
-        assert!(script.contains(&format!("$PdfDriver   = '{PDF_DRIVER}'")));
+        assert!(script.contains(&format!("[string] $PdfDriver = '{PDF_DRIVER}'")));
 
         let name = |p: &Path| p.file_name().unwrap().to_string_lossy().into_owned();
         let spool = spool_dir();
@@ -797,10 +865,12 @@ mod tests {
         assert!(script.contains(&format!("Join-Path $BaseDir '{}'", name(&spool))));
         assert!(script.contains(&format!("$PsPort      = Join-Path $SpoolDir '{}'", name(&port_path()))));
         assert!(script.contains(&format!("$PdfPort     = Join-Path $SpoolDir '{}'", name(&pdf_port_path()))));
-        // The installer does not name a mode: it must stay the PostScript
-        // route until the default changes, and the script must know both.
-        assert!(script.contains("[string] $Mode = 'PostScript'"));
+        // The installer does not name a mode: the script decides (the PDF
+        // route, unless the fallback was chosen on this computer).
+        assert!(script.contains("[string] $Mode = 'Auto'"));
         assert!(!hooks.contains("-Mode"));
+        // Nothing asks for Ghostscript at install time any more.
+        assert!(!hooks.to_lowercase().contains("ghostscript.com") && !hooks.contains("DocuraOfferGhostscript"));
         for route in [Route::PostScript, Route::Pdf] {
             assert!(script.contains(&format!("'{}'", route.setup_mode())), "{route:?}");
             assert_eq!(Route::parse(route.id()), Some(route));
@@ -978,25 +1048,92 @@ mod tests {
         // A good job: written, job file gone.
         let work = spool.join("job-1.pdf.work");
         std::fs::write(&work, driver_pdf("Angebot")).unwrap();
-        let out = out_dir.join("printed-1.pdf");
-        let job = finish_pdf_job(&work, &out, None, no_pdfa).unwrap();
+        let (job, out) = finish_pdf_job(&work, &out_dir, None, no_pdfa, NOW).unwrap();
+        assert_eq!(out, out_dir.join("Angebot.pdf"), "named after the job");
         assert_eq!(std::fs::read(&out).unwrap(), job.bytes);
         assert_eq!(job.title.as_deref(), Some("Angebot"));
         assert!(!work.exists());
+        // The same job name again: a counter, the first file stays.
+        for n in [2, 3] {
+            std::fs::write(&work, driver_pdf("Microsoft Word - Angebot.docx")).unwrap();
+            let (_, again) = finish_pdf_job(&work, &out_dir, None, no_pdfa, NOW).unwrap();
+            assert_eq!(again, out_dir.join(format!("Angebot ({n}).pdf")));
+        }
+        assert_eq!(std::fs::read(&out).unwrap(), job.bytes);
+        // A job name that says nothing: named after the time.
+        std::fs::write(&work, driver_pdf("Print Document")).unwrap();
+        let (_, timed) = finish_pdf_job(&work, &out_dir, None, no_pdfa, NOW).unwrap();
+        assert_eq!(timed, out_dir.join("Docura PDF 2026-11-29 08.05.09.pdf"));
         // A cancelled job: empty file, silently removed.
+        let files = || std::fs::read_dir(&out_dir).unwrap().count();
+        let before = files();
         let work = spool.join("job-2.pdf.work");
         std::fs::write(&work, b"").unwrap();
-        assert_eq!(finish_pdf_job(&work, &out_dir.join("printed-2.pdf"), None, no_pdfa).unwrap_err(), "");
-        assert!(!work.exists() && !out_dir.join("printed-2.pdf").exists());
+        assert_eq!(finish_pdf_job(&work, &out_dir, None, no_pdfa, NOW).unwrap_err(), "");
+        assert!(!work.exists());
         // A broken job: kept for a look, nothing in the output folder.
         let work = spool.join("job-3.pdf.work");
         std::fs::write(&work, b"%PDF-1.7 cut off").unwrap();
-        let e = finish_pdf_job(&work, &out_dir.join("printed-3.pdf"), None, no_pdfa).unwrap_err();
+        let e = finish_pdf_job(&work, &out_dir, None, no_pdfa, NOW).unwrap_err();
         assert!(e.contains("incomplete PDF"), "{e}");
-        assert!(!work.exists() && spool.join("failed-job-3.pdf").exists() && !out_dir.join("printed-3.pdf").exists());
+        assert!(!work.exists() && spool.join("failed-job-3.pdf").exists());
         // No job file at all.
-        assert!(!finish_pdf_job(&spool.join("job-4.pdf.work"), &out, None, no_pdfa).unwrap_err().is_empty());
+        assert!(!finish_pdf_job(&spool.join("job-4.pdf.work"), &out_dir, None, no_pdfa, NOW).unwrap_err().is_empty());
+        assert_eq!(files(), before, "failed jobs leave nothing in the output folder");
+        // The output folder cannot be created (a file is in the way).
+        std::fs::write(spool.join("blocked"), b"").unwrap();
+        std::fs::write(&work, driver_pdf("Angebot")).unwrap();
+        assert!(finish_pdf_job(&work, &spool.join("blocked"), None, no_pdfa, NOW).is_err());
+        assert!(spool.join("failed-job-3.pdf").exists());
         std::fs::remove_dir_all(&spool).unwrap();
+    }
+
+    const NOW: DateTime = (2026, 11, 29, 8, 5, 9);
+
+    #[test]
+    fn output_files_are_named_after_the_job() {
+        let stem = |t: &str| file_stem_from_title(t);
+        assert_eq!(stem("Rechnung 4711").as_deref(), Some("Rechnung 4711"));
+        // Document extensions go, other dots stay.
+        assert_eq!(stem("Rechnung 4711.docx").as_deref(), Some("Rechnung 4711"));
+        assert_eq!(stem("Bericht.v2.XLSX").as_deref(), Some("Bericht.v2"));
+        assert_eq!(stem("Plan Rev. 3").as_deref(), Some("Plan Rev. 3"));
+        assert_eq!(stem(".docx").as_deref(), Some(".docx"), "an extension alone is the name");
+        // Characters Windows does not allow in file names, control characters.
+        assert_eq!(stem(r#"A<B>C:D"E/F\G|H?I*J"#).as_deref(), Some("A_B_C_D_E_F_G_H_I_J"));
+        assert_eq!(stem("https://example.com/a?b=1").as_deref(), Some("https___example.com_a_b=1"));
+        assert_eq!(stem("Zeile1\r\nZeile2\tEnde").as_deref(), Some("Zeile1__Zeile2_Ende"));
+        // Blanks collapse; dots and blanks at the end go.
+        assert_eq!(stem("  Viel   Platz  . . ").as_deref(), Some("Viel Platz"));
+        assert_eq!(stem("Umlaute äöüß € – ok").as_deref(), Some("Umlaute äöüß € – ok"));
+        // Device names.
+        for reserved in ["CON", "nul", "Com1", "LPT9", "aux.txt.bak"] {
+            assert_eq!(stem(reserved), Some(format!("_{reserved}")), "{reserved}");
+        }
+        assert_eq!(stem("COM0").as_deref(), Some("COM0"));
+        assert_eq!(stem("Console").as_deref(), Some("Console"));
+        // Long names are cut by characters, not bytes.
+        let long = "ä".repeat(300);
+        assert_eq!(stem(&long).unwrap().chars().count(), MAX_STEM_CHARS);
+        // Nothing usable.
+        for nothing in ["", "   ", "...", "???", "_ - _", "\u{1}\u{2}"] {
+            assert_eq!(stem(nothing), None, "{nothing:?}");
+        }
+        assert_eq!(output_stem(Some("Angebot.pdf"), NOW), "Angebot");
+        assert_eq!(output_stem(Some("???"), NOW), "Docura PDF 2026-11-29 08.05.09");
+        assert_eq!(output_stem(None, NOW), "Docura PDF 2026-11-29 08.05.09");
+        let (y, mo, d, h, mi, s) = local_now();
+        assert!(y >= 2026 && (1..=12).contains(&mo) && (1..=31).contains(&d) && h < 24 && mi < 60 && s < 61);
+
+        // Names are reserved, so two jobs at the same moment get two files.
+        let dir = temp_dir("names").join("new").join("folder");
+        assert_eq!(create_output(&dir, "A").unwrap(), dir.join("A.pdf"));
+        assert_eq!(create_output(&dir, "A").unwrap(), dir.join("A (2).pdf"));
+        assert_eq!(create_output(&dir, "a").unwrap(), dir.join("a (3).pdf"), "Windows file names ignore case");
+        std::fs::remove_file(dir.join("A (2).pdf")).unwrap();
+        assert_eq!(create_output(&dir, "A").unwrap(), dir.join("A (2).pdf"));
+        assert_eq!(std::fs::read(dir.join("A.pdf")).unwrap(), b"");
+        std::fs::remove_dir_all(dir.parent().unwrap().parent().unwrap()).unwrap();
     }
 
     #[test]
@@ -1017,6 +1154,15 @@ mod tests {
         assert!(elevated_launcher(&["a'b".to_string()]).contains(r#"'"a''b"'"#));
         // In the source tree of a debug build the script is found.
         assert_eq!(setup_script_path().is_some(), cfg!(debug_assertions));
+
+        // Why a setup did not work.
+        let no_driver = PrinterState { installed: false, driver: None, pdf_driver: false };
+        let with_driver = PrinterState { installed: false, driver: None, pdf_driver: true };
+        assert!(setup_error(Route::Pdf, &no_driver, None).contains("Microsoft Print to PDF"));
+        assert!(setup_error(Route::Pdf, &with_driver, Some("")).contains("declined"));
+        assert!(setup_error(Route::Pdf, &with_driver, Some("Write-Error: exit=1")).contains("printer-setup.log"));
+        assert!(setup_error(Route::PostScript, &no_driver, Some("exit=1")).contains("printer-setup.log"));
+        assert!(NO_GHOSTSCRIPT.contains("Microsoft Print To PDF"));
     }
 
     #[cfg(windows)]
@@ -1142,9 +1288,9 @@ mod tests {
         let work = queue.claim(1).remove(0);
         let raw = std::fs::read(&work).unwrap();
         assert!(is_complete_pdf(&raw), "a claimed file is complete");
-        let out = queue.base.join("out").join("printed.pdf");
-        let job = finish_pdf_job(&work, &out, None, no_pdfa).unwrap();
+        let (job, out) = finish_pdf_job(&work, &queue.base.join("out"), None, no_pdfa, NOW).unwrap();
         assert_eq!(job.title.as_deref(), Some("Docura Testdruck"));
+        assert_eq!(out, queue.base.join("out").join("Docura Testdruck.pdf"));
         assert!(job.bytes.len() * 2 < raw.len(), "fonts reduced: {} of {}", job.bytes.len(), raw.len());
         let doc = lopdf::Document::load_mem(&std::fs::read(&out).unwrap()).unwrap();
         let mm: Vec<(i64, i64)> = doc
@@ -1187,8 +1333,8 @@ mod tests {
             t.join().unwrap();
         }
         let mut titles = Vec::new();
-        for (i, work) in jobs.iter().enumerate() {
-            let job = finish_pdf_job(work, &queue.base.join("out").join(format!("job-{i}.pdf")), None, no_pdfa).unwrap();
+        for work in &jobs {
+            let (job, _) = finish_pdf_job(work, &queue.base.join("out"), None, no_pdfa, NOW).unwrap();
             assert_eq!(lopdf::Document::load_mem(&job.bytes).unwrap().get_pages().len(), 2);
             titles.push(job.title.unwrap());
         }
@@ -1203,13 +1349,108 @@ mod tests {
         assert_eq!(default_printer(), default);
     }
 
+    /// The setup script against the real spooler, on a queue under a test
+    /// name: new installation, update of a 1.4 printer, the fallback and
+    /// what happens when the Windows feature is missing (DISM itself is
+    /// simulated: `-FeatureResult`, driver name `-PdfDriver`).
+    ///
+    /// Adds a printer to this computer for the time of the test, so it only
+    /// runs when asked to: `DOCURA_PRINTER_E2E=1 cargo test -p desktop-tauri --lib e2e_`
+    #[cfg(windows)]
+    #[test]
+    fn e2e_setup_script_installs_switches_and_falls_back() {
+        if std::env::var("DOCURA_PRINTER_E2E").as_deref() != Ok("1") {
+            eprintln!("skipped: set DOCURA_PRINTER_E2E=1 to set up a test queue");
+            return;
+        }
+        // Dropped at the end, also when an assertion fails: removes the queue.
+        let queue = TestQueue { name: format!("Docura PDF Test S{}", std::process::id()), base: temp_dir("setup"), default_printer: default_printer() };
+        let run = |args: &[&str]| -> (i32, String) {
+            let out = std::process::Command::new("powershell.exe")
+                .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
+                .arg(TestQueue::setup_script())
+                .args(["-PrinterName", &queue.name, "-BaseDir", &queue.base.to_string_lossy()])
+                .args(args)
+                .env_remove("PSModulePath")
+                .output()
+                .unwrap();
+            (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).to_string())
+        };
+        // Driver and port file of the queue, "" when there is none.
+        let state = || powershell_command(&format!("Get-Printer -Name '{}' -ErrorAction SilentlyContinue | ForEach-Object {{ $_.DriverName + '|' + (Split-Path $_.PortName -Leaf) }}", queue.name));
+        let pdf = format!("{PDF_DRIVER}|{PDF_PORT_FILE}");
+        let ps = format!("{PS_DRIVER}|docura-spool.ps");
+        let chosen = || std::fs::read_to_string(queue.base.join("route.txt")).unwrap_or_default().trim().to_string();
+        const NO_DRIVER: [&str; 2] = ["-PdfDriver", "No Such PDF Driver"];
+
+        // A new installation: the PDF route, nothing remembered.
+        assert_eq!(run(&["-Action", "Install"]).0, 0);
+        assert_eq!(state(), pdf);
+        assert_eq!(chosen(), "");
+        // Again: nothing to do.
+        let (code, log) = run(&["-Action", "Install"]);
+        assert!(code == 0 && log.contains("already installed"), "{log}");
+        assert_eq!(run(&["-Action", "Uninstall"]).0, 0);
+        assert_eq!(state(), "");
+
+        // Version 1.4: a PostScript printer nobody chose. The update moves
+        // it to the PDF route and keeps the printer.
+        assert_eq!(run(&["-Action", "Install", "-Mode", "PostScript"]).0, 0);
+        std::fs::remove_file(queue.base.join("route.txt")).unwrap();
+        assert_eq!(state(), ps);
+        let (code, log) = run(&["-Action", "Install"]);
+        assert!(code == 0 && log.contains("switched to 'Microsoft Print To PDF'"), "{log}");
+        assert_eq!(state(), pdf);
+
+        // The fallback chosen in the app survives updates; switching back works.
+        assert_eq!(run(&["-Action", "Install", "-Mode", "PostScript"]).0, 0);
+        assert_eq!((state(), chosen()), (ps.clone(), "PostScript".to_string()));
+        assert_eq!(run(&["-Action", "Install"]).0, 0);
+        assert_eq!(state(), ps);
+        assert_eq!(run(&["-Action", "Install", "-Mode", "Pdf"]).0, 0);
+        assert_eq!((state(), chosen()), (pdf.clone(), "Pdf".to_string()));
+
+        // The Windows feature is off and cannot be turned on: the installer
+        // (Auto) still leaves a printer, the fallback, and says so.
+        assert_eq!(run(&["-Action", "Uninstall"]).0, 0);
+        let (code, log) = run(&["-Action", "Install", NO_DRIVER[0], NO_DRIVER[1], "-FeatureResult", "Failed"]);
+        assert!(code == 2 && log.contains("could not be turned on") && log.contains("fallback"), "{code}: {log}");
+        assert_eq!((state(), chosen()), (ps.clone(), String::new()));
+        // Turned on, restart pending.
+        let (code, log) = run(&["-Action", "Install", NO_DRIVER[0], NO_DRIVER[1], "-FeatureResult", "Restart"]);
+        assert!(code == 3 && log.contains("restart"), "{code}: {log}");
+        assert_eq!(state(), ps);
+        // After the restart the next run gets the PDF route.
+        assert_eq!(run(&["-Action", "Install"]).0, 0);
+        assert_eq!(state(), pdf);
+        // Asked for the PDF route by name (the app): an error, and the
+        // printer stays as it is.
+        let (code, log) = run(&["-Action", "Install", "-Mode", "Pdf", NO_DRIVER[0], NO_DRIVER[1], "-FeatureResult", "Failed"]);
+        assert!(code == 1 && log.contains("ERROR"), "{code}: {log}");
+        assert_eq!(state(), pdf);
+        // "Enabled" by DISM but the driver still does not show up.
+        let (code, _) = run(&["-Action", "Install", NO_DRIVER[0], NO_DRIVER[1], "-FeatureResult", "Enabled"]);
+        assert_eq!(code, 2);
+        assert_eq!(state(), ps);
+
+        // Everything is logged.
+        let log = std::fs::read_to_string(queue.base.join("printer-setup.log")).unwrap();
+        assert!(log.contains("Printing-PrintToPDFServices-Features") && log.contains("exit code 3"), "{log}");
+
+        // Uninstall removes the printer, both ports and the note.
+        assert_eq!(run(&["-Action", "Uninstall"]).0, 0);
+        assert_eq!((state(), chosen()), (String::new(), String::new()));
+        let ports = powershell_command(&format!("@(Get-PrinterPort | Where-Object Name -like '{}*').Count", queue.base.to_string_lossy()));
+        assert_eq!(ports, "0");
+    }
+
     #[test]
     fn route_setting() {
         // One test for the global: tests run in parallel.
-        assert_eq!(route(), Route::PostScript, "default");
-        set_route(Route::Pdf);
-        assert_eq!(route(), Route::Pdf);
+        assert_eq!(route(), Route::Pdf, "the standard needs no Ghostscript");
         set_route(Route::PostScript);
-        assert_eq!(route().id(), "postscript");
+        assert_eq!(route(), Route::PostScript);
+        set_route(Route::Pdf);
+        assert_eq!(route().id(), "pdf");
     }
 }

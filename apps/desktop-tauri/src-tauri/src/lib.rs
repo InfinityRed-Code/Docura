@@ -3561,8 +3561,9 @@ struct PersistedSettings {
     /// `"builtin"` (default) or `"ghostscript"` (previous converter).
     #[serde(default)]
     pdfa_engine: Option<String>,
-    /// How the virtual printer gets its PDF: `"postscript"` (default, with
-    /// Ghostscript) or `"pdf"` ("Microsoft Print To PDF", see vprinter.rs).
+    /// How the virtual printer gets its PDF: `"pdf"` (default, "Microsoft
+    /// Print To PDF") or `"postscript"` (fallback with Ghostscript), see
+    /// vprinter.rs.
     #[serde(default)]
     vprinter_route: Option<String>,
     /// "Keep images lossless": the built-in converter leaves photographs as
@@ -3639,7 +3640,7 @@ fn set_default_pdfa(state: tauri::State<'_, AppState>, level: String) -> Result<
 }
 
 fn vprinter_route_from_settings(s: &PersistedSettings) -> vprinter::Route {
-    s.vprinter_route.as_deref().and_then(vprinter::Route::parse).unwrap_or(vprinter::Route::PostScript)
+    s.vprinter_route.as_deref().and_then(vprinter::Route::parse).unwrap_or(vprinter::Route::Pdf)
 }
 
 #[tauri::command]
