@@ -90,6 +90,8 @@ pub enum PsError {
     NoPages,
     /// Writing the PDF failed.
     Output(String),
+    /// A defect of the converter itself (a panic that was caught).
+    Internal(String),
 }
 
 impl std::fmt::Display for PsError {
@@ -106,6 +108,7 @@ impl std::fmt::Display for PsError {
             }
             PsError::NoPages => write!(f, "the job has no pages"),
             PsError::Output(w) => write!(f, "cannot write the PDF: {w}"),
+            PsError::Internal(w) => write!(f, "internal error of the converter: {w}"),
         }
     }
 }
@@ -152,7 +155,20 @@ fn program(input: &[u8]) -> &[u8] {
 }
 
 /// Convert a PostScript job to PDF.
+///
+/// Never panics: a defect of the converter comes back as
+/// [`PsError::Internal`], so that one bad job cannot take the caller down.
 pub fn convert(input: &[u8], opts: &Options) -> Result<Output, PsError> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| convert_inner(input, opts))) {
+        Ok(r) => r,
+        Err(p) => {
+            let msg = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_else(|| "panic".into());
+            Err(PsError::Internal(msg))
+        }
+    }
+}
+
+fn convert_inner(input: &[u8], opts: &Options) -> Result<Output, PsError> {
     let body = program(input);
     let mut it = interp::Interp::new(opts, body.len());
     let run = it.run_program(body.to_vec());
@@ -162,8 +178,10 @@ pub fn convert(input: &[u8], opts: &Options) -> Result<Output, PsError> {
         Err(interp::Flow::Err(name, detail)) => {
             return Err(PsError::Program { error: name.to_string(), command: it.names.text(it.current_op), detail });
         }
-        // `quit`, or `stop` / `exit` outside any context: the job is over.
-        Err(interp::Flow::Quit) | Err(interp::Flow::Stop) | Err(interp::Flow::Exit) => {}
+        Err(interp::Flow::Quit) => {}
+        // `stop` or `exit` outside any context: the program gave up.
+        Err(interp::Flow::Stop) => return Err(PsError::Program { error: "stop".into(), command: it.names.text(it.current_op), detail: "stop outside a stopped context".into() }),
+        Err(interp::Flow::Exit) => return Err(PsError::Program { error: "invalidexit".into(), command: it.names.text(it.current_op), detail: String::new() }),
     }
     if it.g.pages.is_empty() {
         return Err(PsError::NoPages);

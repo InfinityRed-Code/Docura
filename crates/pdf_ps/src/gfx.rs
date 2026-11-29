@@ -178,7 +178,6 @@ impl Emitted {
 /// Text collected for one `BT … ET`.
 pub struct TextRun {
     pub font: usize,
-    pub wide: bool,
     pub mat: [f64; 4],
     pub origin: (f64, f64),
     inv: [f64; 4],
@@ -463,7 +462,7 @@ impl Canvas {
                 return;
             }
             let inv = [mat[3] / det, -mat[1] / det, -mat[2] / det, mat[0] / det];
-            self.text = Some(TextRun { font, wide, mat, origin, inv, cursor: 0.0, out: Vec::new(), open: false, tr });
+            self.text = Some(TextRun { font, mat, origin, inv, cursor: 0.0, out: Vec::new(), open: false, tr });
             tx = 0.0;
         }
         let t = self.text.as_mut().unwrap();

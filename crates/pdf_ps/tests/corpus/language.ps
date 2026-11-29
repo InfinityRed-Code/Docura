@@ -73,10 +73,10 @@ currentdict /d known check
 null type /nulltype eq and check
 {} xcheck [] xcheck not and /n cvx xcheck and (s) cvx cvlit xcheck not and check
 % save and restore bring the graphics state back
-/sv save def 5 setlinewidth 0.3 setgray sv restore currentlinewidth 1 eq currentgray 0 eq and check
+0.5 setgray 3 setlinewidth /sv save def 5 setlinewidth 0.3 setgray sv restore currentlinewidth 3 eq currentgray 0.5 eq and 1 setlinewidth check
 gsave 3 3 scale 10 10 moveto grestore matrix currentmatrix 0 get matrix defaultmatrix 0 get eq check
 % matrices
-gsave 10 20 translate 0 0 transform grestore 0 0 transform 3 -1 roll sub abs 20 sub abs 1e-3 lt 3 1 roll sub abs 10 sub abs 1e-3 lt and check
+gsave 10 20 translate 0 0 transform grestore itransform 20 sub abs 1e-3 lt exch 10 sub abs 1e-3 lt and check
 [2 0 0 2 5 5] [1 0 0 1 1 1] matrix concatmatrix aload pop 6 eq exch 6 eq and 5 1 roll pop pop pop pop check
 1 0 [0 1 -1 0 0 0] dtransform 1 eq exch 0 eq and check
 [2 0 0 4 0 0] matrix invertmatrix 3 get 0.25 eq check

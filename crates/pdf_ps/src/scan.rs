@@ -28,6 +28,22 @@ fn is_regular(c: u8) -> bool {
     !is_space(c) && !is_delim(c)
 }
 
+/// The position after the white-space character that ends a name or
+/// number at `j`: the scanner consumes it (a CR LF pair counts as one), so
+/// that data for `currentfile` can start on the next line. `None`: more
+/// input is needed to decide.
+fn after_token(buf: &[u8], j: usize, eof: bool) -> Option<usize> {
+    match buf.get(j) {
+        Some(13) => match buf.get(j + 1) {
+            Some(10) => Some(j + 2),
+            None if !eof => None,
+            _ => Some(j + 1),
+        },
+        Some(c) if is_space(*c) => Some(j + 1),
+        _ => Some(j),
+    }
+}
+
 /// Number syntax: integer, real, or radix number. `None`: it is a name.
 pub fn parse_number(t: &[u8]) -> Option<Tok> {
     let s = std::str::from_utf8(t).ok()?;
@@ -289,7 +305,8 @@ pub fn scan(buf: &[u8], pos: &mut usize, eof: bool, comment: &mut dyn FnMut(&[u8
             if j >= n && !eof {
                 return Ok(Tok::More);
             }
-            *pos = j;
+            let Some(end) = after_token(buf, j, eof) else { return Ok(Tok::More) };
+            *pos = end;
             Ok(Tok::Name { name: buf[start..j].to_vec(), lit: !imm, imm })
         }
         _ => {
@@ -300,7 +317,8 @@ pub fn scan(buf: &[u8], pos: &mut usize, eof: bool, comment: &mut dyn FnMut(&[u8
             if j >= n && !eof {
                 return Ok(Tok::More);
             }
-            *pos = j;
+            let Some(end) = after_token(buf, j, eof) else { return Ok(Tok::More) };
+            *pos = end;
             let t = &buf[i..j];
             Ok(parse_number(t).unwrap_or_else(|| Tok::Name { name: t.to_vec(), lit: false, imm: false }))
         }
