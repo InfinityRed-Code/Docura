@@ -2855,6 +2855,16 @@ struct PdfaArgs {
     lang: Option<String>,
 }
 
+/// Whether to convert with the built-in converter: always, unless the
+/// Ghostscript fallback was chosen and Ghostscript is installed.
+async fn use_builtin_pdfa() -> bool {
+    if pdfa::engine() == pdfa::PdfaEngine::Builtin {
+        return true;
+    }
+    let available = check_ghostscript().await.available;
+    pdfa::effective_engine(pdfa::engine(), available) == pdfa::PdfaEngine::Builtin
+}
+
 pub(crate) fn pdfa_flags_for(level: &str) -> Result<(&'static str, &'static str), String> {
     pdfa_flags(level)
 }
@@ -2888,7 +2898,7 @@ async fn save_as_pdfa(
     document: DocumentId,
     args: PdfaArgs,
 ) -> Result<pdfa::PdfaSaved, String> {
-    if pdfa::engine() == pdfa::PdfaEngine::Builtin {
+    if use_builtin_pdfa().await {
         let engine = state.engine.clone();
         let bytes = tokio::task::spawn_blocking(move || plain_document_bytes(&engine, document))
             .await
@@ -2980,7 +2990,7 @@ async fn convert_files_to_pdfa(
     if paths.is_empty() {
         return Err("convert_files_to_pdfa: no input files".into());
     }
-    if pdfa::engine() == pdfa::PdfaEngine::Builtin {
+    if use_builtin_pdfa().await {
         let dir_str = out_dir.clone();
         return tokio::task::spawn_blocking(move || -> Result<ConvertResult, String> {
             let t = std::time::Instant::now();

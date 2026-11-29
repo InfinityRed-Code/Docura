@@ -462,6 +462,11 @@ fn finish_pdf_job(work: &Path, out_dir: &Path, level: Option<&str>, convert: imp
 
 /// Worker for one claimed job of the PDF route.
 fn process_pdf(app: &AppHandle, work: &Path) {
+    // One job at a time: claiming must not wait for a job in work, but the
+    // jobs themselves have no reason to compete (and the PDF/A converter's
+    // fallback renderer is not made for it).
+    static ONE_JOB: Mutex<()> = Mutex::new(());
+    let _guard = ONE_JOB.lock().unwrap_or_else(|e| e.into_inner());
     let level = pdfa_default();
     let t = std::time::Instant::now();
     let convert = |bytes: &[u8], level: &str| crate::pdfa::convert_builtin(bytes, level, None).map(|(b, _)| b);
@@ -538,21 +543,9 @@ fn process_one(app: &AppHandle, ps: &Path) {
     // PostScript → PDF needs Ghostscript; PDF/A happens there only with the
     // Ghostscript engine, otherwise the built-in converter runs afterwards.
     let builtin = crate::pdfa::engine() == crate::pdfa::PdfaEngine::Builtin;
-    let mut cmd = std::process::Command::new(&gs);
-    cmd.args(["-dBATCH", "-dNOPAUSE", "-dQUIET", "-sDEVICE=pdfwrite"]);
-    if let Some(level) = pdfa_default().filter(|_| !builtin) {
-        if let Ok((val, _)) = crate::pdfa_flags_for(&level) {
-            cmd.arg(format!("-dPDFA={val}"));
-            cmd.arg("-dPDFACompatibilityPolicy=1");
-            cmd.arg("-sColorConversionStrategy=RGB");
-            cmd.arg("-sProcessColorModel=DeviceRGB");
-        }
-    }
-    cmd.arg(crate::gs_output_file_arg(&out_pdf.to_string_lossy()));
-    cmd.arg(&work);
-    let status = crate::no_window(&mut cmd).status();
-    match status {
-        Ok(s) if s.success() => {
+    let gs_pdfa = pdfa_default().filter(|_| !builtin).and_then(|level| crate::pdfa_flags_for(&level).ok()).map(|(val, _)| val);
+    match ghostscript_to_pdf(&gs, &work, &out_pdf, gs_pdfa) {
+        Ok(()) => {
             let _ = std::fs::remove_file(&work);
             if let (true, Some(level)) = (builtin, pdfa_default()) {
                 let converted = std::fs::read(&out_pdf)
@@ -572,15 +565,35 @@ fn process_one(app: &AppHandle, ps: &Path) {
                 },
             );
         }
-        other => {
+        Err(why) => {
             // The name was only reserved.
             let _ = std::fs::remove_file(&out_pdf);
             let dead = spool_dir().join(format!("failed-{stamp}.ps"));
             let _ = std::fs::rename(&work, &dead);
-            let msg = format!("Ghostscript conversion failed: {other:?}");
+            let msg = format!("Ghostscript conversion failed: {why}");
             tracing::warn!("{msg}");
             let _ = app.emit("print-job-failed", PrintJobFailed { message: msg });
         }
+    }
+}
+
+/// The fallback route's conversion: Ghostscript (`gs`) turns the PostScript
+/// job `ps` into `out_pdf`. `pdfa` is Ghostscript's `-dPDFA` value when it
+/// shall write PDF/A itself (the Ghostscript converter is chosen).
+fn ghostscript_to_pdf(gs: &str, ps: &Path, out_pdf: &Path, pdfa: Option<&str>) -> Result<(), String> {
+    let mut cmd = std::process::Command::new(gs);
+    cmd.args(["-dBATCH", "-dNOPAUSE", "-dQUIET", "-sDEVICE=pdfwrite"]);
+    if let Some(val) = pdfa {
+        cmd.arg(format!("-dPDFA={val}"));
+        cmd.arg("-dPDFACompatibilityPolicy=1");
+        cmd.arg("-sColorConversionStrategy=RGB");
+        cmd.arg("-sProcessColorModel=DeviceRGB");
+    }
+    cmd.arg(crate::gs_output_file_arg(&out_pdf.to_string_lossy()));
+    cmd.arg(ps);
+    match crate::no_window(&mut cmd).status() {
+        Ok(s) if s.success() => Ok(()),
+        other => Err(format!("{other:?}")),
     }
 }
 
@@ -1347,6 +1360,51 @@ mod tests {
         drop(queue);
         assert_eq!(powershell_command(&format!("[bool](Get-Printer -Name '{name}' -ErrorAction SilentlyContinue)")), "False");
         assert_eq!(default_printer(), default);
+    }
+
+    /// The fallback route against the real spooler and Ghostscript: a queue
+    /// with the PostScript driver, a GDI print job, conversion as in the
+    /// app. Needs Ghostscript; without it there is no fallback to test.
+    #[cfg(windows)]
+    #[test]
+    fn e2e_fallback_postscript_route() {
+        if std::env::var("DOCURA_PRINTER_E2E").as_deref() != Ok("1") {
+            eprintln!("skipped: set DOCURA_PRINTER_E2E=1 to print to a test queue");
+            return;
+        }
+        let Some(gs) = crate::find_ghostscript() else {
+            eprintln!("skipped: Ghostscript is not installed");
+            return;
+        };
+        let queue = TestQueue { name: format!("Docura PDF Test F{}", std::process::id()), base: temp_dir("fallback"), default_printer: default_printer() };
+        powershell(&TestQueue::setup_script(), &["-Action", "Install", "-Mode", "PostScript", "-PrinterName", &queue.name, "-BaseDir", &queue.base.to_string_lossy()]);
+        queue.print("Microsoft Word - Rueckfall", 2);
+        // The port file of this route, taken once the spooler is done with it.
+        let port = queue.spool().join("docura-spool.ps");
+        let start = std::time::Instant::now();
+        while !(port.exists() && is_stable(&port)) {
+            assert!(start.elapsed() < Duration::from_secs(120), "no PostScript job arrived");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(is_postscript_job(&port));
+        let ps = std::fs::read(&port).unwrap();
+        assert!(ps.windows(14).any(|w| w == b"%!PS-Adobe-3.0"));
+        // The job name does not get through: the file is named after the time.
+        assert!(!String::from_utf8_lossy(&ps[..ps.len().min(2000)]).contains("Rueckfall"));
+        let out = create_output(&queue.base.join("out"), &fallback_stem(NOW)).unwrap();
+        assert_eq!(out.file_name().unwrap().to_string_lossy(), "Docura PDF 2026-11-29 08.05.09.pdf");
+        ghostscript_to_pdf(&gs, &port, &out, None).unwrap();
+        let doc = lopdf::Document::load_mem(&std::fs::read(&out).unwrap()).unwrap();
+        assert_eq!(doc.get_pages().len(), 2);
+        // The same job as PDF/A written by Ghostscript itself.
+        let pdfa = queue.base.join("out").join("pdfa.pdf");
+        ghostscript_to_pdf(&gs, &port, &pdfa, Some("2")).unwrap();
+        assert!(String::from_utf8_lossy(&std::fs::read(&pdfa).unwrap()).contains("pdfaid:part"));
+        // A job Ghostscript cannot read is an error, not a broken PDF.
+        let junk = queue.base.join("junk.ps");
+        std::fs::write(&junk, b"%!PS\n(unbalanced").unwrap();
+        assert!(ghostscript_to_pdf(&gs, &junk, &queue.base.join("out").join("junk.pdf"), None).is_err());
+        assert!(ghostscript_to_pdf("no-such-ghostscript.exe", &port, &out, None).is_err());
     }
 
     /// The setup script against the real spooler, on a queue under a test

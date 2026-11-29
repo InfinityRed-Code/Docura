@@ -11,6 +11,14 @@ export type VirtualPrinterView = {
   installLabel: "btn.installPrinter" | "btn.switchPrinter";
   /** i18n keys of the warnings to show. */
   warnings: Array<"set.vpWarn" | "set.vpNoPdfDriver" | "set.vpSwitchHint">;
+  /**
+   * The fallback route (PostScript + Ghostscript) can be chosen: while
+   * Ghostscript is installed, or while it is what is chosen or installed
+   * (so the select can show it).
+   */
+  fallbackSelectable: boolean;
+  /** Tell where to get Ghostscript: the fallback is not available without it. */
+  showGhostscriptHint: boolean;
 };
 
 /**
@@ -24,7 +32,10 @@ export function effectiveRoute(info: VirtualPrinterInfo): "postscript" | "pdf" {
 
 export function virtualPrinterView(info: VirtualPrinterInfo): VirtualPrinterView {
   if (!info.supported) {
-    return { status: "vp.onlyWindows", ok: false, canInstall: false, canUninstall: false, installLabel: "btn.installPrinter", warnings: [] };
+    return {
+      status: "vp.onlyWindows", ok: false, canInstall: false, canUninstall: false, installLabel: "btn.installPrinter", warnings: [],
+      fallbackSelectable: false, showGhostscriptHint: false,
+    };
   }
   const chosen = info.route === "pdf" ? "pdf" : "postscript";
   // Installed with the driver of the other route: installing again switches it.
@@ -37,9 +48,12 @@ export function virtualPrinterView(info: VirtualPrinterInfo): VirtualPrinterView
   return {
     status: info.installed ? "vp.installed" : "vp.notInstalled",
     ok: info.installed,
-    canInstall: (!info.installed || mismatch) && !(chosen === "pdf" && !info.pdf_driver_available),
+    // Also without the PDF driver: the setup turns the Windows feature on.
+    canInstall: !info.installed || mismatch,
     canUninstall: info.installed,
     installLabel: mismatch ? "btn.switchPrinter" : "btn.installPrinter",
     warnings,
+    fallbackSelectable: info.ghostscript_available || chosen === "postscript" || (info.installed && info.installed_route === "postscript"),
+    showGhostscriptHint: !info.ghostscript_available,
   };
 }

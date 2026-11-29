@@ -328,12 +328,28 @@ async function refreshGhostscript() {
     state.gsInfo = await invoke<GhostscriptInfo>("check_ghostscript");
     const view = ghostscriptView(state.gsInfo);
     dom.gsStatusEl.textContent = t(view.key, view.params);
-    dom.gsStatusEl.style.color = view.ok ? OK_COLOR : BAD_COLOR;
+    // Not having Ghostscript is no fault: it is only an optional fallback.
+    dom.gsStatusEl.style.color = "";
     dom.gsInstallEl.classList.toggle("hidden", !view.showInstall);
+    applyGhostscriptAvailability();
   } catch (e) {
     dom.gsStatusEl.textContent = t("gs.error", { e: String(e) });
     dom.gsStatusEl.style.color = BAD_COLOR;
   }
+}
+
+/**
+ * The Ghostscript converter is a fallback that is only offered while
+ * Ghostscript is installed; without it the built-in converter is used,
+ * whatever was chosen before.
+ */
+function applyGhostscriptAvailability() {
+  for (const o of Array.from(dom.pdfaEngineEl.options)) {
+    if (o.value === "ghostscript") o.disabled = !state.gsInfo.available;
+  }
+  dom.pdfaEngineEl.value = isBuiltin() ? "builtin" : "ghostscript";
+  syncLevelSelect(dom.pdfaLevelEl);
+  syncLevelSelect(dom.convertLevelEl);
 }
 
 /** Save a PDF/A copy of the open document (Convert tab + Settings). */
@@ -386,7 +402,11 @@ async function refreshVirtualPrinter() {
     dom.vpUninstallBtn.disabled = !view.canUninstall;
     dom.vpRouteEl.disabled = !info.supported;
     if (!info.supported) return;
+    for (const o of Array.from(dom.vpRouteEl.options)) {
+      if (o.value === "postscript") o.disabled = !view.fallbackSelectable;
+    }
     dom.vpRouteEl.value = info.route;
+    dom.vpGsHintEl.classList.toggle("hidden", !view.showGhostscriptHint);
     dom.vpPathRowEl.textContent = t("vp.port", { path: info.port_path });
     dom.vpPathRowEl.classList.remove("hidden");
     dom.vpOutRowEl.textContent = t("vp.out", { path: info.output_dir });
@@ -604,10 +624,12 @@ export function initChrome() {
     if (sec) spy.observe(sec);
   });
   document.getElementById("gsRecheckBtn")!.addEventListener("click", () => void refreshGhostscript());
-  document.getElementById("gsLink")!.addEventListener("click", (e) => {
-    e.preventDefault();
-    void invoke("open_external", { url: "https://ghostscript.com/releases/gsdnld.html" });
-  });
+  for (const id of ["gsLink", "vpGsLink"]) {
+    document.getElementById(id)!.addEventListener("click", (e) => {
+      e.preventDefault();
+      void invoke("open_external", { url: "https://ghostscript.com/releases/gsdnld.html" });
+    });
+  }
   document.getElementById("pdfaSaveBtn")!.addEventListener("click", () => void runSaveAsPdfa());
   document.getElementById("pdfaSaveTabBtn")!.addEventListener("click", () => void runSaveAsPdfa());
 

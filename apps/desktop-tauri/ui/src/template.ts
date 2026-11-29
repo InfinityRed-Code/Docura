@@ -491,17 +491,17 @@ export function buildHtml(): string {
           </section>
           <section id="secPdfa" class="wmPanel settingsSection">
             <h3 style="margin:0 0 0.3rem 0;font-size:0.95rem;">${t("set.pdfaExport")}</h3>
-            <div id="gsStatus" style="font-size:0.85rem;color:var(--text-2);">${t("set.gsChecking")}</div>
-            <div id="gsInstall" class="hidden" style="font-size:0.85rem;">
-              ${t("set.gsNotFound")}
-              <a id="gsLink" href="https://ghostscript.com/releases/gsdnld.html" style="color:var(--accent);">ghostscript.com</a>.
-            </div>
             <label>${t("set.pdfaEngine")}
               <select id="pdfaEngine">
                 <option value="builtin" selected>${t("pdfa.engine.builtin")}</option>
-                <option value="ghostscript">${t("pdfa.engine.ghostscript")}</option>
+                <option value="ghostscript" disabled>${t("pdfa.engine.ghostscript")}</option>
               </select>
             </label>
+            <div id="gsStatus" style="font-size:0.78rem;color:var(--text-3);">${t("set.gsChecking")}</div>
+            <div id="gsInstall" class="hidden" style="font-size:0.78rem;color:var(--text-3);">
+              ${t("set.gsNotFound")}
+              <a id="gsLink" href="https://ghostscript.com/releases/gsdnld.html" style="color:var(--accent);">ghostscript.com</a>.
+            </div>
             <label>${t("set.defaultPdfaLevel")}
               <select id="pdfaLevel">${levelOptionsHtml("off", true)}</select>
             </label>
@@ -518,11 +518,15 @@ export function buildHtml(): string {
             <div id="vpWarn" class="hidden" style="font-size:0.8rem;color:#d98a8a;"></div>
             <label>${t("set.vpRoute")}
               <select id="vpRoute">
-                <option value="postscript" selected>${t("vp.route.postscript")}</option>
-                <option value="pdf">${t("vp.route.pdf")}</option>
+                <option value="pdf" selected>${t("vp.route.pdf")}</option>
+                <option value="postscript" disabled>${t("vp.route.postscript")}</option>
               </select>
             </label>
             <div style="font-size:0.75rem;color:var(--text-3);">${t("set.vpRouteHint")}</div>
+            <div id="vpGsHint" class="hidden" style="font-size:0.75rem;color:var(--text-3);">
+              ${t("set.vpGsHint")}
+              <a id="vpGsLink" href="https://ghostscript.com/releases/gsdnld.html" style="color:var(--accent);">ghostscript.com</a>.
+            </div>
             <div class="wmActions">
               <button id="vpInstallBtn">${t("btn.installPrinter")}</button>
               <button id="vpUninstallBtn">${t("btn.uninstallPrinter")}</button>

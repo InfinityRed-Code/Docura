@@ -11,7 +11,43 @@ scope each tag landed.
 
 ## [Unreleased]
 
+### Changed
+- **Nothing needs Ghostscript any more (#2).** The virtual printer "Docura
+  PDF" now uses the driver "Microsoft Print To PDF" that is part of Windows,
+  on a port of its own, instead of the PostScript driver whose output only
+  Ghostscript could read. What changes for users:
+  - Text in printed PDFs can be searched and copied (before: not at all),
+    paper sizes go from A6 to A0 (before: Letter and A4 only, larger pages
+    came out reduced or cut), pages have no unprintable margin, and the PDF
+    carries the name of the print job as its title.
+  - The file in `Documents\Docura PDF` is named after the print job, for
+    example `Rechnung 4711.pdf` (a counter is added when the name exists,
+    characters Windows does not allow are replaced); jobs without a usable
+    name get `Docura PDF <date> <time>.pdf`. Before: `printed-<number>.pdf`.
+  - Embedded fonts are reduced to what the pages show, so the files are
+    about as small as before (a three-page test document: 526 KiB from the
+    driver, 106 KiB delivered; the old route: 137 KiB).
+  - Printing takes longer until the PDF opens: about 1.1 to 2.2 times as
+    long in our measurements (one page of text 1.1 s before, 1.8 s now; ten
+    pages 4.5 s before, 5.8 s now). The time goes into Microsoft's driver,
+    which we cannot change; the app's own part is under 0.2 s.
+  - The installer switches an existing "Docura PDF" printer to the new
+    driver and keeps it. If the Windows feature "Microsoft Print to PDF" is
+    turned off, the installer turns it on; if that fails or needs a restart,
+    the printer stays on the previous driver and the installer says so.
+  - The installer no longer asks to download Ghostscript.
+- **Ghostscript is an optional fallback.** The previous print route
+  (PostScript driver + Ghostscript) and the Ghostscript PDF/A converter can
+  still be chosen in the settings, labelled as fallback, while Ghostscript is
+  installed; the settings link to its download page. Without Ghostscript the
+  built-in routes are used, whatever was chosen before. Settings > Virtual
+  printer > "Switch printer" changes the installed printer to the chosen
+  route.
+
 ### Fixed
+- **PDF/A export shrinks the fonts of PDFs printed with "Microsoft Print To
+  PDF".** That driver writes its font descriptors inline, which the size
+  reduction skipped; such files stayed up to five times larger than needed.
 - **Form fields scale with the page (#28).** The text in a form field had a
   fixed size on screen, whatever the zoom and whatever size the form asks
   for; boxes stayed behind for a moment after each zoom step; on rotated

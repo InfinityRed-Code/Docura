@@ -79,6 +79,7 @@ Archivierung (PDF/A) und systemweiter Print-to-PDF — das PDF24/Adobe-Kernstüc
 - [x] Spool-Watcher (notify-crate) mit Stabilitäts-Check → PS→PDF-Konvertierung via Ghostscript [C][S][X: notify]
 - [x] Automatisches Öffnen der gedruckten PDF in rustpdf (Tauri-Event) [U]
 - [x] NSIS-Installer mit Ghostscript-Hinweis und optionalem Druckertreiber-Setup [S]
+- [x] Virtueller Drucker ohne Ghostscript: Windows-Treiber „Microsoft Print To PDF“ auf eigenem Port, Nachbearbeitung in Rust (Schriften, Metadaten, Dateiname aus dem Jobnamen, PDF/A), PostScript + Ghostscript nur noch wählbarer Rückfall, Installer stellt bestehende Drucker um und fragt nicht mehr nach Ghostscript (#2, `docs/replace-ghostscript.md`) [C][S][U]
 - [x] `pdfium.dll` als Bundle-Resource (Offline-Install) [S]
 - [x] ACL-Einrichtung auf `%ProgramData%\rustpdf\spool` (SYSTEM Full + Authenticated Users Modify) [S]
 

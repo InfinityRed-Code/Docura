@@ -61,6 +61,15 @@ fn shared_pdfium() -> CoreResult<&'static Pdfium> {
     if let Some(p) = PDFIUM.get() {
         return Ok(&p.0);
     }
+    // One thread binds and initialises the library. Two at once would both
+    // initialise it, and dropping the copy that lost would shut the library
+    // down under the one in use (seen as a hang when two conversions started
+    // their fallback renderer at the same moment).
+    static INIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = INIT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(p) = PDFIUM.get() {
+        return Ok(&p.0);
+    }
     let bindings = bind_to_bundled().or_else(|_| {
         Pdfium::bind_to_system_library()
             .map_err(|e| CoreError::Engine(format!("pdfium system bind: {e}")))

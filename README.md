@@ -69,11 +69,16 @@ full inventory lives in [`docs/roadmap.md`](docs/roadmap.md).
   layer over the image, UI-driven language packs (`tessdata_fast`), image
   preprocessing (deskew / despeckle / contrast), batch OCR, and an auto-detect
   banner for text-less scans.
-- **Print to PDF.** Windows virtual printer (auto-installed PS class driver +
-  Ghostscript pipeline). Jobs dropped into a watched spool folder land back in
-  the reader automatically, as PDF/A when a default level is set. Optional
-  system-tray / autostart mode keeps the
-  spool watcher running in the background without an open window.
+- **Print to PDF, without Ghostscript.** The Windows virtual printer "Docura
+  PDF" uses the driver "Microsoft Print To PDF" that is part of Windows, on a
+  port of its own: text stays searchable, paper sizes go up to A0, nothing
+  else has to be installed. The app picks the finished PDF up, reduces the
+  embedded fonts to what the pages show, names the file after the print job
+  and opens it, as PDF/A when a default level is set. The route of earlier
+  versions (PostScript driver + Ghostscript) stays selectable as a fallback
+  while Ghostscript is installed. Optional system-tray / autostart mode keeps
+  the spool watcher running in the background without an open window.
+  Analysis, measurements and limits: `docs/replace-ghostscript.md`.
 - **3D PDFs.** 3D annotations with a U3D model (as written by Tekla, Allplan,
   MeshLab, LaTeX media9 and others) open in the page as an interactive view:
   orbit / pan / zoom, the file's saved views, render modes, lighting schemes,
@@ -141,9 +146,9 @@ Full detail in [`docs/architecture.md`](docs/architecture.md).
 - Node.js LTS + pnpm
 - Git
 - Windows: MSVC C++ Build Tools + Windows SDK + WebView2 runtime
-- Ghostscript (optional — only the virtual printer needs it, to read print
-  jobs; PDF/A export is built in). The settings dialog detects it and links
-  to the installer.
+- Ghostscript (optional — nothing needs it. It is only a fallback for the
+  virtual printer and the PDF/A export, offered in the settings while it is
+  installed; the settings link to its download page).
 - veraPDF (optional — PDF/A conformance tests). `just pdfa-check` stages it
   with a portable Java runtime into `vendor/verapdf`.
 - Tesseract (OCR). The Windows installer bundles it (UB-Mannheim build with
@@ -212,7 +217,11 @@ saved signatures (`%APPDATA%\com.docura.pdf`), shortcuts, autostart and the
 virtual printer stay (the printer step only checks and repairs it). A running
 Docura PDF is closed after asking. The same version installs again in place
 (repair); an older version (downgrade) asks before it replaces a newer one.
-Ghostscript is only offered at the first installation.
+A "Docura PDF" printer of version 1.4 or older (PostScript driver, needed
+Ghostscript) is switched to the driver "Microsoft Print To PDF"; if that
+Windows feature is turned off, the setup turns it on (DISM). Should that fail
+or need a restart, the printer stays on the fallback driver and the setup
+says so. The installer no longer asks for Ghostscript.
 
 Unattended: `"Docura PDF_<version>_x64-setup.exe" /S` updates or installs
 without any dialog and closes a running app without asking; add `/R` to start

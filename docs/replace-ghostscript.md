@@ -1,326 +1,366 @@
-# Ghostscript ablösen — Analyse und Plan (Issue #2)
+# Ghostscript ablösen — Analyse, Entscheidung, Umsetzung (Issue #2)
 
-Stand: 27.11.2026, Basis `main` = v1.4.0 (48e94d1). Windows 11 Enterprise
-26H2 (Build 26300), Ghostscript 10.07.0 lokal installiert (nur für den
-Vergleich).
+Stand: 29.11.2026. Gemessen und getestet unter Windows 11 Enterprise 26H2
+(Build 26300), Ghostscript 10.07.0 lokal installiert (nur für den Vergleich
+und den Rückfall).
 
-> **Status: zurückgestellt (in Arbeit).** Phase 1 (Analyse) ist bis auf die
-> Punkte unter „Offen“ (§8) fertig. Phase 2 (Umsetzung) ist nicht begonnen,
-> die Entscheidungen in §6 stehen aus.
+**Kurzfassung.** Nichts in Docura braucht Ghostscript mehr. Der virtuelle
+Drucker „Docura PDF“ nutzt den in Windows eingebauten Treiber **„Microsoft
+Print To PDF“** auf unserem eigenen Datei-Port; die App holt das fertige PDF
+ab, verkleinert die Schriften, setzt Metadaten und Dateinamen aus dem Jobnamen
+und wandelt bei Bedarf mit dem integrierten Konverter nach PDF/A. PDF/A-Export
+und Stapelkonvertierung laufen seit 1.4.0 ohnehin mit dem integrierten
+Konverter. Der alte Weg (PostScript-Treiber + Ghostscript) und der
+Ghostscript-PDF/A-Konverter bleiben auf Wunsch des Owners als **Rückfall**
+wählbar, solange Ghostscript installiert ist. Der Installer stellt bestehende
+Drucker um, schaltet das Windows-Feature bei Bedarf ein und fragt nicht mehr
+nach Ghostscript.
 
-**Kurzfassung.** Nach #21 hängen noch zwei Funktionen an Ghostscript: der
-virtuelle Drucker „Docura PDF“ (PostScript → PDF, Pflicht) und der alte
-PDF/A-Konverter (wählbare Alternative, nicht Standard). Empfehlung: Der Drucker
-bekommt den in Windows eingebauten Treiber **„Microsoft Print To PDF“** auf
-unserem eigenen Datei-Port; die App verarbeitet das fertige PDF in Rust nach
-(Schriften verkleinern, Metadaten, optional PDF/A wie heute). Der alte
-PDF/A-Weg über Ghostscript entfällt. Im Spike war das Ergebnis in jeder
-Hinsicht besser als heute (durchsuchbarer Text, echte Seitenformate bis A0,
-keine Ränder, Jobname als Titel), nur **langsamer** (1,2- bis 3-mal so lange,
-bis das PDF fertig ist) und ohne Nachbearbeitung **größer** (Schriften).
-Aufwand Phase 2: etwa 6 bis 8 Personentage.
+Der neue Weg liefert durchsuchbaren Text, echte Formate bis A0, keine Ränder
+und den Jobnamen als Titel; die Dateien sind nach der Nachbearbeitung etwa so
+groß wie bisher. Er ist **langsamer**: 1,1- bis 2,2-mal so lange, bis das PDF
+fertig ist (§5).
 
-## 1. Wo Ghostscript heute steckt
+## 1. Wo Ghostscript steckte und was jetzt gilt
 
-| # | Stelle | Dateien | Funktion für den Nutzer |
-|---|---|---|---|
-| 1 | Virtueller Drucker: Druckauftrag (PostScript) → PDF | `src-tauri/src/vprinter.rs` (`process_one`: `gswin64c -sDEVICE=pdfwrite`), `nsis/printer-setup.ps1` und `vprinter.rs::install_virtual_printer` (Treiber „Microsoft PS Class Driver“, Port `…\DocuraPDF\spool\docura-spool.ps`) | Aus jeder Windows-Anwendung auf „Docura PDF“ drucken; das PDF öffnet sich in Docura und liegt in `Dokumente\Docura PDF`. Ohne Ghostscript scheitert jeder Auftrag (`failed-nogs-*.ps`, Meldung „Ghostscript not installed“). |
-| 2 | Virtueller Drucker mit PDF/A-Standardstufe und Konverter „Ghostscript“ | `vprinter.rs` (`-dPDFA=…` direkt im Ghostscript-Aufruf) | Druckausgabe gleich als PDF/A-1b/2b/3b. Mit dem integrierten Konverter läuft PDF/A schon heute danach in Rust. |
-| 3 | PDF/A-Export „Speichern als PDF/A“, Konverter „Ghostscript“ | `src-tauri/src/lib.rs` (`save_as_pdfa`, `pdfa_flags`, `gs_output_file_arg`), `src-tauri/src/pdfa.rs` (`PdfaEngine::Ghostscript`) | Alternative zum integrierten Konverter (Standard seit 1.4.0), nur 1b/2b/3b, Formulare werden flach, veraPDF: 0 von 47 Dateien gültig (siehe `docs/pdfa-rewrite.md`). |
-| 4 | Stapelkonvertierung nach PDF/A, Konverter „Ghostscript“ | `lib.rs` (`convert_files_to_pdfa`) | wie 3, für mehrere Dateien. |
-| 5 | Erkennung von Ghostscript | `lib.rs` (`ghostscript_candidates`, `probe_ghostscript`, `find_ghostscript`, Befehl `check_ghostscript`), `vprinter.rs::virtual_printer_status` (`ghostscript_available/_version`) | Einstellungen zeigen „Ghostscript x.y — Pfad“ bzw. „nicht gefunden“. Erkennung über `GHOSTSCRIPT`, PATH, `C:\Program Files\gs\*`. |
-| 6 | Oberfläche | `ui/src/chrome.ts` (`refreshGhostscript`, `runSaveAsPdfa`, `refreshVirtualPrinter`), `ui/src/gsview.ts`, `ui/src/pdfa.ts` (`GS_LEVELS`, `isBuiltin`), `ui/src/template.ts` (Link ghostscript.com, Auswahl „Konverter“), `ui/src/state.ts`, `ui/src/types.ts`, `ui/src/dom.ts`, `ui/src/doc.ts`, `ui/src/i18n.ts` (`gs.*`, `set.gsChecking`, `btn.recheckGs`, `set.vpWarn`, `st.gsRequired`, `pdfa.engine.ghostscript`, `pdfa.err.gs_level`, Hinweistext `set.pdfaHint`), `ui/tests/hidden.test.mjs` | Einstellungen › PDF/A-Export: Status, „Ghostscript erneut prüfen“, Download-Link, Konverter-Auswahl; Einstellungen › Virtueller Drucker: Warnung „Ghostscript wird benötigt“; Statusmeldung beim Export. |
-| 7 | Einstellung `pdfa_engine` | `lib.rs` (`PersistedSettings.pdfa_engine`, `get/set_pdfa_engine`) | Gespeicherte Konverter-Wahl (`builtin`/`ghostscript`). |
-| 8 | Installer | `nsis/hooks.nsi` (`DocuraOfferGhostscript`: prüft `HKLM\SOFTWARE\GPL Ghostscript`, bietet bei der Erstinstallation die Download-Seite an) | Frage „Ghostscript wurde nicht gefunden. Download-Seite öffnen?“ |
-| 9 | Entwicklerwerkzeuge | `crates/pdf_pdfa/examples/pdfa_bench.rs` (Vergleich mit Ghostscript), `crates/pdf_pdfa/tests/fidelity.rs` (Beispiel-PDFs aus der Ghostscript-Installation als Testkorpus), `justfile` (`pdfa-bench`), `scripts/pdfa-check.ps1` | Nicht ausgeliefert. Ghostscript bleibt dort optionaler Vergleich. |
-| 10 | Dokumentation | `README.md` (Voraussetzungen, Installer), `docs/roadmap.md`, `docs/pdfa-rewrite.md` §8, `CHANGELOG.md` | — |
+| # | Funktion | Bis 1.4.0 | Jetzt ohne Ghostscript | Rückfall mit Ghostscript | Tests |
+|---|---|---|---|---|---|
+| 1 | Virtueller Drucker: Druckauftrag → PDF | „Microsoft PS Class Driver“ → `.ps` → Ghostscript `pdfwrite`. Ohne Ghostscript scheiterte jeder Auftrag. | „Microsoft Print To PDF“ → `docura-spool.pdf` → Nachbearbeitung in Rust (`vprinter.rs`: `claim_pdf`, `postprocess_pdf`, `finish_pdf_job`; `pdf_pdfa::reduce`) | Druckweg „PostScript-Treiber + Ghostscript“ in den Einstellungen; der Watcher verarbeitet weiterhin `.ps`-Aufträge | `vprinter::tests` (12 Unit-Tests, 3 Ende-zu-Ende-Tests gegen den Spooler), `pdf_pdfa::reduce::tests` |
+| 2 | Drucker mit PDF/A-Standardstufe | `-dPDFA` im Ghostscript-Aufruf oder integrierter Konverter danach | integrierter Konverter nach der Nachbearbeitung (alle Stufen) | wie bisher im PostScript-Weg | `driver_output_becomes_pdfa_with_the_builtin_converter`, `e2e_print_to_a_test_queue` |
+| 3 | PDF/A-Export „Speichern als PDF/A“ | integriert (Standard) oder Ghostscript | integriert; ein gespeichertes „Ghostscript“ zählt nur, solange Ghostscript installiert ist (`pdfa::effective_engine`) | Konverter „Ghostscript (Rückfall)“ | `pdfa::tests`, `pdf_pdfa` (105 Tests, veraPDF), `vpview.test.mjs` |
+| 4 | Stapelkonvertierung nach PDF/A | wie 3 | wie 3 | wie 3 | wie 3 |
+| 5 | Erkennung von Ghostscript | Status, „nicht gefunden“ in Rot, Warnung „wird benötigt“ | nur noch Hinweis neben den Rückfall-Auswahlen, mit Download-Link; kein Fehler | Erkennung unverändert (`check_ghostscript`) | `hidden.test.mjs`, `vpview.test.mjs` |
+| 6 | Oberfläche | Konverter-Auswahl, Drucker-Warnung | Einstellungen › Virtueller Drucker: Auswahl „Druckweg“, „Drucker umstellen“; Rückfall-Optionen sind gesperrt, solange Ghostscript fehlt | Optionen wählbar, als „Rückfall“ beschriftet | `vpview.test.mjs` (11 Tests) |
+| 7 | Einstellungen | `pdfa_engine` | neu `vprinter_route` (`pdf` Standard, `postscript` Rückfall) | — | `route_setting`, `engine_and_levels` |
+| 8 | Installer | fragte bei der Erstinstallation nach Ghostscript | Frage entfällt; `printer-setup.ps1 -Mode Auto` richtet den PDF-Weg ein, stellt alte Drucker um, schaltet das Windows-Feature ein | bewusst gewählter Rückfall bleibt bei Updates erhalten (`route.txt`) | `installer_printer_setup_matches_app`, `e2e_setup_script_installs_switches_and_falls_back` |
+| 9 | Entwicklerwerkzeuge | `pdfa_bench` vergleicht mit Ghostscript | unverändert (Ghostscript optional); neu `scripts/printer-bench.ps1` | — | — |
 
 Nicht betroffen (geprüft): Drucken aus Docura (`print_win.rs`, PDFium →
-GDI), OCR (Tesseract), Office → PDF (LibreOffice), Komprimieren/Optimieren
-(eigener Code in `pdf_pdfa`/`pdf_mutate`), Vorschaubilder (PDFium). Weitere
-Aufrufe externer Programme gibt es nicht (`Command::new` durchsucht).
+GDI), OCR (Tesseract), Office → PDF (LibreOffice), Komprimieren/Optimieren,
+Vorschaubilder. Weitere Aufrufe externer Programme gibt es nicht.
 
-## 2. Was der heutige Drucker wirklich liefert (Spike)
+## 2. Was der alte Drucker lieferte und warum „Microsoft Print To PDF“
 
 Der „Microsoft PS Class Driver“ ist ein v4-Treiber: Windows wandelt den
-GDI-Druck der Anwendung erst in XPS um, der Filter `MSxpsPS.dll` macht daraus
-PostScript, Ghostscript daraus PDF. Für den Vergleich habe ich drei
-Testdrucker auf Dateiports im Scratch-Verzeichnis angelegt (ohne Adminrechte
-möglich, danach wieder entfernt):
+GDI-Druck der Anwendung in XPS um, der Filter `MSxpsPS.dll` macht daraus
+PostScript, Ghostscript daraus PDF. Verglichen auf Testwarteschlangen (ohne
+Adminrechte, wieder entfernt) mit einer GDI+-Testseite (A4 hoch, A3 quer, A0
+hoch; fünf Schriften, Umlaute, €, ‰, „“, →, 4-pt-Text, Linien, Kurve, Verlauf,
+Transparenz):
 
-- **PS**: „Microsoft PS Class Driver“ + Ghostscript (`-sDEVICE=pdfwrite`, wie die App) — heutiger Weg
-- **MS-PDF**: „Microsoft Print To PDF“ (Windows-Bordmittel) auf eigenem Port — Option (a)
-- **OXPS**: „Microsoft OpenXPS Class Driver 2“ (liefert das XPS ohne Filter) — Eingang für Option (b)
+| | PS + Ghostscript (alt) | Microsoft Print To PDF (neu) |
+|---|---|---|
+| Angebotene Formate | **nur Letter und A4** | A0–A6, B4/B5, Letter, Legal, Tabloid, ANSI C/D/E, Architektur-, Foto- und Umschlagformate (84 Einträge in der Papierliste, 35 in den PrintCapabilities). Keine freien Formate. |
+| A3 quer / A0 angefordert | landet auf A4 / Letter | 420 × 297 mm / 841 × 1189 mm |
+| Text durchsuchbar | **nein** (Schriften ohne ToUnicode, Extraktion liefert Zeichensalat) | **ja**, alle Zeichen korrekt |
+| Ränder | 0,5″ unbedruckbar, Inhalt verschoben | randlos |
+| Titel im PDF | „MSxpsPS“ | Jobname |
+| Vektor, Verlauf, Transparenz, Foto | ja | ja (optisch gleich) |
 
-Druckaufträge: (1) eine GDI+-Testseite (System.Drawing `PrintDocument`, wie
-typische Windows-Programme): drei Seiten A4 hoch, A3 quer, A0 hoch; Text in
-Arial, Times, Segoe UI, Consolas, Calibri, Cambria Math, Wingdings mit
-Umlauten und Sonderzeichen, 4-pt-Text, gedrehter Text, Linien, Kurven,
-Verlauf, Transparenz, Schraffur, ein Foto; ein CAD-artiges Blatt mit 2 000
-Linien. (2) Die fünf Beispielpläne des Owners, gedruckt wie ein Browser oder
-PDF-Betrachter druckt (PDFium `FPDF_RenderPage` auf den Drucker-DC, je Seite
-das Format der PDF-Seite angefordert). Zeit = vom Druckbefehl bis die Datei
-am Port vollständig ist (+ Ghostscript beim PS-Weg).
+Bewertete Wege (Entscheidung des Owners: **(a)**):
 
-### Angebotene Seitenformate (PrintCapabilities)
+- **(a) „Microsoft Print To PDF“ auf eigenem Port.** Nur Windows-Bordmittel,
+  kein eigener Treiber, keine Signatur. Nachteile: langsamer, ohne
+  Nachbearbeitung größere Dateien, keine freien Formate (wie bisher).
+- **(b) XPS-Warteschlange + eigener XPS→PDF-Konverter in Rust.** Schnell und
+  potenziell beste Treue, aber derselbe Formatdeckel wie bisher (nur Letter
+  und A4 ohne eigenes, signiertes Treiberpaket) und 3–5 Wochen Aufwand.
+- **(c) PostScript-Interpreter in Rust oder frei lizenziert.** Gibt es nicht
+  produktionsreif; der PostScript-Strom entsteht ohnehin aus XPS und hat die
+  Unicode-Zuordnung schon verloren. (b) in jeder Hinsicht unterlegen.
+- **(d) Print-Support-App mit virtuellem Drucker** (der von Microsoft
+  vorgesehene Weg unter dem „Windows Protected Print Mode“): nur Windows 11,
+  braucht eine MSIX-Paketidentität und ein Code-Signing-Zertifikat. Für
+  später.
+- **(e) eigener Treiber/Portmonitor:** Signatur nötig, Microsoft baut
+  Drittanbieter-Druckertreiber ab (keine neuen Treiber über Windows Update
+  seit 15.01.2026, nur noch Sicherheitskorrekturen ab 01.07.2027).
+- **(f) kommerzielle Ghostscript-Lizenz:** löst weder die Treueprobleme noch
+  die Abhängigkeit.
 
-| Treiber | Formate |
-|---|---|
-| PS Class Driver (heute) | **nur Letter und A4** (PPD `MSxpsPS.ppd`) |
-| XPS/OpenXPS Class Driver | nur Letter und A4 (GPD/PDC) |
-| Microsoft Print To PDF | 35: A0, A1, A2, A3, A4, A5, A6, JIS B4/B5, Letter, Legal, Tabloid, ANSI C/D/E, Umschläge, Fotoformate. **Keine freien Formate.** |
+## 3. Entscheidungen des Owners (29.11.2026)
 
-Freie Formate (z. B. 841 × 1500 mm) bietet keiner der eingebauten Treiber.
-Für „Microsoft Print To PDF“ geht das nur durch Ändern der Treiberdatei im
-Windows-Treiberspeicher, was wir nicht tun.
+1. Druckerweg (a), als Standard für „Docura PDF“; die längere Umwandlung ist
+   damit akzeptiert.
+2. Ghostscript bleibt **optionaler Rückfall**: Codepfade bleiben, wählbar nur
+   bei installiertem Ghostscript und als Rückfall beschriftet. Nichts darf
+   Ghostscript voraussetzen. Die Installer-Frage entfällt, stattdessen ein
+   Hinweis mit Download-Link in den Einstellungen.
+3. Dateiname der Druckausgabe aus dem Jobnamen.
+4. Der Installer schaltet das Windows-Feature „Microsoft Print to PDF“ selbst
+   ein.
 
-### Testseite
+## 4. Umsetzung
 
-| | PS + Ghostscript (heute) | MS-PDF (a) | OXPS (Eingang für b) |
-|---|---|---|---|
-| Seite 1 (A4 angefordert) | 210 × 297 | 210 × 297 | 210 × 297 |
-| Seite 2 (A3 quer) | **A4** (gedreht) | 420 × 297 | Letter quer |
-| Seite 3 (A0) | **Letter** | 841 × 1189 | Letter |
-| Text durchsuchbar/kopierbar | **nein**: Schriften ohne ToUnicode, Textextraktion liefert Zeichensalat („'RFXUD3')±…“) | **ja**, alle Zeichen korrekt (€ ‰ „“ → ✓ ß) | ja, `UnicodeString` steht im XPS (ein Konverter müsste ToUnicode schreiben) |
-| Schriften | eingebettet, Teilmenge | eingebettet (CIDFontType2, ToUnicode), Umrisse schon reduziert, aber GPOS/GSUB/hdmx vollständig | vollständige Schriften (obfuskiert, `.odttf`) |
-| Ränder | 0,5″ unbedruckbar: Inhalt verschoben, rechte Kante abgeschnitten | randlos | — |
-| Titel im PDF | „MSxpsPS“ | **Jobname** („Spike Testdokument“) | — |
-| Vektorgrafik, Verlauf, Transparenz, Foto | ja (Verlauf/Transparenz als Bild) | ja (gleich) | ja |
-| Zeit bis PDF fertig (3 Läufe) | 1,6–1,7 s + 0,5 s Ghostscript | **6,8–8,4 s** | 1,6–3,9 s + eigener Konverter |
-| Größe | 261 KiB | **1 048 KiB** (davon 904 KiB Schriften; nur die PDF-relevanten Tabellen: 257 KiB) | 1 187 KiB XPS |
+### Druckereinrichtung (`nsis/printer-setup.ps1`)
 
-Optisch sind PS- und MS-PDF-Ausgabe gleich (gerendert und verglichen), bis
-auf die Ränder des PS-Wegs.
+Ein Skript für Installer und App. `-Mode Pdf` richtet „Docura PDF“ mit
+„Microsoft Print To PDF“ auf `%ProgramData%\DocuraPDF\spool\docura-spool.pdf`
+ein, `-Mode PostScript` den Rückfall auf `docura-spool.ps`. Ein vorhandener
+Drucker wird umgestellt (Treiber, dann Port), nie entfernt; der Port des
+anderen Wegs wird entfernt. `-Mode Auto` (Standard, vom Installer benutzt)
+wählt den PDF-Weg, außer der Rückfall wurde auf diesem Rechner ausdrücklich
+gewählt (`route.txt` im selben Ordner, geschrieben bei `-Mode PostScript` /
+`-Mode Pdf` aus der App). Damit wird ein Drucker aus 1.4.0 beim Update
+umgestellt, ein bewusst gewählter Rückfall bleibt.
 
-### Beispielpläne (PDFium → GDI-Vektordruck)
+Fehlt der Treiber, schaltet das Skript das Feature
+`Printing-PrintToPDFServices-Features` per DISM ein (`/NoRestart /Quiet`,
+fragt nichts) und protokolliert das in `printer-setup.log`. Klappt das nicht
+oder ist ein Neustart nötig, bleibt bzw. entsteht im Modus Auto der
+PostScript-Drucker (Exit-Code 2 bzw. 3); der Installer zeigt dazu eine
+Meldung mit Standardantwort (`/SD IDOK`), stille Installationen (`/S`) hängen
+also nicht. Nach dem Neustart bietet die App „Drucker umstellen“ an.
 
-| Plan | PDF-Format | PS + GS: Format / Zeit / Größe | MS-PDF: Format / Zeit / Größe | OXPS: Format / Zeit / Größe |
-|---|---|---|---|---|
-| plan1 (181 KiB, Vektor) | 1189 × 841 | Letter / 1,7 s / **leere Seite** | 1189 × 841 / 2,4 s / 570 KiB | Letter / 1,3 s / 266 KiB |
-| plan2 (9,5 MiB, Bild) | 1189 × 841 | Letter / 3,3 s / **leere Seite** | 1189 × 841 / 3,9 s / 452 KiB | Letter / 2,9 s / 368 KiB |
-| plan3 (6,4 MiB, Bild) | 1189 × 841 | Letter / 3,1 s / **leere Seite** | 1189 × 841 / 4,3 s / 383 KiB | Letter / 3,2 s / 283 KiB |
-| plan4 (11,5 MiB, Bild) | 1500 × 841 | Letter / 3,8 s / 313 KiB | A4 quer (kein passendes Format) / 5,0 s / 391 KiB | Letter / 3,4 s / 303 KiB |
-| plan5 (1,2 MiB, 4 × A4) | 210 × 297 | A4 / 4,6 s / 2 095 KiB | A4 / 9,5 s / 1 779 KiB | A4 / 2,5 s / 956 KiB |
+Die App ruft dasselbe Skript erhöht auf („Drucker installieren“ / „Drucker
+umstellen“), und zwar die Kopie im Programmverzeichnis, die nur
+Administratoren ändern können.
 
-Leere Seite: Der PS-Filter schrieb für drei Pläne nur ein leeres
-`showpage`, wenn das angeforderte Format (A0 quer) nicht angeboten wird. Mit
-dem Standardformat A4 kam der Inhalt an. Das ist ein Fehler im heutigen Weg,
-nicht in Docura; ich habe ihn nur mit meinem Testprogramm gesehen, nicht mit
-einem zweiten Programm geprüft. Text auf den Plänen wird von PDFium beim
-Drucken als Kurven ausgegeben, in allen drei Wegen.
+### Abholen des fertigen PDFs (`vprinter.rs`)
 
-## 3. Optionen für den virtuellen Drucker
+Der Spooler hält die Port-Datei geöffnet, solange er einen Auftrag schreibt,
+und teilt sie nicht zum Löschen: **Umbenennen schlägt fehl, bis der Auftrag
+vollständig ist, und gelingt direkt danach.** Der Watcher versucht deshalb
+alle 20 ms, die Port-Datei in eine eigene Auftragsdatei umzubenennen
+(`claim_pdf`), und übergibt sie einem Arbeitsthread. Das ersetzt den
+bisherigen Größenvergleich über 400 ms und löst zugleich das Problem
+gleichzeitiger Aufträge: Der Spooler schreibt den nächsten Auftrag der
+Warteschlange etwa 90–170 ms nach dem vorigen in dieselbe Datei; mit dem alten
+Verfahren (750 ms Ruhe + 400 ms Prüfung) ginge der erste verloren. Im
+Ende-zu-Ende-Test kommen drei gleichzeitig abgeschickte Aufträge vollständig
+und getrennt an. Zur Sicherheit wird jede Datei noch auf `%PDF-` und `%%EOF`
+geprüft; abgebrochene Aufträge (leere Datei) werden still entfernt, kaputte
+als `failed-…pdf` im Spool-Ordner aufbewahrt und gemeldet.
 
-### (a) „Microsoft Print To PDF“ auf eigenem Port — empfohlen
+### Nachbearbeitung (`pdf_pdfa::reduce`, `postprocess_pdf`)
 
-Der Drucker „Docura PDF“ bekommt statt des PS-Treibers den eingebauten
-Treiber „Microsoft Print To PDF“ und den Port `…\DocuraPDF\spool\docura-spool.pdf`.
-Windows schreibt das fertige PDF in die Datei, Docura holt es dort ab wie
-heute die `.ps`-Datei, verarbeitet es in Rust nach und öffnet es.
+- **Schriften:** Der Treiber bettet je Schrift alle Layout-Tabellen und viele
+  ungenutzte Glyphen ein. `pdf_pdfa::reduce` wendet den vorhandenen
+  Schriften-Verkleinerer an, ohne nach PDF/A zu wandeln: Glyph-IDs, Breiten,
+  ToUnicode und Seiteninhalt bleiben, jede behaltene Glyphe wird vorher und
+  nachher verglichen. Testseite: 526 → 106 KiB in 48 ms.
+- **Metadaten:** `Producer` „Docura PDF“, `Creator` „Docura PDF (virtual
+  printer)“, leere Einträge (`/Author ()`) entfallen, Erstellungsdatum bleibt.
+- **Titel:** der Jobname, ohne das Präfix der Anwendung („Microsoft Word - “
+  usw.); nichtssagende Namen („Print Document“, „Unbenannt“) gelten nicht als
+  Titel.
+- **PDF/A:** mit der Standardstufe aus den Einstellungen, integrierter
+  Konverter; schlägt er fehl, wird das normale PDF geliefert.
+- **Dateiname:** aus dem Titel (`file_stem_from_title`): in Windows
+  unzulässige Zeichen (`< > : " / \ | ? *`, Steuerzeichen) werden zu `_`,
+  Dokumentendungen (`.docx`, `.xlsx`, `.pdf` …) entfallen, Punkte und
+  Leerzeichen am Ende ebenso, Gerätenamen (`CON`, `COM1` …) bekommen ein `_`
+  davor, höchstens 120 Zeichen. Existiert die Datei, folgt ` (2)`, ` (3)` …;
+  der Name wird beim Anlegen reserviert, zwei gleichzeitige Aufträge
+  überschreiben sich nicht. Ohne brauchbaren Jobnamen:
+  `Docura PDF 2026-11-29 08.05.09.pdf`. Der Rückfall-Weg bekommt immer diesen
+  Zeitnamen, weil der Jobname im PostScript nicht ankommt (`%%Title: MSxpsPS`).
 
-- **Treue:** Schriften eingebettet mit ToUnicode → Text durchsuchbar
-  (heute nicht). Vektorgrafik bleibt Vektor. Farbe RGB (wie heute; GDI kennt
-  nur RGB). Formate A0–A6, ANSI, US-Formate; keine freien Formate (heute nur
-  Letter/A4). Randlos (heute 0,5″ Rand).
-- **Metadaten:** `/Title` = Jobname (z. B. Dokumentname aus Word), heute
-  „MSxpsPS“. Autor fehlt in beiden Wegen. Docura setzt `/Producer`/`/Creator`
-  nach und kann den Dateinamen aus dem Titel bilden.
-- **Windows 10/11:** Der Treiber gehört seit Windows 10 zum System
-  (optionales Feature `Printing-PrintToPDFServices-Features`, standardmäßig
-  an). Er kann von Admins abgeschaltet sein; der Installer prüft das und
-  schaltet ihn bei Bedarf ein (DISM, läuft ohnehin als Admin). Die Formatliste
-  habe ich nur unter Windows 11 26H2 gesehen; unter Windows 10 kann sie
-  kürzer sein (ältere Berichte nennen A3 als größtes Format) — in Phase 2 auf
-  einem Windows-10-Rechner prüfen, falls vorhanden.
-- **Nachteile:** langsamer (Microsofts XPS→PDF-Filter im Spooler, siehe
-  Messungen); größere Dateien ohne Nachbearbeitung (vollständige
-  Layout-Tabellen in den Schriften). Das zweite gleicht die Nachbearbeitung
-  aus: Der vorhandene Schriften-Verkleinerer in `pdf_pdfa` (`fonts/shrink.rs`)
-  greift bei dieser Ausgabe noch nicht und muss das lernen (Ursache in Phase 2;
-  Schätzung: Schriften 904 → ≤ 257 KiB).
-- **Aufwand:** klein bis mittel (Druckereinrichtung, Watcher, Nachbearbeitung,
-  Migration, Tests), Risiko gering: nur Windows-Bordmittel, kein eigener
-  Treiber, keine Signatur nötig.
+### Rückfall und Einstellungen
 
-### (b) XPS-Warteschlange + eigener XPS→PDF-Konverter in Rust
+- Einstellungen › Virtueller Drucker › **Druckweg**: „Microsoft Print To PDF
+  (Standard, ohne Ghostscript)“ oder „PostScript-Treiber + Ghostscript
+  (Rückfall)“. Der Rückfall ist nur wählbar, solange Ghostscript installiert
+  ist (oder er schon gewählt/installiert ist). Weicht der installierte Drucker
+  von der Auswahl ab, heißt der Knopf „Drucker umstellen“.
+- Einstellungen › PDF/A-Export › Konverter: „Ghostscript (Rückfall, nur
+  1b/2b/3b)“ ist gesperrt, solange Ghostscript fehlt; ein früher gespeichertes
+  „Ghostscript“ wird dann als „Integriert“ behandelt (auch im Backend).
+- Neben beiden Auswahlen steht ein kurzer Hinweis mit Link auf die
+  Ghostscript-Download-Seite. Der Watcher verarbeitet Aufträge beider Wege,
+  gleich was gewählt ist; liegt ein `.ps`-Auftrag vor und Ghostscript fehlt,
+  nennt die Meldung beide Auswege (Drucker umstellen oder Ghostscript
+  installieren).
 
-„Microsoft XPS Class Driver“ bzw. „OpenXPS Class Driver“ (im selben
-Treiberpaket `prnms005` wie der heutige PS-Treiber, also überall dort
-vorhanden, wo es heute klappt) schreibt das XPS ohne Filter in den Port.
-Docura wandelt es selbst um.
+### Behobener Fehler: Schriften der Microsoft-Ausgabe wurden nicht verkleinert
 
-- **Treue:** potenziell am besten: `Glyphs` tragen Glyph-IDs und Unicode,
-  Schriften liegen bei (vollständig, obfuskiert), Pfade und Bilder sind
-  direkt übertragbar. Schnell (kein Spooler-Filter; Spool 1,3–3,9 s).
-- **Aber:** derselbe Formatdeckel wie heute: **nur Letter und A4**. Größere
-  Formate gingen nur mit einem eigenen Treiberpaket (Daten-only v4-Treiber mit
-  eigener Formatliste), das signiert sein muss (Code-Signing-Zertifikat, ggf.
-  Microsoft-Attestierung), oder mit (d).
-- **Aufwand:** groß: OPC-Paket mit verschachtelten Teilen (`[n].piece`),
-  `.odttf`-Deobfuskierung, Untermengen der Schriften (vorhanden in
-  `pdf_pdfa/fonts/sfnt.rs`), Pfad-Minisprache, Pinsel (Farbe, Bild, Verläufe,
-  VisualBrush), Transformationen, Clip, Deckkraft und Deckkraftmasken,
-  Bildformate PNG/JPEG/TIFF und ggf. JPEG XR. Geschätzt 3–5 Wochen bis zu
-  verlässlicher Treue. Risiko mittel.
+Offener Punkt der ersten Analyse. Ursache: „Microsoft Print To PDF“ schreibt
+CIDFont und FontDescriptor **direkt in das Type0-Wörterbuch**
+(`/DescendantFonts [ << … /FontDescriptor << … /FontFile2 8 0 R >> >> ]`),
+`fonts/shrink.rs` sah nur Wörterbücher, die eigene Objekte sind (ISO 32000
+verlangt für den FontDescriptor eine indirekte Referenz). `hoist_inline` macht
+sie vorab zu Objekten. Das wirkt auch beim PDF/A-Export solcher Dateien
+(Testseite als PDF/A-2b: 719 → 152 KiB statt 718 KiB).
 
-### (c) PostScript-Interpreter in Rust oder unter freier Lizenz
+## 5. Benchmark alt gegen neu
 
-- Es gibt keinen produktionsreifen PostScript-Interpreter in Rust und keinen
-  unter einer freizügigen Lizenz, der PDF schreibt (Ghostscript und GhostPDL
-  sind AGPL/kommerziell; die freien Alternativen sind Lehr- oder
-  Spielprojekte).
-- Der PostScript-Strom entsteht ohnehin aus XPS (`MSxpsPS.dll`). Ein eigener
-  Interpreter für genau diese Ausgabe würde dieselbe Information wie (b)
-  verarbeiten, nur nach einem verlustbehafteten Umweg (der Text verliert
-  dabei heute schon seine Unicode-Zuordnung). (c) ist damit (b) in jeder
-  Hinsicht unterlegen. Aufwand: Monate. Nicht empfohlen.
+`scripts/printer-bench.ps1` (`just printer-bench`): Testwarteschlangen auf
+Datei-Ports, je Dokument 5 Läufe, Median. Zeit ab Druckbefehl; „Datei“ = bis
+die Port-Datei vollständig ist, „danach“ = Ghostscript (alt) bzw.
+`pdf_reduce` (neu), „gesamt“ = worauf der Nutzer wartet. „XPS“ ist eine
+Warteschlange ohne Umwandlung (OpenXPS-Treiber) als Maß für das reine Drucken.
 
-### Weitere Wege (der Vollständigkeit halber)
+| Dokument | alt: Datei + GS = gesamt | neu: Datei + danach = gesamt | Faktor | Größe alt | Größe neu (roh → geliefert) | XPS |
+|---|---|---|---|---|---|---|
+| Text, 1 Seite, 1 Schrift | 681 + 451 = **1 132 ms** | 1 792 + 42 = **1 840 ms** | 1,6 | 24 KiB | 92 → 24 KiB | 684 ms |
+| Text, 1 Seite, 6 Schriften | 848 + 536 = **1 369 ms** | 2 023 + 70 = **2 093 ms** | 1,5 | 97 KiB | 554 → 109 KiB | 842 ms |
+| Text, 10 Seiten, 1 Schrift | 2 108 + 2 448 = **4 529 ms** | 5 704 + 90 = **5 794 ms** | 1,3 | 42 KiB | 117 → 47 KiB | 2 534 ms |
+| Text, 10 Seiten, 6 Schriften | 3 499 + 2 850 = **6 303 ms** | 10 007 + 186 = **10 178 ms** | 1,6 | 197 KiB | 607 → 153 KiB | 9 838 ms |
+| Foto 1600 × 1200 auf A4 | 1 664 + 308 = **1 930 ms** | 2 203 + 44 = **2 216 ms** | 1,1 | 114 KiB | 175 → 113 KiB | 1 103 ms |
+| Zeichnung A3 quer, 5 000 Linien | 1 085 + 290 = **1 401 ms** | 3 097 + 50 = **3 132 ms** | 2,2 | 40 KiB | 148 → 85 KiB | 1 320 ms |
+| Testseite A4 + A3 + A0 | 2 591 + 779 = **3 129 ms** | 4 130 + 48 = **4 176 ms** | 1,3 | 137 KiB (auf A4/Letter) | 526 → 106 KiB | 2 043 ms |
+| Excel, 200 Zeilen × 8 Spalten | 1 519 + 1 120 = **2 639 ms** | 3 750 + 56 = **3 795 ms** | 1,4 | 41 KiB | 85 → 61 KiB | 1 437 ms |
+| Word, 5 Seiten Text | (Lauf fehlgeschlagen) | 4 349 + 46 = **4 393 ms** | — | — | 24 → 5 KiB | 1 260 ms |
+RASTER_ROW
+| A0-Plan (181 KiB, Vektor) aus Acrobat, 3 Läufe, inkl. Programmstart | 9 428 + 446 = **10 046 ms** | 10 447 + 21 = **10 467 ms** | 1,0 | 531 KiB | 457 → 456 KiB | 10 119 ms |
 
-- **(d) Print-Support-App mit virtuellem Drucker** (`printSupportVirtualPrinter`,
-  Treiber „Microsoft Virtual Print Class Driver“, wie „OneNote (Desktop) -
-  Protected“): eigene Formatliste möglich, Windows liefert PDF oder XPS, und
-  es ist der von Microsoft vorgesehene Weg unter dem „Windows Protected Print
-  Mode“. Aber: nur Windows 11 (einige Funktionen ab 22H2), braucht eine
-  MSIX-Paketidentität (für eine NSIS-App ein signiertes „Sparse Package“,
-  also ein Code-Signing-Zertifikat). Für später, wenn Windows 10 keine Rolle
-  mehr spielt.
-- **(e) Eigener Druckertreiber/Portmonitor:** Signatur nötig, Microsoft baut
-  Drittanbieter-Druckertreiber gerade ab. Nein.
-- **(f) Kommerzielle Ghostscript-Lizenz (Artifex):** würde das Mitliefern
-  erlauben, löst aber weder die Treueprobleme (kein durchsuchbarer Text, nur
-  Letter/A4) noch die Abhängigkeit. Nur erwähnt.
+Lesart:
 
-### Bewertung
+- **Der neue Weg braucht 1,1- bis 2,2-mal so lange**, im Mittel etwa das
+  1,5-Fache; absolut 0,3 bis 3,9 s mehr je Auftrag.
+- **Wo die Zeit bleibt:** (1) Schon der Druckaufruf in der Anwendung dauert
+  mit dem Microsoft-Treiber länger (Text 1 Seite: 756 gegen 499 ms; 10 Seiten:
+  2,9 gegen 1,6 s) — die Umwandlung GDI → XPS samt Schriften im Prozess der
+  Anwendung. (2) Der Filter XPS → PDF im Spooler kostet etwa 1 s je Auftrag
+  und 0,2–0,3 s je Seite (Differenz zur XPS-Warteschlange); viele
+  Vektorobjekte kosten mehr (Zeichnung: +1,8 s), Fotos und Schriften kaum.
+  Beides liegt in Microsofts Treiber, nicht in Docura.
+- **Der Anteil von Docura** ist klein: Abholen ≤ 20 ms nach Freigabe,
+  Nachbearbeitung 20–190 ms (Ghostscript brauchte 0,3–2,9 s). Bei vielen
+  Seiten holt der neue Weg deshalb auf (10 Seiten Text: Faktor 1,3).
+- **Größe:** roh ist die Ausgabe des Treibers bis 5,7-mal so groß wie die
+  alte, nach der Nachbearbeitung vergleichbar (im Mittel etwa gleich; bei
+  Vektor und Excel etwas größer, bei Schriften-lastigem etwas kleiner).
+- Schneller wird der Weg auf unserer Seite nicht mehr: Was bleibt, ist die
+  Zeit des Treibers. Der einzige schnellere Weg wäre (b), mit den dort
+  genannten Nachteilen.
 
-| Kriterium | heute (PS + GS) | (a) MS Print To PDF | (b) XPS + Rust | (c) PS-Interpreter |
-|---|---|---|---|---|
-| Ghostscript nötig | ja | nein | nein | nein |
-| Text durchsuchbar | nein | ja | ja | nein (Info fehlt im PS) |
-| Seitenformate | Letter, A4 | A0–A6, ANSI u. a. (35) | Letter, A4 | Letter, A4 |
-| Vektor, Farbe | ja, RGB | ja, RGB | ja, RGB | ja, RGB |
-| Ränder | 0,5″ | randlos | randlos | 0,5″ |
-| Jobname als Titel | nein | ja | nein (nicht im XPS) | nein |
-| Zeit (Spike) | 2,2 s / 1,7–4,6 s | 6,9 s / 2,4–9,5 s | ~2–4 s + Konverter | wie heute |
-| Größe vor/nach Nachbearbeitung | klein | groß / ähnlich wie heute | offen | offen |
-| Windows 10 | ja | ja (Formatliste prüfen) | ja | ja |
-| Aufwand | — | ~6–8 PT gesamt | 3–5 Wochen + Formatproblem | Monate |
-| Risiko | — | gering | mittel | hoch |
+## 6. Ergebnisse der offenen Analysepunkte
 
-## 4. Ersatz je Funktion
+- **Fertig-Erkennung der Spool-Datei:** gelöst über das Umbenennen (§4).
+  Gemessen: Während der Spooler schreibt, scheitern exklusives Öffnen und
+  Umbenennen; die Datei erscheint mit 0 Bytes und wird in einem Stück
+  geschrieben.
+- **Gleichzeitige Aufträge:** Der Spooler arbeitet die Warteschlange
+  nacheinander ab und überschreibt die Port-Datei etwa 90–170 ms nach dem
+  Ende des vorigen Auftrags. Mit dem 20-ms-Takt geht keiner verloren
+  (getestet mit drei Aufträgen). Läuft Docura nicht, überlebt wie bisher nur
+  der letzte Auftrag.
+- **Mehrere Benutzer:** Der Port ist wie bisher rechnerweit. Sind zwei
+  Benutzer angemeldet und läuft bei beiden Docura, bekommt den Auftrag, wer
+  zuerst umbenennt — unverändert gegenüber 1.4.0. Neu gefunden: Die Port-Datei
+  gehört dem druckenden Benutzer (der Spooler schreibt in dessen Namen); damit
+  ließe sich künftig filtern. Nicht umgesetzt, weil hier kein zweiter Benutzer
+  zum Testen eingerichtet werden sollte.
+- **Leere Seiten im alten Weg (A0-Pläne):** nicht als Fehler des Filters
+  bestätigt. Acrobat druckte denselben Plan auf die PostScript-Warteschlange
+  mit Inhalt (531 KiB), verkleinert auf das angebotene Format. Die leeren
+  Seiten des ersten Spikes entstanden, weil das Testprogramm in A0-Koordinaten
+  auf die tatsächlich gelieferte Letter-Seite zeichnete: sichtbar war nur die
+  linke obere Ecke, bei Plänen weißer Rand. Für Nutzer heißt das beim alten
+  Weg: große Formate kommen verkleinert oder abgeschnitten an, je nach
+  Programm.
+- **Port-Pfad in Kurzschreibweise:** Ein Port, dessen Pfad einen 8.3-Teil
+  enthält (`C:\Users\LOCALA~1\…`), lässt jeden Auftrag mit „Fehler“ hängen.
+  `%ProgramData%\DocuraPDF` ist nicht betroffen; die Tests lösen ihren
+  Temp-Pfad auf.
+- **Standarddrucker:** Mit „Windows verwaltet Standarddrucker“ macht Windows
+  den zuletzt benutzten Drucker zum Standard. Das gilt für jeden Drucker und
+  ist kein Docura-Verhalten; Tests und Benchmark stellen den Standarddrucker
+  nach jedem Druck wieder her.
+- **Windows Protected Print Mode (WPP):** Microsoft dokumentiert nicht, ob
+  „Microsoft Print To PDF“ auf einem lokalen Datei-Port dort erhalten bleibt.
+  Die Dokumentation sagt nur: Treiber von Drittanbietern werden entfernt und
+  lassen sich nicht installieren; „viele ältere Konfigurationen sind nicht mehr
+  gültig“; es werden nur von Microsoft signierte, für IPP nötige Module
+  geladen; XPS und Fax entfallen laut FAQ. WPP ist auf dem Testrechner aus und
+  wurde nicht eingeschaltet (es entfernt Drucker unwiderruflich). Das gilt für
+  den alten Weg genauso. Zukunftssicher wäre (d).
+- **Hyperlinks, Lesezeichen, Formularfelder** der druckenden Programme gehen
+  in jedem Druckweg verloren (GDI-Druck); unverändert.
 
-| # | Funktion | Ersatz ohne Ghostscript | Aufwand | Risiko |
-|---|---|---|---|---|
-| 1 | Drucker → PDF | (a): `printer-setup.ps1`/`vprinter.rs` richten „Docura PDF“ mit „Microsoft Print To PDF“ und Port `docura-spool.pdf` ein; ein bestehender Drucker wird beim Update umgestellt (Treiber + Port), der alte `.ps`-Port entfernt. Watcher holt `.pdf` ab, wartet, bis der Spooler die Datei freigibt (exklusives Öffnen statt nur Größenvergleich), prüft das PDF mit lopdf, verkleinert die Schriften, setzt Producer/Creator, bildet den Dateinamen aus dem Titel. | 3–4 PT | gering |
-| 2 | Drucker mit PDF/A | Läuft schon heute mit dem integrierten Konverter nach der Umwandlung; der Ghostscript-Zweig entfällt. | im Punkt 1 | gering |
-| 3, 4 | PDF/A-Export, Stapel | Nur noch integrierter Konverter (`pdf_pdfa`, alle Stufen, veraPDF-geprüft). Ghostscript-Zweige, `pdfa_flags`, `gs_output_file_arg`, `PdfaEngine::Ghostscript` entfallen. Gespeichertes `pdfa_engine = "ghostscript"` wird beim Laden als `builtin` gelesen. | 0,5 PT | gering |
-| 5–7 | Erkennung, Oberfläche, Einstellung | `check_ghostscript`, `gsview.ts`, Ghostscript-Status und -Link, Konverter-Auswahl, „Ghostscript wird benötigt“ entfallen; Drucker-Status zeigt stattdessen, ob der Windows-Treiber vorhanden ist. i18n DE/EN anpassen, `hidden.test.mjs` umstellen. | 1 PT | gering |
-| 8 | Installer | `DocuraOfferGhostscript` entfällt; Druckereinrichtung prüft/aktiviert „Microsoft Print To PDF“. Test nach dem Verfahren aus #4 (Per-User-Varianten, ein UAC-Lauf mit Zustimmung). | 0,5–1 PT | gering |
-| 9 | Entwicklerwerkzeuge | `pdfa_bench` bleibt (Ghostscript optional als Vergleich). Neu: Drucker-Benchmark alter gegen neuen Weg. | in Punkt 1/Tests | — |
-| 10 | Doku | README (Voraussetzungen ohne Ghostscript), CHANGELOG, roadmap, `pdfa-rewrite.md` §8. | 0,5 PT | — |
+## 7. Was schlechter oder inkompatibel wird
 
-## 5. Was schlechter oder inkompatibel wird
-
-1. **Zeit beim Drucken.** Microsofts Filter braucht länger als PS-Filter +
-   Ghostscript: im Spike 1,2- bis 3-mal so lange, bis das PDF fertig ist
-   (Testseite 2,2 → 6,9 s, 4 Seiten A4 mit Scan 4,6 → 9,5 s, A0-Pläne
-   1,7–3,8 → 2,4–5,0 s). Die Anwendung, die druckt, ist gleich schnell fertig;
-   nur das Öffnen in Docura kommt später. Beeinflussen können wir das nicht.
-2. **Dateigröße ohne Nachbearbeitung** größer (Schriften mit allen
-   Layout-Tabellen); mit Nachbearbeitung voraussichtlich ähnlich wie heute.
-   Wird in Phase 2 gemessen und gehört in den Benchmark.
-3. **Freie Seitenformate** gibt es weiterhin nicht (heute auch nicht). Ein
-   Plan 841 × 1500 mm landet auf A4 quer, verkleinert (heute: Letter).
-4. **Abhängigkeit vom Windows-Feature** „Microsoft Print to PDF“: Ist es per
-   Richtlinie entfernt und lässt es sich nicht aktivieren, gibt es keinen
-   Drucker (heute: kein Drucker ohne Ghostscript). Unter Windows 10 kann die
-   Formatliste kürzer sein (zu prüfen).
-5. **Konverter-Wahl „Ghostscript“ für PDF/A entfällt.** Wer ihn wegen
-   kleinerer Dateien nutzt (Ghostscript rechnet Fotos aggressiver als JPEG
-   um; Korpus 2b: 280 KiB gegen 1 381 KiB), bekommt größere, dafür gültige
-   PDF/A-Dateien (Ghostscript-Ausgabe: 0/47 veraPDF-gültig; bei den Plänen ist
-   der integrierte Konverter kleiner und 9-mal schneller).
-6. **Bestehende Druckereinstellungen** (Papierformat-Vorgabe von „Docura
-   PDF“) gehen beim Treiberwechsel verloren; der Name des Druckers bleibt.
-   Liegen beim Update noch unverarbeitete `.ps`-Aufträge im Spool-Ordner,
-   kann Docura sie ohne Ghostscript nicht mehr umwandeln (Meldung, Datei
+1. **Zeit bis zum fertigen PDF:** 1,1- bis 2,2-mal so lange (§5). Die
+   druckende Anwendung ist je nach Dokument ebenfalls etwas länger beschäftigt.
+2. **Freie Seitenformate** gibt es weiterhin nicht (ein Plan 841 × 1500 mm
+   landet auf dem vom Programm gewählten nächsten Format). Bisher: nur
+   Letter/A4.
+3. **Abhängigkeit vom Windows-Feature** „Microsoft Print to PDF“ (seit
+   Windows 10 standardmäßig an). Ist es per Richtlinie entfernt und lässt es
+   sich nicht einschalten, bleibt nur der Rückfall mit Ghostscript.
+4. **Papierformat-Vorgabe** des Druckers „Docura PDF“ geht beim Treiberwechsel
+   verloren; Name und Freigaben bleiben.
+5. **Dateinamen** der Druckausgabe ändern sich (`printed-<Zahl>.pdf` →
+   Jobname). Wer per Skript auf `printed-*.pdf` wartet, muss das anpassen.
+6. **Unverarbeitete `.ps`-Aufträge**, die beim Update noch im Spool-Ordner
+   liegen, lassen sich ohne Ghostscript nicht mehr umwandeln (Meldung, Datei
    bleibt liegen).
-7. **Windows Protected Print Mode** (optional, Unternehmen): Ob ein lokaler
-   Dateiport dort erlaubt ist, ist offen — das gilt heute genauso. Der
-   zukunftssichere Weg wäre (d).
+7. **Ghostscript-Frage im Installer entfällt.** Wer den Rückfall will,
+   installiert Ghostscript selbst (Link in den Einstellungen).
+8. **Drucker nach fehlgeschlagener Feature-Aktivierung:** Dann steht der
+   Rückfall-Drucker da, der ohne Ghostscript keine Aufträge umwandeln kann,
+   bis das Feature aktiv und der Drucker umgestellt ist. Installer und App
+   sagen das.
 
-## 6. Entscheidungen für den Owner
+## 8. Tests
 
-1. **Druckerweg:** (a) „Microsoft Print To PDF“ auf eigenem Port
-   (empfohlen) — oder (b) eigener XPS-Konverter (schneller, aber nur
-   Letter/A4 und mehrere Wochen Aufwand)?
-2. **Ghostscript ganz entfernen oder als optionalen Rückfall behalten?**
-   Empfehlung: ganz entfernen (Drucker und PDF/A). Ein Rückfall müsste den
-   alten Treiber und den Ghostscript-Code weiter pflegen und testen und hätte
-   die alten Schwächen.
-3. **Langsamere Druckumwandlung** (bis etwa 3-mal so lange) für
-   durchsuchbaren Text und echte Formate akzeptieren?
-4. **Dateiname der Druckausgabe** aus dem Jobnamen bilden (z. B.
-   `Rechnung 4711.pdf`, bei Kollision mit Zähler) statt `printed-<Zeit>.pdf`?
-   Empfehlung: ja.
-5. **Fehlt das Windows-Feature**, soll der Installer es selbst aktivieren
-   (DISM, Admin) oder nur einen Hinweis zeigen? Empfehlung: aktivieren und
-   protokollieren.
+- `cargo test -p pdf_pdfa`: 105 Unit-Tests (neu: `reduce::tests`, 4 Tests:
+  Inline-Schriften mit und ohne eigenes Array-Objekt, PDF/A-Umwandlung
+  derselben Datei, Metadaten und Titel, andere Eingaben) plus `fidelity`,
+  `large_image`, `verapdf`.
+- `cargo test -p desktop-tauri --lib vprinter`: Jobname → Titel, vollständige
+  PDFs erkennen, Abholen (belegt/frei/nächster Auftrag), Nachbearbeitung
+  (kleiner, Text extrahierbar, Metadaten), PDF/A 1b/2b/2u/3b/4, Ablage im
+  Ausgabeordner mit Zähler/Zeitname/Fehlerfällen, Dateinamen (unzulässige
+  Zeichen, Endungen, Gerätenamen, Länge, Reservierung), Druckerstatus und
+  Aufruf des Einrichtungsskripts, Einstellung, Abgleich Skript/Installer/App.
+- **Ende-zu-Ende gegen den echten Spooler** (`just printer-e2e`, legen
+  Testwarteschlangen an und entfernen sie, ohne Adminrechte, laufen nur mit
+  `DOCURA_PRINTER_E2E=1`):
+  - `e2e_print_to_a_test_queue`: GDI-Druck A4 + A3 quer + A0, Formate,
+    durchsuchbarer Text mit Sonderzeichen, Titel und Dateiname aus dem
+    Jobnamen, kleiner als roh, PDF/A-2b, drei gleichzeitige Aufträge.
+  - `e2e_setup_script_installs_switches_and_falls_back`: Neuinstallation,
+    Wiederholung, Update eines 1.4-Druckers, gewählter Rückfall überlebt das
+    Update, zurück auf PDF, Feature fehlt (DISM simuliert: fehlgeschlagen,
+    Neustart nötig, „eingeschaltet“ ohne Treiber), ausdrücklicher PDF-Modus
+    ohne Treiber, Protokoll, Deinstallation ohne Reste.
+  - `e2e_fallback_postscript_route`: Rückfall-Warteschlange, PostScript →
+    Ghostscript → PDF (läuft nur, wenn Ghostscript installiert ist).
+- UI: `tsc --noEmit`, `pnpm test` (37 Tests; neu `vpview.test.mjs`).
 
-## 7. Plan Phase 2 (nach Entscheidung)
+## 9. Manuelle Prüfliste (braucht den Owner an der UAC-Abfrage)
 
-1. Druckereinrichtung (`printer-setup.ps1`, `vprinter.rs`), Migration
-   bestehender Drucker, Watcher für `.pdf`, Nachbearbeitung in Rust
-   (Schriften, Metadaten, Dateiname, PDF/A wie bisher).
-2. Ghostscript-Code, -Oberfläche, -Texte und Installer-Frage entfernen.
-3. Tests („100 % der Funktionen“ = jede Funktion aus §1 hat einen Weg ohne
-   Ghostscript und Tests dafür):
-   - Unit: Watcher-Logik (Dateiauswahl, Freigabe, Fehlerfälle, Dateiname aus
-     Titel), Nachbearbeitung (Schriften kleiner, Glyphen gleich, Text
-     extrahierbar, Metadaten), Einstellungs-Migration, Installer-Skript-
-     Konsistenz (wie `installer_printer_setup_matches_app`).
-   - Ende-zu-Ende (Windows, ohne Admin): Test legt einen Testdrucker mit dem
-     Treiber auf einem Temp-Port an, druckt eine GDI-Testseite (A4, A3 quer,
-     A0), prüft Formate, durchsuchbaren Text, Titel und räumt auf.
-   - PDF/A: bestehende Tests/veraPDF-Matrix, plus Druckausgabe → PDF/A.
-   - UI: `tsc`, `node --test`.
-4. Benchmark (Beispielprogramm, `just`-Rezept): alter Weg (PS-Treiber +
-   Ghostscript, falls installiert) gegen neuen Weg, Zeit und Größe für die
-   Testseite, eigene Testdokumente und lokal die Pläne (nicht im Repository).
-5. Doku, CHANGELOG, PR auf Deutsch.
+Nicht automatisiert getestet, weil es Adminrechte, den echten Drucker oder
+einen anderen Rechner braucht:
 
-## 8. Offen
+1. **Update von 1.4.0 mit dem echten Installer** auf diesem Rechner: „Docura
+   PDF“ existiert danach weiter, Treiber „Microsoft Print To PDF“, Port
+   `docura-spool.pdf`, alter Port entfernt; `printer-setup.log` zeigt die
+   Umstellung. Aus Word/Browser drucken: PDF öffnet sich, Name = Jobname.
+2. **App › Einstellungen › Virtueller Drucker:** Druckweg auf Rückfall
+   (Ghostscript ist hier installiert) → „Drucker umstellen“ → UAC → Drucker
+   auf PS-Treiber; drucken; zurück auf Standard → „Drucker umstellen“.
+   Erneutes Update behält den gewählten Weg.
+3. **Deinstallation:** Drucker und beide Ports sind weg.
+4. **Stille Installation** `…-setup.exe /S`: läuft ohne Dialog durch.
+5. **Feature abgeschaltet** (auf einer Test-VM, nicht auf dem Arbeitsrechner):
+   `dism /online /disable-feature /featurename:Printing-PrintToPDFServices-Features`,
+   dann Installer: Feature wird eingeschaltet, Drucker auf dem PDF-Weg; falls
+   Windows einen Neustart verlangt: Meldung, Rückfall-Drucker, nach Neustart
+   „Drucker umstellen“. Dasselbe mit `/S`.
+6. **Rechner ohne Ghostscript:** Neuinstallation, drucken, PDF/A-Export,
+   Stapelkonvertierung; in den Einstellungen sind die Rückfall-Optionen
+   gesperrt und der Download-Hinweis steht daneben.
+7. **Windows 10** (hier nicht vorhanden): Papierliste von „Microsoft Print To
+   PDF“ (sind A0–A2 dabei? ältere Berichte nennen A3 als größtes Format);
+   Einrichtung auf eigenem Datei-Port ohne/mit Adminrechten; verhält sich die
+   Port-Datei gleich (gesperrt bis fertig, Umbenennen danach)? `just
+   printer-e2e` dort laufen lassen: der Test prüft genau das (er erwartet A0;
+   schlägt er nur dort fehl, ist die Papierliste kürzer).
+8. **Zwei angemeldete Benutzer** mit laufendem Docura: Wer bekommt den
+   Auftrag (§6)?
+9. **Windows Protected Print Mode** auf einer Test-VM: Bleibt „Docura PDF“
+   erhalten?
 
-Noch nicht analysiert oder bestätigt:
+## 10. Offen
 
-- [ ] Entscheidungen des Owners (§6), vorher keine Umsetzung.
-- [ ] Windows 10: Formatliste von „Microsoft Print To PDF“ (A0–A2 vorhanden?)
-      und Verhalten auf eigenem Dateiport; kein Windows-10-Rechner getestet.
-- [ ] Warum der Schriften-Verkleinerer (`pdf_pdfa/src/fonts/shrink.rs`) die
-      Schriften der Microsoft-Ausgabe nicht anfasst (PDF/A-2b: 1 048 →
-      1 034 KiB statt geschätzt ~400 KiB). Die Ausgabe selbst verarbeitet
-      `pdf_pdfa` problemlos (PDF/A-2b in 28 ms).
-- [ ] Leere Seiten im heutigen PS-Weg (§2, Pläne) mit einem zweiten Programm
-      bestätigen (z. B. Acrobat/Edge mit „Papierquelle nach PDF-Seitengröße“).
-- [ ] Zeiten belastbar messen (mehr Läufe, mehr Dokumenttypen: Word, Excel,
-      Browser, CAD) und klären, wovon die längere Zeit des Microsoft-Filters
-      abhängt (Bilder? Schriften?).
-- [ ] Erkennen, wann der Spooler die PDF-Datei fertig geschrieben hat
-      (exklusives Öffnen) — im Spike nur über die Warteschlange gelöst.
-- [ ] Verhalten bei gleichzeitigen Aufträgen und mehreren angemeldeten
-      Benutzern (ein gemeinsamer Port wie heute).
-- [ ] Windows Protected Print Mode: sind lokale Dateiports und „Microsoft
-      Print To PDF“ dort erlaubt? Keine verlässliche Microsoft-Quelle gefunden.
-- [ ] Option (d) Print-Support-App nur grob bewertet (Windows-Mindestversion,
-      Paketierung, Zertifikat).
-- [ ] Hyperlinks, Lesezeichen und Formularfelder aus druckenden Programmen
-      gehen in allen Druckwegen verloren (GDI-Druck) — nicht weiter untersucht.
-
-## Anhang: Spike
-
-Die Spike-Programme liegen nicht im Repository (Scratch): eine
-GDI+-Testseite (C#/PowerShell), ein Druck-Probe-Programm (Rust, PDFium
-`FPDF_RenderPage` auf den Drucker-DC mit Seitenformat je Seite) und
-Auswertungen mit pypdf. Die Testdrucker „Docura Spike PS/PDF/OXPS“ und ihre
-Ports wurden danach entfernt. Für Phase 2 wird die Testseite als Rust-Test
-neu geschrieben.
+- Punkte 7–9 der Prüfliste (Windows 10, mehrere Benutzer, WPP).
+- Filter nach dem Besitzer der Port-Datei für Rechner mit mehreren
+  angemeldeten Benutzern (§6).
+- Option (d) Print-Support-App als Weg für Windows 11 mit WPP und für freie
+  Seitenformate: nur grob bewertet.
+- Benchmark: der Word-Lauf auf der PostScript-Warteschlange schlug fehl
+  (Word kannte die neu angelegte Warteschlange noch nicht) und wurde nicht
+  wiederholt; die übrigen Dokumente decken Textdokumente ab.
