@@ -201,7 +201,7 @@ Warteschlange ohne Umwandlung (OpenXPS-Treiber) als Maß für das reine Drucken.
 | Testseite A4 + A3 + A0 | 2 591 + 779 = **3 129 ms** | 4 130 + 48 = **4 176 ms** | 1,3 | 137 KiB (auf A4/Letter) | 526 → 106 KiB | 2 043 ms |
 | Excel, 200 Zeilen × 8 Spalten | 1 519 + 1 120 = **2 639 ms** | 3 750 + 56 = **3 795 ms** | 1,4 | 41 KiB | 85 → 61 KiB | 1 437 ms |
 | Word, 5 Seiten Text | (Lauf fehlgeschlagen) | 4 349 + 46 = **4 393 ms** | — | — | 24 → 5 KiB | 1 260 ms |
-RASTER_ROW
+| Großformat als Bild (A0 quer, 4000 × 2828 px, wie Docuras eigener Druck), 3 Läufe | 1 733 + 963 = **2 696 ms** | 3 227 + 38 = **3 265 ms** | 1,2 | 651 KiB (auf A4) | 516 → 515 KiB (auf A0) | 1 273 ms |
 | A0-Plan (181 KiB, Vektor) aus Acrobat, 3 Läufe, inkl. Programmstart | 9 428 + 446 = **10 046 ms** | 10 447 + 21 = **10 467 ms** | 1,0 | 531 KiB | 457 → 456 KiB | 10 119 ms |
 
 Lesart:
