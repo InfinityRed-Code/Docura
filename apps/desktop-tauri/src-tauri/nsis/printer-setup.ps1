@@ -3,9 +3,19 @@
 
   Run by the NSIS installer (elevated, see hooks.nsi) to register or remove
   the "Docura PDF" printer. Mirrors install_virtual_printer /
-  uninstall_virtual_printer in src/vprinter.rs: printer name, driver, spool
-  directory and port path must stay in sync with that file, otherwise the app
+  uninstall_virtual_printer in src/vprinter.rs: printer name, drivers, spool
+  directory and port paths must stay in sync with that file, otherwise the app
   reports the printer as missing and never sees the print jobs.
+
+  -Mode selects how print jobs reach the app:
+    PostScript  (default) "Microsoft PS Class Driver" writes PostScript to
+                docura-spool.ps; the app converts it with Ghostscript.
+    Pdf         "Microsoft Print To PDF" (part of Windows) writes the finished
+                PDF to docura-spool.pdf; no Ghostscript involved. An existing
+                printer is switched to the driver and port of the mode.
+
+  -PrinterName and -BaseDir are for tests: a queue under another name with
+  its own directory, next to the installed printer.
 
   Can also be run by hand from an elevated PowerShell to repair the printer:
     powershell -ExecutionPolicy Bypass -File printer-setup.ps1 -Action Install
@@ -19,17 +29,27 @@
 #>
 param(
     [ValidateSet('Install', 'Uninstall')]
-    [string] $Action = 'Install'
+    [string] $Action = 'Install',
+    [ValidateSet('PostScript', 'Pdf')]
+    [string] $Mode = 'PostScript',
+    [string] $PrinterName = 'Docura PDF',
+    [string] $BaseDir = (Join-Path $env:ProgramData 'DocuraPDF')
 )
 
 $ErrorActionPreference = 'Stop'
 
-$PrinterName = 'Docura PDF'
-$DriverName  = 'Microsoft PS Class Driver'
-$BaseDir     = Join-Path $env:ProgramData 'DocuraPDF'
+$PsDriver    = 'Microsoft PS Class Driver'
+$PdfDriver   = 'Microsoft Print To PDF'
 $SpoolDir    = Join-Path $BaseDir 'spool'
-$PortPath    = Join-Path $SpoolDir 'docura-spool.ps'
+$PsPort      = Join-Path $SpoolDir 'docura-spool.ps'
+$PdfPort     = Join-Path $SpoolDir 'docura-spool.pdf'
 $LogFile     = Join-Path $BaseDir 'printer-setup.log'
+
+if ($Mode -eq 'Pdf') {
+    $DriverName = $PdfDriver; $PortPath = $PdfPort; $OtherPort = $PsPort
+} else {
+    $DriverName = $PsDriver; $PortPath = $PsPort; $OtherPort = $PdfPort
+}
 
 # Written by installers before the rename to Docura PDF (never worked, but
 # remove it should an elevated run have created it).
@@ -82,7 +102,12 @@ function Install-DocuraPrinter {
                 ForEach-Object { Get-ChildItem $_.FullName -Filter '*.inf' -ErrorAction SilentlyContinue } |
                 Where-Object { (Get-Content $_.FullName -Raw -ErrorAction SilentlyContinue) -match [regex]::Escape($DriverName) } |
                 Select-Object -First 1 -ExpandProperty FullName
-            if (-not $inf) { throw "'$DriverName' not found in the Windows driver store" }
+            if (-not $inf) {
+                if ($Mode -eq 'Pdf') {
+                    throw "'$DriverName' is not available: the Windows feature 'Microsoft Print to PDF' (Printing-PrintToPDFServices-Features) is turned off"
+                }
+                throw "'$DriverName' not found in the Windows driver store"
+            }
             # pnputil also exits non-zero for "already in the store" / "reboot
             # required"; Add-PrinterDriver below is the real check.
             try { Invoke-Native 'pnputil.exe' @('/add-driver', $inf, '/install') }
@@ -106,13 +131,24 @@ function Install-DocuraPrinter {
     $printer = Get-Printer -Name $PrinterName -ErrorAction SilentlyContinue
     if (-not $printer) {
         Add-Printer -Name $PrinterName -DriverName $DriverName -PortName $PortPath
-        Write-Log "Added printer '$PrinterName'"
-    } elseif ($printer.PortName -ne $PortPath) {
-        Set-Printer -Name $PrinterName -PortName $PortPath
-        Write-Log "Printer '$PrinterName' existed on port '$($printer.PortName)'; moved to '$PortPath'"
+        Write-Log "Added printer '$PrinterName' ($DriverName)"
+    } elseif ($printer.PortName -ne $PortPath -or $printer.DriverName -ne $DriverName) {
+        if ($printer.DriverName -ne $DriverName) {
+            # The other mode: the driver has to change together with the port,
+            # each driver writes its own format.
+            Set-Printer -Name $PrinterName -DriverName $DriverName
+            Write-Log "Printer '$PrinterName' used driver '$($printer.DriverName)'; switched to '$DriverName'"
+        }
+        if ($printer.PortName -ne $PortPath) {
+            Set-Printer -Name $PrinterName -PortName $PortPath
+            Write-Log "Printer '$PrinterName' existed on port '$($printer.PortName)'; moved to '$PortPath'"
+        }
     } else {
         Write-Log "Printer '$PrinterName' already installed"
     }
+    # The port of the other mode is of no use any more.
+    try { Remove-PortWithRetry $OtherPort }
+    catch { Write-Log "Port '$OtherPort' stays: $($_.Exception.Message)" }
 
     if (-not (Get-Printer -Name $PrinterName -ErrorAction SilentlyContinue)) {
         throw "printer '$PrinterName' is missing after setup"
@@ -124,12 +160,13 @@ function Uninstall-DocuraPrinter {
         Remove-Printer -Name $PrinterName
         Write-Log "Removed printer '$PrinterName'"
     }
-    Remove-PortWithRetry $PortPath
+    Remove-PortWithRetry $PsPort
+    Remove-PortWithRetry $PdfPort
 }
 
 try {
     New-Item -ItemType Directory -Force -Path $BaseDir | Out-Null
-    Write-Log "Start (PowerShell $($PSVersionTable.PSVersion), 64-bit process: $([Environment]::Is64BitProcess))"
+    Write-Log "Start (mode $Mode, printer '$PrinterName', PowerShell $($PSVersionTable.PSVersion), 64-bit process: $([Environment]::Is64BitProcess))"
     if ($Action -eq 'Install') { Install-DocuraPrinter } else { Uninstall-DocuraPrinter }
     Write-Log 'Done'
     exit 0

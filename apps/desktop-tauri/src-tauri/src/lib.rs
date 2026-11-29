@@ -3561,6 +3561,10 @@ struct PersistedSettings {
     /// `"builtin"` (default) or `"ghostscript"` (previous converter).
     #[serde(default)]
     pdfa_engine: Option<String>,
+    /// How the virtual printer gets its PDF: `"postscript"` (default, with
+    /// Ghostscript) or `"pdf"` ("Microsoft Print To PDF", see vprinter.rs).
+    #[serde(default)]
+    vprinter_route: Option<String>,
     /// "Keep images lossless": the built-in converter leaves photographs as
     /// they are instead of storing them as JPEG. Off by default.
     #[serde(default)]
@@ -3631,6 +3635,31 @@ fn set_default_pdfa(state: tauri::State<'_, AppState>, level: String) -> Result<
     s.default_pdfa_level = Some(level.clone());
     save_settings(cfg, &s).map_err(|e| e.to_string())?;
     vprinter::set_pdfa_default(pdfa_pref_from_settings(&s));
+    Ok(())
+}
+
+fn vprinter_route_from_settings(s: &PersistedSettings) -> vprinter::Route {
+    s.vprinter_route.as_deref().and_then(vprinter::Route::parse).unwrap_or(vprinter::Route::PostScript)
+}
+
+#[tauri::command]
+fn get_vprinter_route() -> String {
+    vprinter::route().id().to_string()
+}
+
+/// Choose the route the virtual printer is installed with. An installed
+/// printer keeps its driver until it is installed again.
+#[tauri::command]
+fn set_vprinter_route(state: tauri::State<'_, AppState>, route: String) -> Result<(), String> {
+    let r = vprinter::Route::parse(&route).ok_or_else(|| format!("invalid printer route: {route}"))?;
+    let guard = state.settings_path.lock();
+    let Some(cfg) = guard.as_ref() else {
+        return Err("settings path unavailable".into());
+    };
+    let mut s = load_settings(cfg);
+    s.vprinter_route = Some(r.id().to_string());
+    save_settings(cfg, &s).map_err(|e| e.to_string())?;
+    vprinter::set_route(r);
     Ok(())
 }
 
@@ -3857,6 +3886,7 @@ pub fn run() {
                 migrate_legacy_config(path);
                 let s = load_settings(path);
                 vprinter::set_pdfa_default(pdfa_pref_from_settings(&s));
+                vprinter::set_route(vprinter_route_from_settings(&s));
                 pdfa::set_engine(pdfa_engine_from_settings(&s));
                 pdfa::set_images_lossless(s.pdfa_images_lossless);
                 // Apply the persisted render-cache budget over the default.
@@ -3997,6 +4027,8 @@ pub fn run() {
             get_default_pdfa,
             get_pdfa_engine,
             set_pdfa_engine,
+            get_vprinter_route,
+            set_vprinter_route,
             get_pdfa_images_lossless,
             set_pdfa_images_lossless,
             set_default_pdfa,

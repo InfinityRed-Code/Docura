@@ -21,6 +21,10 @@ pub struct ReduceOptions {
     pub creator: Option<String>,
     /// `Title`, replacing the one of the input.
     pub title: Option<String>,
+    /// Without `title`: derive the title from the one of the input (a
+    /// printer driver stores the name of the print job there). `None` from
+    /// the function leaves the title as it is.
+    pub retitle: Option<fn(&str) -> Option<String>>,
 }
 
 /// Result of [`reduce`].
@@ -70,7 +74,8 @@ fn set_info(doc: &mut Document, opts: &ReduceOptions) -> Option<String> {
     if let (Some(c), None) = (given(&opts.creator), text(doc, &info, b"Creator")) {
         info.set("Creator", util::text_string(&c));
     }
-    if let Some(t) = given(&opts.title) {
+    let derived = || text(doc, &info, b"Title").and_then(|old| opts.retitle.and_then(|f| f(&old)));
+    if let Some(t) = given(&opts.title).or_else(derived) {
         info.set("Title", util::text_string(&t));
     }
     let title = text(doc, &info, b"Title");
@@ -188,7 +193,7 @@ mod tests {
             "CreationDate" => Object::string_literal("D:20261129110759+01'00'"),
         };
         let input = printed(false, from_driver.clone());
-        let opts = ReduceOptions { producer: Some("Docura PDF".into()), creator: Some("Docura PDF printer".into()), title: None };
+        let opts = ReduceOptions { producer: Some("Docura PDF".into()), creator: Some("Docura PDF printer".into()), ..Default::default() };
         let out = reduce(&input, &opts).unwrap();
         assert_eq!(out.title.as_deref(), Some("Rechnung 4711 – Müller"));
         let doc = Document::load_mem(&out.bytes).unwrap();
@@ -204,9 +209,15 @@ mod tests {
         let mut with_creator = from_driver.clone();
         with_creator.set("Creator", Object::string_literal("Writer"));
         let input = printed(false, with_creator);
-        let opts = ReduceOptions { producer: Some("  ".into()), creator: Some("Docura PDF printer".into()), title: Some(" Angebot ".into()) };
+        let opts = ReduceOptions { producer: Some("  ".into()), creator: Some("Docura PDF printer".into()), title: Some(" Angebot ".into()), retitle: Some(|_| Some("unused".into())) };
         let out = reduce(&input, &opts).unwrap();
         assert_eq!(out.title.as_deref(), Some("Angebot"));
+        // The title derived from the old one; `None` keeps the old one.
+        let first_word: fn(&str) -> Option<String> = |old| old.split(' ').next().map(str::to_string);
+        let out = reduce(&input, &ReduceOptions { retitle: Some(first_word), ..Default::default() }).unwrap();
+        assert_eq!(out.title.as_deref(), Some("Rechnung"));
+        let out = reduce(&input, &ReduceOptions { retitle: Some(|_| None), ..Default::default() }).unwrap();
+        assert_eq!(out.title.as_deref(), Some("Rechnung 4711 – Müller"));
         let doc = Document::load_mem(&out.bytes).unwrap();
         let info = info_of(&doc);
         assert_eq!(text(&doc, &info, b"Creator").as_deref(), Some("Writer"));
