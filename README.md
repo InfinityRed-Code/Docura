@@ -70,15 +70,17 @@ full inventory lives in [`docs/roadmap.md`](docs/roadmap.md).
   preprocessing (deskew / despeckle / contrast), batch OCR, and an auto-detect
   banner for text-less scans.
 - **Print to PDF, without Ghostscript.** The Windows virtual printer "Docura
-  PDF" uses the driver "Microsoft Print To PDF" that is part of Windows, on a
-  port of its own: text stays searchable, paper sizes go up to A0, nothing
-  else has to be installed. The app picks the finished PDF up, reduces the
-  embedded fonts to what the pages show, names the file after the print job
-  and opens it, as PDF/A when a default level is set. The route of earlier
-  versions (PostScript driver + Ghostscript) stays selectable as a fallback
-  while Ghostscript is installed. Optional system-tray / autostart mode keeps
-  the spool watcher running in the background without an open window.
-  Analysis, measurements and limits: `docs/replace-ghostscript.md`.
+  PDF" delivers every print job as PostScript, and Docura converts it to PDF
+  with its own converter (`pdf_ps`, pure Rust): text stays searchable where
+  the font is installed on the computer, photographs keep their quality,
+  and nothing else has to be installed. The file is named after the print
+  job and opens right away, as PDF/A when a default level is set.
+  Ghostscript, if installed, can be chosen as converter instead and takes
+  over jobs the built-in one cannot process. The printer offers Letter and
+  A4 (larger formats need a driver package of our own, #31). Optional
+  system-tray / autostart mode keeps the spool watcher running in the
+  background without an open window. Scope, comparison with Ghostscript and
+  limits: `docs/replace-ghostscript.md`.
 - **3D PDFs.** 3D annotations with a U3D model (as written by Tekla, Allplan,
   MeshLab, LaTeX media9 and others) open in the page as an interactive view:
   orbit / pan / zoom, the file's saved views, render modes, lighting schemes,
@@ -113,6 +115,7 @@ crates/
   pdf_export         # PDF → Word/Excel/text/HTML export
   pdf_3d             # U3D (ECMA-363) decoder and writer for 3D annotations
   pdf_pdfa           # PDF → PDF/A (parts 1–4, all levels) without Ghostscript
+  pdf_ps             # PostScript → PDF for print jobs, without Ghostscript
 
 vendor/pdfium/       # Bundled PDFium binaries (per-target)
 docs/                # Architecture and roadmap
@@ -146,9 +149,9 @@ Full detail in [`docs/architecture.md`](docs/architecture.md).
 - Node.js LTS + pnpm
 - Git
 - Windows: MSVC C++ Build Tools + Windows SDK + WebView2 runtime
-- Ghostscript (optional — nothing needs it. It is only a fallback for the
+- Ghostscript (optional — nothing needs it. It is a second converter for the
   virtual printer and the PDF/A export, offered in the settings while it is
-  installed; the settings link to its download page).
+  installed, and the reference of the comparison tests in `crates/pdf_ps`).
 - veraPDF (optional — PDF/A conformance tests). `just pdfa-check` stages it
   with a portable Java runtime into `vendor/verapdf`.
 - Tesseract (OCR). The Windows installer bundles it (UB-Mannheim build with
@@ -217,11 +220,11 @@ saved signatures (`%APPDATA%\com.docura.pdf`), shortcuts, autostart and the
 virtual printer stay (the printer step only checks and repairs it). A running
 Docura PDF is closed after asking. The same version installs again in place
 (repair); an older version (downgrade) asks before it replaces a newer one.
-A "Docura PDF" printer of version 1.4 or older (PostScript driver, needed
-Ghostscript) is switched to the driver "Microsoft Print To PDF"; if that
-Windows feature is turned off, the setup turns it on (DISM). Should that fail
-or need a restart, the printer stays on the fallback driver and the setup
-says so. The installer no longer asks for Ghostscript.
+The "Docura PDF" printer keeps its driver ("Microsoft PS Class Driver"). A
+printer that a test build 1.4.90 switched to "Microsoft Print To PDF" is
+moved back by the setup, which notes that in
+`%ProgramData%\DocuraPDF\printer-setup.log`. The installer no longer asks
+for Ghostscript.
 
 Unattended: `"Docura PDF_<version>_x64-setup.exe" /S` updates or installs
 without any dialog and closes a running app without asking; add `/R` to start
