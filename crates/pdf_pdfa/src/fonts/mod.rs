@@ -40,7 +40,22 @@ enum Outcome {
     Unfixable(String),
 }
 
+/// Reduce the embedded font programs of a document that is not being
+/// converted: same pass as in the conversion ([`shrink`]), nothing else
+/// about the fonts changes. Returns the number of programs reduced and
+/// the bytes saved.
+pub fn reduce_programs(doc: &mut Document) -> (usize, usize) {
+    shrink::hoist_inline(doc);
+    let programs = shrink::font_files(doc);
+    if programs.is_empty() {
+        return (0, 0);
+    }
+    let uses = usage::collect(doc);
+    shrink::reduce_all(doc, &uses, &programs)
+}
+
 pub fn run(ctx: &mut Ctx) -> Result<()> {
+    shrink::hoist_inline(&mut ctx.doc);
     if ctx.level.part() == 1 {
         unwrap_opentype(&mut ctx.doc);
     }
