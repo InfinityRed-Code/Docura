@@ -3,6 +3,8 @@
 
 #![allow(dead_code)]
 
+pub mod synth;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 

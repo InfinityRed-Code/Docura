@@ -1,0 +1,49 @@
+%!PS-Adobe-3.0
+%%Title: type3
+<< /PageSize [595 842] >> setpagedevice
+% A Type 3 font with BuildChar, one with BuildGlyph, and the show family.
+/Boxes 8 dict dup begin
+  /FontType 3 def /FontMatrix [0.001 0 0 0.001 0 0] def /FontBBox [0 0 1000 1000] def
+  /Encoding 256 array def 0 1 255 { Encoding exch /.notdef put } for
+  Encoding 97 /box put Encoding 98 /tri put Encoding 99 /ring put Encoding 32 /space put
+  /Procs 5 dict dup begin
+    /.notdef { 500 0 setcharwidth } def
+    /space { 400 0 setcharwidth } def
+    /box { 700 0 50 0 650 700 setcachedevice 50 0 600 700 rectfill } def
+    /tri { 800 0 0 0 800 700 setcachedevice newpath 50 0 moveto 750 0 lineto 400 700 lineto closepath fill } def
+    /ring { 900 0 0 0 900 800 setcachedevice newpath 450 400 350 0 360 arc 450 400 200 360 0 arcn eofill } def
+  end def
+  /BuildChar { exch begin Encoding exch get Procs exch get exec end } def
+end definefont pop
+/Glyphs 8 dict dup begin
+  /FontType 3 def /FontMatrix [0.001 0 0 0.001 0 0] def /FontBBox [0 0 1000 1000] def
+  /Encoding StandardEncoding def
+  /BuildGlyph { exch pop 600 0 setcharwidth
+    dup /A eq { pop 0.8 0 0 setrgbcolor 0 0 500 700 rectfill }
+    { /B eq { 0 0 0.8 setrgbcolor newpath 250 350 250 0 360 arc fill } { 0.5 setgray 100 0 300 100 rectfill } ifelse } ifelse
+  } def
+end definefont pop
+0 setgray
+/Boxes findfont 36 scalefont setfont
+50 760 moveto (abc abc) show
+50 700 moveto 4 0 (abc abc) ashow
+50 640 moveto 30 0 32 (abc abc) widthshow
+50 580 moveto 30 0 32 4 0 (abc abc) awidthshow
+50 520 moveto (abc) [40 60 20] xshow
+50 460 moveto (abc) [40 10 60 -10 20 0] xyshow
+% centred with stringwidth
+(abcabc) stringwidth pop 2 div 297 exch sub 400 moveto (abcabc) show
+% rotated and sheared
+gsave 400 700 translate 30 rotate 0 0 moveto (abc) show grestore
+/Boxes findfont [30 0 15 40 0 0] makefont setfont 400 600 moveto (abc) show
+/Boxes 24 selectfont 400 540 moveto (cba) show
+% coloured glyphs
+/Glyphs findfont 48 scalefont setfont
+50 320 moveto (ABAB?) show
+% cshow hands each glyph to a procedure
+/Boxes findfont 30 scalefont setfont
+50 240 moveto { pop pop 1 string dup 0 4 -1 roll put show 6 0 rmoveto } (abc) cshow
+% where the current point ends up
+50 180 moveto (ab) show currentpoint 0.7 0 0 setrgbcolor 4 0 360 arc fill
+showpage
+%%EOF

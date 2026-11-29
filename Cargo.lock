@@ -3485,6 +3485,7 @@ dependencies = [
  "pdf_pdfium",
  "pdf_types",
  "ttf-parser",
+ "weezl",
 ]
 
 [[package]]
