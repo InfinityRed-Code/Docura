@@ -551,6 +551,13 @@ impl Interp {
         self.dput(&de, "newerror", Obj::bool(true));
     }
 
+    /// Run a whole program.
+    pub fn run_program(&mut self, bytes: Vec<u8>) -> R {
+        let f = std::rc::Rc::new(std::cell::RefCell::new(PsFile::mem(bytes)));
+        self.e.push(Frame::File(f));
+        self.run(0)
+    }
+
     /// Call a procedure (or any object) and return when it is done.
     pub fn call(&mut self, proc: &Obj) -> R {
         if self.nested >= self.limits.max_nested_calls {

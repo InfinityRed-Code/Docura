@@ -3475,6 +3475,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pdf_ps"
+version = "1.4.0"
+dependencies = [
+ "flate2",
+ "lopdf",
+ "pdf_core",
+ "pdf_pdfium",
+ "pdf_types",
+ "ttf-parser",
+]
+
+[[package]]
 name = "pdf_services"
 version = "1.4.0"
 dependencies = [

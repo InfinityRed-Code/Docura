@@ -529,12 +529,12 @@ pub struct Gfx {
     pub page_device: Option<Dict>,
     pub patterns: Vec<PatternRec>,
     pub fonts: crate::text::Fonts,
-    pub images: Vec<crate::image::ImageRec>,
+    pub images: crate::image::Images,
 }
 
 impl Gfx {
     pub fn new() -> Gfx {
-        Gfx { gs: GState::new(), stack: Vec::new(), saves: Vec::new(), canvas: Canvas::new(), pages: Vec::new(), page_size: (612.0, 792.0), page_device: None, patterns: Vec::new(), fonts: Default::default(), images: Vec::new() }
+        Gfx { gs: GState::new(), stack: Vec::new(), saves: Vec::new(), canvas: Canvas::new(), pages: Vec::new(), page_size: (612.0, 792.0), page_device: None, patterns: Vec::new(), fonts: Default::default(), images: Default::default() }
     }
 
     fn init_graphics(&mut self) {
@@ -659,7 +659,56 @@ impl Gfx {
         }
     }
 
+    /// Depth of the graphics state stack.
+    pub fn stack_depth(&self) -> usize {
+        self.stack.len()
+    }
+
+    /// Drop graphics states a called procedure left behind.
+    pub fn truncate_stack(&mut self, depth: usize) {
+        self.stack.truncate(depth);
+    }
+
+    fn emit_glyphs(&mut self, glyphs: &[GlyphRun], clip: &Clip, fill: &Paint, tr: i32, stroke: Option<(&Paint, f64)>) {
+        for g in glyphs {
+            let wide = self.fonts.is_wide(g.font);
+            self.canvas.glyph(clip, fill, g.font, wide, g.code, [g.mat[0], g.mat[1], g.mat[2], g.mat[3]], (g.mat[4], g.mat[5]), g.width, tr, stroke);
+        }
+    }
+
+    /// Write a glyph outline stroke that found no fill to merge with.
+    pub fn flush_pending(&mut self) {
+        if let Some(p) = self.fonts.pending_stroke.take() {
+            self.emit_glyphs(&p.glyphs, &p.clip, &p.paint, 1, Some((&p.paint, p.lw)));
+        }
+    }
+
+    /// Paint an image or mask XObject whose unit square maps to device
+    /// space by `m`. A mask is painted in `mask_paint`.
+    pub fn paint_xobject(&mut self, id: usize, m: &M, mask_paint: Option<Paint>) {
+        self.begin_paint();
+        if let Some(p) = &mask_paint {
+            self.canvas.sync_fill(p);
+        }
+        self.canvas.xobjs.insert(id);
+        let b = &mut self.canvas.buf;
+        b.extend_from_slice(b"q
+");
+        nums(b, m, 5);
+        b.extend_from_slice(format!("cm
+/Im{id} Do
+Q
+").as_bytes());
+    }
+
+    /// Take the canvas away for a pattern cell or a measuring run.
+    pub fn swap_canvas(&mut self, c: Canvas) -> Canvas {
+        self.flush_pending();
+        std::mem::replace(&mut self.canvas, c)
+    }
+
     pub fn begin_paint(&mut self) {
+        self.flush_pending();
         self.canvas.flush_text();
         let clip = self.gs.clip.clone();
         self.canvas.sync_clip(&clip);
@@ -670,9 +719,18 @@ impl Gfx {
         if !self.gs.glyphs.is_empty() {
             let paint = self.gs.paint()?;
             let clip = self.gs.clip.clone();
-            for g in std::mem::take(&mut self.gs.glyphs) {
-                let wide = self.fonts.is_wide(g.font);
-                self.canvas.glyph(&clip, &paint, g.font, wide, g.code, [g.mat[0], g.mat[1], g.mat[2], g.mat[3]], (g.mat[4], g.mat[5]), g.width, 0, None);
+            let glyphs = std::mem::take(&mut self.gs.glyphs);
+            // Outline first, then fill, of the same glyphs (simulated bold):
+            // one text object that fills and strokes.
+            match self.fonts.pending_stroke.take() {
+                Some(p) if clip_same(&p.clip, &clip) && p.glyphs.len() == glyphs.len() && p.glyphs.iter().zip(&glyphs).all(|(a, b)| a.font == b.font && a.code == b.code && a.mat == b.mat) => {
+                    self.emit_glyphs(&glyphs, &clip, &paint, 2, Some((&p.paint, p.lw)));
+                }
+                other => {
+                    self.fonts.pending_stroke = other;
+                    self.flush_pending();
+                    self.emit_glyphs(&glyphs, &clip, &paint, 0, None);
+                }
             }
             self.newpath();
             return Ok(());
@@ -695,10 +753,9 @@ impl Gfx {
             let clip = self.gs.clip.clone();
             let scale = self.uniform_scale().unwrap_or_else(|| (self.gs.ctm[0] * self.gs.ctm[3] - self.gs.ctm[1] * self.gs.ctm[2]).abs().sqrt());
             let lw = self.gs.lw * scale;
-            for g in std::mem::take(&mut self.gs.glyphs) {
-                let wide = self.fonts.is_wide(g.font);
-                self.canvas.glyph(&clip, &paint, g.font, wide, g.code, [g.mat[0], g.mat[1], g.mat[2], g.mat[3]], (g.mat[4], g.mat[5]), g.width, 1, Some((&paint, lw)));
-            }
+            let glyphs = std::mem::take(&mut self.gs.glyphs);
+            self.flush_pending();
+            self.fonts.pending_stroke = Some(crate::text::PendingStroke { glyphs, paint, lw, clip });
             self.newpath();
             return Ok(());
         }
@@ -741,6 +798,7 @@ impl Gfx {
     }
 
     pub fn finish_page(&mut self) {
+        self.flush_pending();
         let content = self.canvas.finish();
         let c = std::mem::replace(&mut self.canvas, Canvas::new());
         self.pages.push(Page { width: self.page_size.0, height: self.page_size.1, content, fonts: c.fonts, xobjs: c.xobjs, patterns: c.patterns });
@@ -1386,8 +1444,7 @@ pub fn register(it: &mut Interp) {
         Ok(())
     });
     it.reg("erasepage", |i| {
-        let c = std::mem::replace(&mut i.g.canvas, Canvas::new());
-        drop(c);
+        drop(i.g.swap_canvas(Canvas::new()));
         Ok(())
     });
     it.reg("copypage", |_| unsupported("copypage"));
@@ -1532,19 +1589,21 @@ fn op_makepattern(i: &mut Interp) -> R {
     }
     // Run the PaintProc once into a stream of its own.
     let matrix = mul(&m, &i.g.gs.ctm);
-    let saved_canvas = std::mem::replace(&mut i.g.canvas, Canvas::new());
+    let saved_canvas = i.g.swap_canvas(Canvas::new());
     let saved_gs = std::mem::replace(&mut i.g.gs, GState::new());
     let saved_stack = std::mem::take(&mut i.g.stack);
     i.g.gs.font = saved_gs.font.clone();
     i.push(Obj::lit(Val::Dict(inst.clone())))?;
     let r = i.call(&proc);
+    i.g.flush_pending();
     let content = i.g.canvas.finish();
     let c = std::mem::replace(&mut i.g.canvas, saved_canvas);
     i.g.gs = saved_gs;
     i.g.stack = saved_stack;
     r?;
     let id = i.g.patterns.len();
-    i.g.patterns.push(PatternRec { matrix, bbox, xstep, ystep, tiling: i.dget_num(&src, "TilingType").unwrap_or(1.0) as i32, content, fonts: c.fonts, xobjs: c.xobjs, patterns: c.patterns });
+    let tiling = i.dget_num(&src, "TilingType").unwrap_or(1.0) as i32;
+    i.g.patterns.push(PatternRec { matrix, bbox, xstep, ystep, tiling, content, fonts: c.fonts, xobjs: c.xobjs, patterns: c.patterns });
     i.dput(&inst, ".pattern", Obj::int(id as i32));
     i.push(Obj::lit(Val::Dict(inst)))
 }

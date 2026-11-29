@@ -22,6 +22,8 @@ pub enum GlyphSrc {
 }
 
 pub struct TtFont {
+    /// Bytes of metrics in front of each glyph of `GlyphDirectory`.
+    pub metrics_bytes: usize,
     /// Tables of `sfnts` by tag.
     pub tables: BTreeMap<[u8; 4], Vec<u8>>,
     pub upem: f64,
@@ -212,6 +214,11 @@ fn tt_font(i: &mut Interp, d: &Dict) -> R<usize> {
             if upem == 0.0 || num_glyphs == 0 {
                 return err("invalidfont", "TrueType font without glyphs");
             }
+            let metrics_bytes = match i.dget_num(d, "MetricsCount").unwrap_or(0.0) as i32 {
+                2 => 4,
+                4 => 8,
+                _ => 0,
+            };
             let ps_name = match i.dget(d, "CIDFontName").or_else(|| i.dget(d, "FontName")) {
                 Some(o) => String::from_utf8_lossy(&crate::ops::to_text(i, &o)).into_owned(),
                 None => String::new(),
@@ -219,7 +226,7 @@ fn tt_font(i: &mut Interp, d: &Dict) -> R<usize> {
             let short = ps_name.strip_suffix("_CIDFont").unwrap_or(&ps_name).to_string();
             let real_name = i.font_hints.get(short.as_bytes()).cloned();
             let id = i.g.fonts.recs.len();
-            i.g.fonts.recs.push(FontRec { kind: FontKind::Tt(TtFont { tables, upem, n_hmetrics, num_glyphs, sources: src.into_iter().collect() }), used: BTreeSet::new(), ps_name: short, real_name, glyph_names: HashMap::new() });
+            i.g.fonts.recs.push(FontRec { kind: FontKind::Tt(TtFont { metrics_bytes, tables, upem, n_hmetrics, num_glyphs, sources: src.into_iter().collect() }), used: BTreeSet::new(), ps_name: short, real_name, glyph_names: HashMap::new() });
             i.g.fonts.by_sig.insert(sig, id);
             id
         }
@@ -596,7 +603,7 @@ fn run_glyphs(i: &mut Interp, glyphs: Vec<Glyph>, extra: Extra, paint: bool, pat
                 // with painting switched off.
                 let saved = i.g.gs.clone();
                 let depth = i.g.stack_depth();
-                let canvas = std::mem::replace(&mut i.g.canvas, crate::gfx::Canvas::new());
+                let canvas = i.g.swap_canvas(crate::gfx::Canvas::new());
                 i.push(Obj::lit(Val::Dict(font.clone())))?;
                 i.push(sel.clone())?;
                 let r = i.call(&proc);
@@ -615,7 +622,7 @@ fn run_glyphs(i: &mut Interp, glyphs: Vec<Glyph>, extra: Extra, paint: bool, pat
                 if path {
                     i.g.gs.glyphs.push(GlyphRun { font: id, code: g.code, mat: t, width: g.width });
                 } else {
-                    flush_pending_stroke(i);
+                    i.g.flush_pending();
                     let paint = i.g.gs.paint()?;
                     let clip = i.g.gs.clip.clone();
                     let wide = i.g.fonts.is_wide(id);
@@ -653,16 +660,6 @@ fn run_glyphs(i: &mut Interp, glyphs: Vec<Glyph>, extra: Extra, paint: bool, pat
     }
     let _ = back;
     Ok((x - x0, y - y0))
-}
-
-/// Write a glyph outline stroke that found no fill to merge with.
-pub fn flush_pending_stroke(i: &mut Interp) {
-    if let Some(p) = i.g.fonts.pending_stroke.take() {
-        for g in p.glyphs {
-            let wide = i.g.fonts.is_wide(g.font);
-            i.g.canvas.glyph(&p.clip, &p.paint, g.font, wide, g.code, [g.mat[0], g.mat[1], g.mat[2], g.mat[3]], (g.mat[4], g.mat[5]), g.width, 1, Some((&p.paint, p.lw)));
-        }
-    }
 }
 
 fn current_font(i: &mut Interp) -> R<Dict> {
@@ -891,7 +888,8 @@ pub fn register(it: &mut Interp) {
         let leaf = if composite {
             let Some(Obj { v: Val::Arr(deps), .. }) = i.dget(&f, "FDepVector") else { unreachable!() };
             let Val::Dict(leaf) = deps.get(0).v else { unreachable!() };
-            Some(copy_font(i, &leaf, &font_matrix(i, &f))?)
+            let fm = font_matrix(i, &f);
+            Some(copy_font(i, &leaf, &fm)?)
         } else {
             None
         };
