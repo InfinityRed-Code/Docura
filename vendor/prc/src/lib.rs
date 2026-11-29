@@ -7,6 +7,7 @@
 
 // Docura: every module is public (upstream exposes them only when fuzzing),
 // the C API and the tests that need upstream's test data are left out.
+mod brep_data_compress;
 pub mod builtin;
 pub mod builtin_ana;
 pub mod builtin_byte_aligned;
@@ -24,7 +25,6 @@ pub mod tess_3d_compressed;
 pub mod tess_3d_wire;
 pub mod test_common;
 pub mod vec3;
-mod brep_data_compress;
 
 /// Library/crate version.
 #[allow(unused)]

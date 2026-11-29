@@ -81,11 +81,18 @@ impl Name {
         if name_cond {
             name = String::from_reader(rdr)?;
             _ctx.on_read_begin("String");
+            _ctx.current_name = name.value.clone();
         }
-        _ctx.current_name = name.value.clone();
+        // Docura: a "same name" entity gets the current name.
         let rv = Self {
             same_name,
-            name: if name_cond { Some(name) } else { None },
+            name: Some(if name_cond {
+                name
+            } else {
+                String {
+                    value: _ctx.current_name.clone(),
+                }
+            }),
         };
         Ok(rv)
     }
@@ -412,7 +419,7 @@ impl PRC_TYPE_MISC_Attribute {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut attributes: Vec<AttributeKeyValue> =
-            Vec::with_capacity((number_of_attributes.value) as usize);
+            crate::limits::budgeted_vec((number_of_attributes.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_attributes.value) {
             let element = AttributeKeyValue::from_reader(rdr, _ctx)?;
@@ -473,7 +480,7 @@ impl AttributeData {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut attributes: Vec<PRC_TYPE_MISC_Attribute> =
-            Vec::with_capacity((attribute_count.value) as usize);
+            crate::limits::budgeted_vec((attribute_count.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(attribute_count.value) {
             let element = PRC_TYPE_MISC_Attribute::from_reader(rdr, _ctx)?;
@@ -670,7 +677,7 @@ impl GeometrySummary {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut bodies: Vec<BodyInformation> =
-            Vec::with_capacity((number_of_bodies.value) as usize);
+            crate::limits::budgeted_vec((number_of_bodies.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_bodies.value) {
             let element = BodyInformation::from_reader(rdr, _ctx)?;
@@ -783,7 +790,7 @@ impl ContextGraphics {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut treat_types: Vec<GraphicsInformation> =
-            Vec::with_capacity((number_of_treat_type.value) as usize);
+            crate::limits::budgeted_vec((number_of_treat_type.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_treat_type.value) {
             let element = GraphicsInformation::from_reader(rdr, _ctx)?;
@@ -841,7 +848,7 @@ impl GraphicsInformation {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut treat_types: Vec<ElementInformation> =
-            Vec::with_capacity((number_of_element.value) as usize);
+            crate::limits::budgeted_vec((number_of_element.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_element.value) {
             let element = ElementInformation::from_reader(rdr, _ctx)?;
@@ -1031,7 +1038,7 @@ impl PRC_TYPE_ASM_FileStructureExtraGeometry {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut extra_geom: Vec<ExtraGeometry> =
-            Vec::with_capacity((extra_geom_count.value) as usize);
+            crate::limits::budgeted_vec((extra_geom_count.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(extra_geom_count.value) {
             let element = ExtraGeometry::from_reader(rdr, _ctx)?;
@@ -1103,7 +1110,7 @@ impl Entity_schema_definition {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut schema_tokens: Vec<UnsignedInteger> =
-            Vec::with_capacity((token_count.value) as usize);
+            crate::limits::budgeted_vec((token_count.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(token_count.value) {
             let element = UnsignedInteger::from_reader(rdr)?;
@@ -1160,7 +1167,7 @@ impl Schema {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut schemas: Vec<Entity_schema_definition> =
-            Vec::with_capacity((schema_count.value) as usize);
+            crate::limits::budgeted_vec((schema_count.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(schema_count.value) {
             let element = Entity_schema_definition::from_reader(rdr, _ctx)?;
@@ -1323,7 +1330,7 @@ impl FontKeysSameFont {
             (key_count.value) as u32,
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
-        let mut font_key_list: Vec<FontKey> = Vec::with_capacity((key_count.value) as usize);
+        let mut font_key_list: Vec<FontKey> = crate::limits::budgeted_vec((key_count.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(key_count.value) {
             let element = FontKey::from_reader(rdr, _ctx)?;
@@ -1387,7 +1394,7 @@ impl MarkupSerializationHelper {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut font_keys_of_font: Vec<FontKeysSameFont> =
-            Vec::with_capacity((font_keys_count.value) as usize);
+            crate::limits::budgeted_vec((font_keys_count.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(font_keys_count.value) {
             let element = FontKeysSameFont::from_reader(rdr, _ctx)?;
@@ -2585,9 +2592,9 @@ impl PRC_TYPE_GRAPH_TextureDefinition {
                 (number_of_texture_mapping_attributes_intensities.value) as u32,
                 crate::limits::MAX_NUM_ARRAY_ELEMENTS
             );
-            texture_mapping_attributes_intensities = Vec::with_capacity(
+            texture_mapping_attributes_intensities = crate::limits::budgeted_vec(
                 (number_of_texture_mapping_attributes_intensities.value) as usize,
-            );
+            )?;
             #[allow(clippy::reversed_empty_ranges)]
             for _i in 0..(number_of_texture_mapping_attributes_intensities.value) {
                 let element = Double::from_reader(rdr)?;
@@ -2614,9 +2621,9 @@ impl PRC_TYPE_GRAPH_TextureDefinition {
                 (number_of_texture_mapping_attributes_components.value) as u32,
                 crate::limits::MAX_NUM_ARRAY_ELEMENTS
             );
-            texture_mapping_attributes_components = Vec::with_capacity(
+            texture_mapping_attributes_components = crate::limits::budgeted_vec(
                 (number_of_texture_mapping_attributes_components.value) as usize,
-            );
+            )?;
             #[allow(clippy::reversed_empty_ranges)]
             for _i in 0..(number_of_texture_mapping_attributes_components.value) {
                 let element = Character::from_reader(rdr)?;
@@ -3280,7 +3287,7 @@ impl PRC_TYPE_GRAPH_LinePattern {
             (number_of_elements.value) as u32,
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
-        let mut length: Vec<Double> = Vec::with_capacity((number_of_elements.value) as usize);
+        let mut length: Vec<Double> = crate::limits::budgeted_vec((number_of_elements.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_elements.value) {
             let element = Double::from_reader(rdr)?;
@@ -3782,7 +3789,7 @@ impl PRC_TYPE_GRAPH_HatchingPattern {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut hatch: Vec<HatchingLine> =
-            Vec::with_capacity((number_of_hatching_lines.value) as usize);
+            crate::limits::budgeted_vec((number_of_hatching_lines.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_hatching_lines.value) {
             let element = HatchingLine::from_reader(rdr, _ctx)?;
@@ -3978,7 +3985,7 @@ impl ContentBaseTessData {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut coordinates: Vec<Double> =
-            Vec::with_capacity((number_of_coordinates.value) as usize);
+            crate::limits::budgeted_vec((number_of_coordinates.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_coordinates.value) {
             let element = Double::from_reader(rdr)?;
@@ -4075,7 +4082,7 @@ impl PRC_TYPE_TESS_Markup {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut code_numbers: Vec<UnsignedInteger> =
-            Vec::with_capacity((number_of_codes.value) as usize);
+            crate::limits::budgeted_vec((number_of_codes.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_codes.value) {
             let element = UnsignedInteger::from_reader(rdr)?;
@@ -4090,7 +4097,7 @@ impl PRC_TYPE_TESS_Markup {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut text_strings: Vec<String> =
-            Vec::with_capacity((number_of_text_strings.value) as usize);
+            crate::limits::budgeted_vec((number_of_text_strings.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_text_strings.value) {
             let element = String::from_reader(rdr)?;
@@ -4427,16 +4434,19 @@ impl PRC_TYPE_ROOT_PRCBaseWithGraphics {
         if graphics_content_cond {
             graphics_content = GraphicsContent::from_reader(rdr, _ctx)?;
             _ctx.on_read_begin("GraphicsContent");
+            _ctx.current_graphics = Some(graphics_content.clone());
         }
         _ctx.se
             .eval(rdr, PRC_TYPE_ROOT_PRCBaseWithGraphics, false, 0)?;
+        // Docura: a "same graphics" entity gets the current graphics; none
+        // when the section has not set any yet.
         let rv = Self {
             base,
             same_graphics,
             graphics_content: if graphics_content_cond {
                 Some(graphics_content)
             } else {
-                None
+                _ctx.current_graphics.clone()
             },
         };
         Ok(rv)
@@ -4691,7 +4701,7 @@ impl FileStructureInternalGlobalData {
             (color_count.value) as u32,
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
-        let mut colors: Vec<RgbColor> = Vec::with_capacity((color_count.value) as usize);
+        let mut colors: Vec<RgbColor> = crate::limits::budgeted_vec((color_count.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(color_count.value) {
             let element = RgbColor::from_reader(rdr, _ctx)?;
@@ -4706,7 +4716,7 @@ impl FileStructureInternalGlobalData {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut pictures: Vec<PRC_TYPE_GRAPH_Picture> =
-            Vec::with_capacity((picture_count.value) as usize);
+            crate::limits::budgeted_vec((picture_count.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(picture_count.value) {
             let element = PRC_TYPE_GRAPH_Picture::from_reader(rdr, _ctx)?;
@@ -4721,7 +4731,7 @@ impl FileStructureInternalGlobalData {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut textures: Vec<PRC_TYPE_GRAPH_TextureDefinition> =
-            Vec::with_capacity((texture_count.value) as usize);
+            crate::limits::budgeted_vec((texture_count.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(texture_count.value) {
             let element = PRC_TYPE_GRAPH_TextureDefinition::from_reader(rdr, _ctx)?;
@@ -4735,7 +4745,7 @@ impl FileStructureInternalGlobalData {
             (material_count.value) as u32,
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
-        let mut materials: Vec<Material> = Vec::with_capacity((material_count.value) as usize);
+        let mut materials: Vec<Material> = crate::limits::budgeted_vec((material_count.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(material_count.value) {
             let element = Material::from_reader(rdr, _ctx)?;
@@ -4750,7 +4760,7 @@ impl FileStructureInternalGlobalData {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut line_patterns: Vec<PRC_TYPE_GRAPH_LinePattern> =
-            Vec::with_capacity((line_pattern_count.value) as usize);
+            crate::limits::budgeted_vec((line_pattern_count.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(line_pattern_count.value) {
             let element = PRC_TYPE_GRAPH_LinePattern::from_reader(rdr, _ctx)?;
@@ -4765,7 +4775,7 @@ impl FileStructureInternalGlobalData {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut styles: Vec<PRC_TYPE_GRAPH_Style> =
-            Vec::with_capacity((style_count.value) as usize);
+            crate::limits::budgeted_vec((style_count.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(style_count.value) {
             let element = PRC_TYPE_GRAPH_Style::from_reader(rdr, _ctx)?;
@@ -4780,7 +4790,7 @@ impl FileStructureInternalGlobalData {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut fills: Vec<PRC_TYPE_GRAPH_FillPattern> =
-            Vec::with_capacity((fill_count.value) as usize);
+            crate::limits::budgeted_vec((fill_count.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(fill_count.value) {
             let element = PRC_TYPE_GRAPH_FillPattern::from_reader(rdr, _ctx)?;
@@ -4795,7 +4805,7 @@ impl FileStructureInternalGlobalData {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut ref_coords: Vec<PRC_TYPE_RI_CoordinateSystem> =
-            Vec::with_capacity((ref_coord_count.value) as usize);
+            crate::limits::budgeted_vec((ref_coord_count.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(ref_coord_count.value) {
             let element = PRC_TYPE_RI_CoordinateSystem::from_reader(rdr, _ctx)?;
@@ -4941,7 +4951,7 @@ impl PRC_TYPE_ASM_FileStructureGlobals {
             (file_count.value) as u32,
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
-        let mut unique_ids: Vec<UniqueId> = Vec::with_capacity((file_count.value) as usize);
+        let mut unique_ids: Vec<UniqueId> = crate::limits::budgeted_vec((file_count.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(file_count.value) {
             let element = UniqueId::from_reader(rdr, _ctx)?;
@@ -5115,7 +5125,7 @@ impl PRC_TYPE_ASM_ModelFile {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut product_occurrences: Vec<ProductOccurrenceReference> =
-            Vec::with_capacity((number_of_root_product_occurrences.value) as usize);
+            crate::limits::budgeted_vec((number_of_root_product_occurrences.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_root_product_occurrences.value) {
             let element = ProductOccurrenceReference::from_reader(rdr, _ctx)?;
@@ -5127,7 +5137,7 @@ impl PRC_TYPE_ASM_ModelFile {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut file_structure_index_in_model_file: Vec<UnsignedInteger> =
-            Vec::with_capacity((_ctx.get_num_fsi()) as usize);
+            crate::limits::budgeted_vec((_ctx.get_num_fsi()) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(_ctx.get_num_fsi()) {
             let element = UnsignedInteger::from_reader(rdr)?;
@@ -5772,7 +5782,7 @@ impl PRC_TYPE_RI_PointSet {
             (number_of_points.value) as u32,
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
-        let mut points: Vec<Vector3D> = Vec::with_capacity((number_of_points.value) as usize);
+        let mut points: Vec<Vector3D> = crate::limits::budgeted_vec((number_of_points.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_points.value) {
             let element = Vector3D::from_reader(rdr, _ctx)?;
@@ -6019,7 +6029,7 @@ impl PRC_TYPE_RI_Set {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut representation_items: Vec<PRC_TYPE_RI_RepresentationItem> =
-            Vec::with_capacity((number_of_items.value) as usize);
+            crate::limits::budgeted_vec((number_of_items.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_items.value) {
             let element = PRC_TYPE_RI_RepresentationItem::from_reader(rdr, _ctx)?;
@@ -6219,7 +6229,7 @@ impl AdditionalTargetData {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut indices: Vec<UnsignedInteger> =
-            Vec::with_capacity((number_of_indices.value) as usize);
+            crate::limits::budgeted_vec((number_of_indices.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_indices.value) {
             let element = UnsignedInteger::from_reader(rdr)?;
@@ -7010,7 +7020,7 @@ impl PRC_TYPE_MKP_Markup {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut linked_items: Vec<PRC_TYPE_MISC_ReferenceOnPRCBase> =
-            Vec::with_capacity((number_of_linked_items.value) as usize);
+            crate::limits::budgeted_vec((number_of_linked_items.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_linked_items.value) {
             let element = PRC_TYPE_MISC_ReferenceOnPRCBase::from_reader(rdr, _ctx)?;
@@ -7025,7 +7035,7 @@ impl PRC_TYPE_MKP_Markup {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut leaders: Vec<PRC_TYPE_MISC_ReferenceOnPRCBase> =
-            Vec::with_capacity((number_of_leaders.value) as usize);
+            crate::limits::budgeted_vec((number_of_leaders.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_leaders.value) {
             let element = PRC_TYPE_MISC_ReferenceOnPRCBase::from_reader(rdr, _ctx)?;
@@ -7221,7 +7231,7 @@ impl PRC_TYPE_MKP_AnnotationSet {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut annotations: Vec<AnnotationEntity> =
-            Vec::with_capacity((number_of_annotations.value) as usize);
+            crate::limits::budgeted_vec((number_of_annotations.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_annotations.value) {
             let element = AnnotationEntity::from_reader(rdr, _ctx)?;
@@ -7319,7 +7329,7 @@ impl PRC_TYPE_MKP_AnnotationReference {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut linked_items: Vec<PRC_TYPE_MISC_ReferenceOnPRCBase> =
-            Vec::with_capacity((number_of_linked_items.value) as usize);
+            crate::limits::budgeted_vec((number_of_linked_items.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_linked_items.value) {
             let element = PRC_TYPE_MISC_ReferenceOnPRCBase::from_reader(rdr, _ctx)?;
@@ -7473,7 +7483,7 @@ impl MarkupData {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut linked_items: Vec<PRC_TYPE_MISC_MarkupLinkedItem> =
-            Vec::with_capacity((number_of_linked_items.value) as usize);
+            crate::limits::budgeted_vec((number_of_linked_items.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_linked_items.value) {
             let element = PRC_TYPE_MISC_MarkupLinkedItem::from_reader(rdr, _ctx)?;
@@ -7488,7 +7498,7 @@ impl MarkupData {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut leaders: Vec<PRC_TYPE_MKP_Leader> =
-            Vec::with_capacity((number_of_leaders.value) as usize);
+            crate::limits::budgeted_vec((number_of_leaders.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_leaders.value) {
             let element = PRC_TYPE_MKP_Leader::from_reader(rdr, _ctx)?;
@@ -7503,7 +7513,7 @@ impl MarkupData {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut markups: Vec<PRC_TYPE_MKP_Markup> =
-            Vec::with_capacity((number_of_markups.value) as usize);
+            crate::limits::budgeted_vec((number_of_markups.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_markups.value) {
             let element = PRC_TYPE_MKP_Markup::from_reader(rdr, _ctx)?;
@@ -7518,7 +7528,7 @@ impl MarkupData {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut annotation_entities: Vec<AnnotationEntity> =
-            Vec::with_capacity((number_of_annotation_entities.value) as usize);
+            crate::limits::budgeted_vec((number_of_annotation_entities.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_annotation_entities.value) {
             let element = AnnotationEntity::from_reader(rdr, _ctx)?;
@@ -8566,7 +8576,7 @@ impl PRC_TYPE_GRAPH_SceneDisplayParameters {
             (number_of_lights.value) as u32,
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
-        let mut lights: Vec<Light> = Vec::with_capacity((number_of_lights.value) as usize);
+        let mut lights: Vec<Light> = crate::limits::budgeted_vec((number_of_lights.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_lights.value) {
             let element = Light::from_reader(rdr, _ctx)?;
@@ -8599,7 +8609,7 @@ impl PRC_TYPE_GRAPH_SceneDisplayParameters {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut clipping_planes: Vec<PRC_TYPE_SURF_Plane> =
-            Vec::with_capacity((number_of_clipping_planes.value) as usize);
+            crate::limits::budgeted_vec((number_of_clipping_planes.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_clipping_planes.value) {
             let element = PRC_TYPE_SURF_Plane::from_reader(rdr, _ctx)?;
@@ -8620,7 +8630,7 @@ impl PRC_TYPE_GRAPH_SceneDisplayParameters {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut styles: Vec<UnsignedInteger> =
-            Vec::with_capacity((2 * number_default_styles.value) as usize);
+            crate::limits::budgeted_vec((2 * number_default_styles.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(2 * number_default_styles.value) {
             let element = UnsignedInteger::from_reader(rdr)?;
@@ -8751,7 +8761,7 @@ impl ContentLayerFilterItems {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut layers: Vec<UnsignedInteger> =
-            Vec::with_capacity((number_of_layers.value) as usize);
+            crate::limits::budgeted_vec((number_of_layers.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_layers.value) {
             let element = UnsignedInteger::from_reader(rdr)?;
@@ -8882,7 +8892,7 @@ impl ContentEntityFilterItems {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut entities: Vec<PRC_TYPE_MISC_EntityReference> =
-            Vec::with_capacity((number_of_entities.value) as usize);
+            crate::limits::budgeted_vec((number_of_entities.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_entities.value) {
             let element = PRC_TYPE_MISC_EntityReference::from_reader(rdr, _ctx)?;
@@ -9059,7 +9069,7 @@ impl PRC_TYPE_MKP_View {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut annotations: Vec<PRC_TYPE_MISC_ReferenceOnPRCBase> =
-            Vec::with_capacity((number_of_annotations.value) as usize);
+            crate::limits::budgeted_vec((number_of_annotations.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_annotations.value) {
             let element = PRC_TYPE_MISC_ReferenceOnPRCBase::from_reader(rdr, _ctx)?;
@@ -9111,7 +9121,7 @@ impl PRC_TYPE_MKP_View {
                 (number_of_linked_items.value) as u32,
                 crate::limits::MAX_NUM_ARRAY_ELEMENTS
             );
-            linked_items = Vec::with_capacity((number_of_linked_items.value) as usize);
+            linked_items = crate::limits::budgeted_vec((number_of_linked_items.value) as usize)?;
             #[allow(clippy::reversed_empty_ranges)]
             for _i in 0..(number_of_linked_items.value) {
                 let element = PRC_TYPE_MISC_ReferenceOnPRCBase::from_reader(rdr, _ctx)?;
@@ -9132,7 +9142,7 @@ impl PRC_TYPE_MKP_View {
                 (number_of_filters.value) as u32,
                 crate::limits::MAX_NUM_ARRAY_ELEMENTS
             );
-            filters = Vec::with_capacity((number_of_filters.value) as usize);
+            filters = crate::limits::budgeted_vec((number_of_filters.value) as usize)?;
             #[allow(clippy::reversed_empty_ranges)]
             for _i in 0..(number_of_filters.value) {
                 let element = PRC_TYPE_ASM_Filter::from_reader(rdr, _ctx)?;
@@ -9335,7 +9345,7 @@ impl PRC_TYPE_ASM_PartDefinition {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut representation_items: Vec<PRC_TYPE_RI_RepresentationItem> =
-            Vec::with_capacity((number_of_representation_items.value) as usize);
+            crate::limits::budgeted_vec((number_of_representation_items.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_representation_items.value) {
             let element = PRC_TYPE_RI_RepresentationItem::from_reader(rdr, _ctx)?;
@@ -9353,7 +9363,7 @@ impl PRC_TYPE_ASM_PartDefinition {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut views: Vec<PRC_TYPE_MKP_View> =
-            Vec::with_capacity((number_of_views.value) as usize);
+            crate::limits::budgeted_vec((number_of_views.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_views.value) {
             let element = PRC_TYPE_MKP_View::from_reader(rdr, _ctx)?;
@@ -9514,7 +9524,7 @@ impl ReferencesOfProductOccurrence {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut index_child_occurrence: Vec<UnsignedInteger> =
-            Vec::with_capacity((number_of_child_product_occurrences.value) as usize);
+            crate::limits::budgeted_vec((number_of_child_product_occurrences.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_child_product_occurrences.value) {
             let element = UnsignedInteger::from_reader(rdr)?;
@@ -9731,7 +9741,7 @@ impl PRC_TYPE_ASM_ProductOccurrence {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut entity_reference: Vec<PRC_TYPE_MISC_EntityReference> =
-            Vec::with_capacity((entity_ref_count.value) as usize);
+            crate::limits::budgeted_vec((entity_ref_count.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(entity_ref_count.value) {
             let element = PRC_TYPE_MISC_EntityReference::from_reader(rdr, _ctx)?;
@@ -9749,7 +9759,7 @@ impl PRC_TYPE_ASM_ProductOccurrence {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut views: Vec<PRC_TYPE_MKP_View> =
-            Vec::with_capacity((number_of_views.value) as usize);
+            crate::limits::budgeted_vec((number_of_views.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_views.value) {
             let element = PRC_TYPE_MKP_View::from_reader(rdr, _ctx)?;
@@ -9773,7 +9783,7 @@ impl PRC_TYPE_ASM_ProductOccurrence {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut display_filters: Vec<PRC_TYPE_ASM_Filter> =
-            Vec::with_capacity((number_of_display_filters.value) as usize);
+            crate::limits::budgeted_vec((number_of_display_filters.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_display_filters.value) {
             let element = PRC_TYPE_ASM_Filter::from_reader(rdr, _ctx)?;
@@ -9788,7 +9798,7 @@ impl PRC_TYPE_ASM_ProductOccurrence {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut scene_display_parameters: Vec<PRC_TYPE_GRAPH_SceneDisplayParameters> =
-            Vec::with_capacity((number_of_scene_parameters.value) as usize);
+            crate::limits::budgeted_vec((number_of_scene_parameters.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_scene_parameters.value) {
             let element = PRC_TYPE_GRAPH_SceneDisplayParameters::from_reader(rdr, _ctx)?;
@@ -10051,7 +10061,7 @@ impl PRC_TYPE_ASM_FileStructureTree {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut parts: Vec<PRC_TYPE_ASM_PartDefinition> =
-            Vec::with_capacity((part_count.value) as usize);
+            crate::limits::budgeted_vec((part_count.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(part_count.value) {
             let element = PRC_TYPE_ASM_PartDefinition::from_reader(rdr, _ctx)?;
@@ -10066,7 +10076,7 @@ impl PRC_TYPE_ASM_FileStructureTree {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut products: Vec<PRC_TYPE_ASM_ProductOccurrence> =
-            Vec::with_capacity((product_count.value) as usize);
+            crate::limits::budgeted_vec((product_count.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(product_count.value) {
             let element = PRC_TYPE_ASM_ProductOccurrence::from_reader(rdr, _ctx)?;
@@ -10353,7 +10363,7 @@ impl VertexColors {
                 crate::limits::MAX_NUM_ARRAY_ELEMENTS
             );
             color_data_rgb_remaining_vertices =
-                Vec::with_capacity((_ctx.VertexColors_get_num_colors_remainder()?) as usize);
+                crate::limits::budgeted_vec((_ctx.VertexColors_get_num_colors_remainder()?) as usize)?;
             #[allow(clippy::reversed_empty_ranges)]
             for _i in 0..(_ctx.VertexColors_get_num_colors_remainder()?) {
                 let element = ColorDataRemainderRGB::from_reader(rdr, _ctx)?;
@@ -10375,7 +10385,7 @@ impl VertexColors {
                 crate::limits::MAX_NUM_ARRAY_ELEMENTS
             );
             color_data_rgba_remaining_vertices =
-                Vec::with_capacity((_ctx.VertexColors_get_num_colors_remainder()?) as usize);
+                crate::limits::budgeted_vec((_ctx.VertexColors_get_num_colors_remainder()?) as usize)?;
             #[allow(clippy::reversed_empty_ranges)]
             for _i in 0..(_ctx.VertexColors_get_num_colors_remainder()?) {
                 let element = ColorDataRemainderRGBA::from_reader(rdr, _ctx)?;
@@ -10545,7 +10555,7 @@ impl PRC_TYPE_TESS_Face {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut line_attributes: Vec<UnsignedInteger> =
-            Vec::with_capacity((size_of_line_attributes.value) as usize);
+            crate::limits::budgeted_vec((size_of_line_attributes.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(size_of_line_attributes.value) {
             let element = UnsignedInteger::from_reader(rdr)?;
@@ -10563,7 +10573,7 @@ impl PRC_TYPE_TESS_Face {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut sizes_wire: Vec<UnsignedInteger> =
-            Vec::with_capacity((size_of_sizes_wire.value) as usize);
+            crate::limits::budgeted_vec((size_of_sizes_wire.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(size_of_sizes_wire.value) {
             let element = UnsignedInteger::from_reader(rdr)?;
@@ -10588,7 +10598,7 @@ impl PRC_TYPE_TESS_Face {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut triangulateddata: Vec<UnsignedInteger> =
-            Vec::with_capacity((size_of_triangulateddata.value) as usize);
+            crate::limits::budgeted_vec((size_of_triangulateddata.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(size_of_triangulateddata.value) {
             let element = UnsignedInteger::from_reader(rdr)?;
@@ -10775,7 +10785,7 @@ impl PRC_TYPE_TESS_3D {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut normal_coordinates: Vec<Double> =
-            Vec::with_capacity((number_of_normal_coordinates.value) as usize);
+            crate::limits::budgeted_vec((number_of_normal_coordinates.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_normal_coordinates.value) {
             let element = Double::from_reader(rdr)?;
@@ -10790,7 +10800,7 @@ impl PRC_TYPE_TESS_3D {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut wire_indices: Vec<UnsignedInteger> =
-            Vec::with_capacity((number_of_wire_indices.value) as usize);
+            crate::limits::budgeted_vec((number_of_wire_indices.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_wire_indices.value) {
             let element = UnsignedInteger::from_reader(rdr)?;
@@ -10805,7 +10815,7 @@ impl PRC_TYPE_TESS_3D {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut triangulated_index_array: Vec<UnsignedInteger> =
-            Vec::with_capacity((number_of_triangulated_indicies.value) as usize);
+            crate::limits::budgeted_vec((number_of_triangulated_indicies.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_triangulated_indicies.value) {
             let element = UnsignedInteger::from_reader(rdr)?;
@@ -10820,7 +10830,7 @@ impl PRC_TYPE_TESS_3D {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut face_tessellation_data: Vec<PRC_TYPE_TESS_Face> =
-            Vec::with_capacity((number_of_face_tessellation.value) as usize);
+            crate::limits::budgeted_vec((number_of_face_tessellation.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_face_tessellation.value) {
             let element = PRC_TYPE_TESS_Face::from_reader(rdr, _ctx)?;
@@ -10835,7 +10845,7 @@ impl PRC_TYPE_TESS_3D {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut texture_coordinates: Vec<Double> =
-            Vec::with_capacity((number_of_texture_coordinates.value) as usize);
+            crate::limits::budgeted_vec((number_of_texture_coordinates.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_texture_coordinates.value) {
             let element = Double::from_reader(rdr)?;
@@ -11012,7 +11022,7 @@ impl PRC_TYPE_TESS_3D_Wire {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut wire_indexes: Vec<UnsignedInteger> =
-            Vec::with_capacity((number_of_wire_indexes.value) as usize);
+            crate::limits::budgeted_vec((number_of_wire_indexes.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_wire_indexes.value) {
             let element = UnsignedInteger::from_reader(rdr)?;
@@ -11100,7 +11110,7 @@ impl BinaryTextureData {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut texture_binary_data: Vec<UnsignedCharacter> =
-            Vec::with_capacity((texture_binary_data_size.value as usize * 4usize) as usize);
+            crate::limits::budgeted_vec((texture_binary_data_size.value as usize * 4usize) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(texture_binary_data_size.value as usize * 4usize) {
             let element = UnsignedCharacter::from_reader(rdr)?;
@@ -11173,7 +11183,7 @@ impl CompressedTextureParameter {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut reference_array: Vec<NumberOfBitsThenUnsignedInteger> =
-            Vec::with_capacity((reference_array_size.value) as usize);
+            crate::limits::budgeted_vec((reference_array_size.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(reference_array_size.value) {
             let element = NumberOfBitsThenUnsignedInteger::from_reader(rdr)?;
@@ -11199,7 +11209,7 @@ impl CompressedTextureParameter {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut texture_parameters: Vec<FloatAsBytes> =
-            Vec::with_capacity((texture_parameters_size.value) as usize);
+            crate::limits::budgeted_vec((texture_parameters_size.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(texture_parameters_size.value) {
             let element = FloatAsBytes::from_reader(rdr)?;
@@ -11921,7 +11931,7 @@ impl PRC_TYPE_ASM_FileStructureTessellation {
             (tess_count.value) as u32,
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
-        let mut tess: Vec<PRC_TYPE_TESS> = Vec::with_capacity((tess_count.value) as usize);
+        let mut tess: Vec<PRC_TYPE_TESS> = crate::limits::budgeted_vec((tess_count.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(tess_count.value) {
             let element = PRC_TYPE_TESS::from_reader(rdr, _ctx)?;
@@ -12154,7 +12164,7 @@ impl PRC_TYPE_TOPO_MultipleVertex {
             (number_of_points.value) as u32,
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
-        let mut points: Vec<Vector3D> = Vec::with_capacity((number_of_points.value) as usize);
+        let mut points: Vec<Vector3D> = crate::limits::budgeted_vec((number_of_points.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_points.value) {
             let element = Vector3D::from_reader(rdr, _ctx)?;
@@ -12638,7 +12648,7 @@ impl PRC_TYPE_CRV_Blend02Boundary {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut crossing_points: Vec<Vector3D> =
-            Vec::with_capacity((number_of_crossing_points.value) as usize);
+            crate::limits::budgeted_vec((number_of_crossing_points.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_crossing_points.value) {
             let element = Vector3D::from_reader(rdr, _ctx)?;
@@ -12930,7 +12940,7 @@ impl PRC_TYPE_CRV_NURBS {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut p: Vec<ControlPointsNurbsCrv> =
-            Vec::with_capacity((highest_index_of_control_points.value + 1) as usize);
+            crate::limits::budgeted_vec((highest_index_of_control_points.value + 1) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(highest_index_of_control_points.value + 1) {
             let element = ControlPointsNurbsCrv::from_reader(rdr, _ctx)?;
@@ -12941,7 +12951,7 @@ impl PRC_TYPE_CRV_NURBS {
             (highest_index_of_knots.value + 1) as u32,
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
-        let mut u: Vec<Double> = Vec::with_capacity((highest_index_of_knots.value + 1) as usize);
+        let mut u: Vec<Double> = crate::limits::budgeted_vec((highest_index_of_knots.value + 1) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(highest_index_of_knots.value + 1) {
             let element = Double::from_reader(rdr)?;
@@ -13202,7 +13212,7 @@ impl PRC_TYPE_CRV_Composite {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut subcurves: Vec<CompositeSubCurve> =
-            Vec::with_capacity((number_of_subcurves.value) as usize);
+            crate::limits::budgeted_vec((number_of_subcurves.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_subcurves.value) {
             let element = CompositeSubCurve::from_reader(rdr, _ctx)?;
@@ -13542,7 +13552,7 @@ impl PRC_TYPE_MATH_FCT_1D_Polynom {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut coefficient: Vec<Double> =
-            Vec::with_capacity((number_of_coefficients.value) as usize);
+            crate::limits::budgeted_vec((number_of_coefficients.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_coefficients.value) {
             let element = Double::from_reader(rdr)?;
@@ -13909,7 +13919,7 @@ impl PRC_TYPE_MATH_FCT_1D_Combination {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut coefficient: Vec<CombinationFunctions> =
-            Vec::with_capacity((number_of_coefficients.value) as usize);
+            crate::limits::budgeted_vec((number_of_coefficients.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_coefficients.value) {
             let element = CombinationFunctions::from_reader(rdr, _ctx)?;
@@ -14990,7 +15000,7 @@ impl PRC_TYPE_CRV_Intersection {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut crossings: Vec<CrossingPointsCrvIntersection> =
-            Vec::with_capacity((number_of_crossings.value) as usize);
+            crate::limits::budgeted_vec((number_of_crossings.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_crossings.value) {
             let element = CrossingPointsCrvIntersection::from_reader(rdr, _ctx)?;
@@ -15479,7 +15489,7 @@ impl PRC_TYPE_CRV_PolyLine {
                 (number_of_points.value) as u32,
                 crate::limits::MAX_NUM_ARRAY_ELEMENTS
             );
-            points_3d = Vec::with_capacity((number_of_points.value) as usize);
+            points_3d = crate::limits::budgeted_vec((number_of_points.value) as usize)?;
             #[allow(clippy::reversed_empty_ranges)]
             for _i in 0..(number_of_points.value) {
                 let element = Vector3D::from_reader(rdr, _ctx)?;
@@ -15494,7 +15504,7 @@ impl PRC_TYPE_CRV_PolyLine {
                 (number_of_points.value) as u32,
                 crate::limits::MAX_NUM_ARRAY_ELEMENTS
             );
-            points_2d = Vec::with_capacity((number_of_points.value) as usize);
+            points_2d = crate::limits::budgeted_vec((number_of_points.value) as usize)?;
             #[allow(clippy::reversed_empty_ranges)]
             for _i in 0..(number_of_points.value) {
                 let element = Vector2D::from_reader(rdr, _ctx)?;
@@ -16306,7 +16316,7 @@ impl PRC_TYPE_SURF_Blend03 {
             (number_of_elements.value) as u32,
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
-        let mut parameters: Vec<Double> = Vec::with_capacity((number_of_elements.value) as usize);
+        let mut parameters: Vec<Double> = crate::limits::budgeted_vec((number_of_elements.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_elements.value) {
             let element = Double::from_reader(rdr)?;
@@ -16318,7 +16328,7 @@ impl PRC_TYPE_SURF_Blend03 {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut multiplicities: Vec<Integer> =
-            Vec::with_capacity((number_of_elements.value) as usize);
+            crate::limits::budgeted_vec((number_of_elements.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_elements.value) {
             let element = Integer::from_reader(rdr)?;
@@ -16329,7 +16339,7 @@ impl PRC_TYPE_SURF_Blend03 {
             (number_of_elements.value * 3) as u32,
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
-        let mut points: Vec<Vector3D> = Vec::with_capacity((number_of_elements.value * 3) as usize);
+        let mut points: Vec<Vector3D> = crate::limits::budgeted_vec((number_of_elements.value * 3) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_elements.value * 3) {
             let element = Vector3D::from_reader(rdr, _ctx)?;
@@ -16341,7 +16351,7 @@ impl PRC_TYPE_SURF_Blend03 {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut rail_2_angles_v: Vec<Double> =
-            Vec::with_capacity((number_of_elements.value) as usize);
+            crate::limits::budgeted_vec((number_of_elements.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_elements.value) {
             let element = Double::from_reader(rdr)?;
@@ -16353,7 +16363,7 @@ impl PRC_TYPE_SURF_Blend03 {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut tangents: Vec<Vector3D> =
-            Vec::with_capacity((number_of_elements.value * 3) as usize);
+            crate::limits::budgeted_vec((number_of_elements.value * 3) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_elements.value * 3) {
             let element = Vector3D::from_reader(rdr, _ctx)?;
@@ -16365,7 +16375,7 @@ impl PRC_TYPE_SURF_Blend03 {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut rail_2_derivatives_v: Vec<Double> =
-            Vec::with_capacity((number_of_elements.value) as usize);
+            crate::limits::budgeted_vec((number_of_elements.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_elements.value) {
             let element = Double::from_reader(rdr)?;
@@ -16377,7 +16387,7 @@ impl PRC_TYPE_SURF_Blend03 {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut second_derivatives: Vec<Vector3D> =
-            Vec::with_capacity((number_of_elements.value * 3) as usize);
+            crate::limits::budgeted_vec((number_of_elements.value * 3) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_elements.value * 3) {
             let element = Vector3D::from_reader(rdr, _ctx)?;
@@ -16389,7 +16399,7 @@ impl PRC_TYPE_SURF_Blend03 {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut rail_2_second_derivatives: Vec<Double> =
-            Vec::with_capacity((number_of_elements.value) as usize);
+            crate::limits::budgeted_vec((number_of_elements.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_elements.value) {
             let element = Double::from_reader(rdr)?;
@@ -16423,7 +16433,7 @@ impl PRC_TYPE_SURF_Blend03 {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut supplimental_doubles: Vec<Double> =
-            Vec::with_capacity((number_of_supplimental_doubles.value) as usize);
+            crate::limits::budgeted_vec((number_of_supplimental_doubles.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_supplimental_doubles.value) {
             let element = Double::from_reader(rdr)?;
@@ -16724,10 +16734,10 @@ impl PRC_TYPE_SURF_NURBS {
                     * (highest_index_of_control_points_in_v.value + 1)) as u32,
                 crate::limits::MAX_NUM_ARRAY_ELEMENTS
             );
-            p3 = Vec::with_capacity(
+            p3 = crate::limits::budgeted_vec(
                 ((highest_index_of_control_points_in_u.value + 1)
                     * (highest_index_of_control_points_in_v.value + 1)) as usize,
-            );
+            )?;
             #[allow(clippy::reversed_empty_ranges)]
             for _i in 0..((highest_index_of_control_points_in_u.value + 1)
                 * (highest_index_of_control_points_in_v.value + 1))
@@ -16745,10 +16755,10 @@ impl PRC_TYPE_SURF_NURBS {
                     * (highest_index_of_control_points_in_v.value + 1)) as u32,
                 crate::limits::MAX_NUM_ARRAY_ELEMENTS
             );
-            p4 = Vec::with_capacity(
+            p4 = crate::limits::budgeted_vec(
                 ((highest_index_of_control_points_in_u.value + 1)
                     * (highest_index_of_control_points_in_v.value + 1)) as usize,
-            );
+            )?;
             #[allow(clippy::reversed_empty_ranges)]
             for _i in 0..((highest_index_of_control_points_in_u.value + 1)
                 * (highest_index_of_control_points_in_v.value + 1))
@@ -16763,7 +16773,7 @@ impl PRC_TYPE_SURF_NURBS {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut ku: Vec<Double> =
-            Vec::with_capacity((highest_index_of_knots_in_u.value + 1) as usize);
+            crate::limits::budgeted_vec((highest_index_of_knots_in_u.value + 1) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(highest_index_of_knots_in_u.value + 1) {
             let element = Double::from_reader(rdr)?;
@@ -16775,7 +16785,7 @@ impl PRC_TYPE_SURF_NURBS {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut kv: Vec<Double> =
-            Vec::with_capacity((highest_index_of_knots_in_v.value + 1) as usize);
+            crate::limits::budgeted_vec((highest_index_of_knots_in_v.value + 1) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(highest_index_of_knots_in_v.value + 1) {
             let element = Double::from_reader(rdr)?;
@@ -18744,7 +18754,7 @@ impl PRC_TYPE_TOPO_Loop {
             (number_of_coedges.value) as u32,
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
-        let mut coedge: Vec<CoedgeInLoop> = Vec::with_capacity((number_of_coedges.value) as usize);
+        let mut coedge: Vec<CoedgeInLoop> = crate::limits::budgeted_vec((number_of_coedges.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_coedges.value) {
             let element = CoedgeInLoop::from_reader(rdr, _ctx)?;
@@ -18885,7 +18895,7 @@ impl PRC_TYPE_TOPO_Face {
             (number_of_loops.value) as u32,
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
-        let mut loops: Vec<PtrTopology> = Vec::with_capacity((number_of_loops.value) as usize);
+        let mut loops: Vec<PtrTopology> = crate::limits::budgeted_vec((number_of_loops.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_loops.value) {
             let element = PtrTopology::from_reader(rdr, _ctx)?;
@@ -19054,7 +19064,7 @@ impl PRC_TYPE_TOPO_Shell {
             (number_of_faces.value) as u32,
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
-        let mut faces: Vec<FacesInShell> = Vec::with_capacity((number_of_faces.value) as usize);
+        let mut faces: Vec<FacesInShell> = crate::limits::budgeted_vec((number_of_faces.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_faces.value) {
             let element = FacesInShell::from_reader(rdr, _ctx)?;
@@ -19145,7 +19155,7 @@ impl PRC_TYPE_TOPO_Connex {
             (number_of_shells.value) as u32,
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
-        let mut shells: Vec<PtrTopology> = Vec::with_capacity((number_of_shells.value) as usize);
+        let mut shells: Vec<PtrTopology> = crate::limits::budgeted_vec((number_of_shells.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_shells.value) {
             let element = PtrTopology::from_reader(rdr, _ctx)?;
@@ -19522,7 +19532,7 @@ impl PRC_TYPE_TOPO_BrepData {
             (number_of_connex.value) as u32,
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
-        let mut connex: Vec<PtrTopology> = Vec::with_capacity((number_of_connex.value) as usize);
+        let mut connex: Vec<PtrTopology> = crate::limits::budgeted_vec((number_of_connex.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_connex.value) {
             let element = PtrTopology::from_reader(rdr, _ctx)?;
@@ -20122,7 +20132,7 @@ impl PRC_HCG_BSplineHermiteCurve {
                 (number_points.value - 2) as u32,
                 crate::limits::MAX_NUM_ARRAY_ELEMENTS
             );
-            points = Vec::with_capacity((number_points.value - 2) as usize);
+            points = crate::limits::budgeted_vec((number_points.value - 2) as usize)?;
             #[allow(clippy::reversed_empty_ranges)]
             for _i in 0..(number_points.value - 2) {
                 let element = Vector3D::from_reader(rdr, _ctx)?;
@@ -20137,7 +20147,7 @@ impl PRC_HCG_BSplineHermiteCurve {
                 (number_points.value - 2) as u32,
                 crate::limits::MAX_NUM_ARRAY_ELEMENTS
             );
-            compressed_points = Vec::with_capacity((number_points.value - 2) as usize);
+            compressed_points = crate::limits::budgeted_vec((number_points.value - 2) as usize)?;
             #[allow(clippy::reversed_empty_ranges)]
             for _i in 0..(number_points.value - 2) {
                 let element = Point3DWithVariableBitNumber::from_reader(
@@ -20159,7 +20169,7 @@ impl PRC_HCG_BSplineHermiteCurve {
                 (number_points.value) as u32,
                 crate::limits::MAX_NUM_ARRAY_ELEMENTS
             );
-            tangents = Vec::with_capacity((number_points.value) as usize);
+            tangents = crate::limits::budgeted_vec((number_points.value) as usize)?;
             #[allow(clippy::reversed_empty_ranges)]
             for _i in 0..(number_points.value) {
                 let element = Vector3D::from_reader(rdr, _ctx)?;
@@ -20174,7 +20184,7 @@ impl PRC_HCG_BSplineHermiteCurve {
                 (number_points.value) as u32,
                 crate::limits::MAX_NUM_ARRAY_ELEMENTS
             );
-            compressed_tangents = Vec::with_capacity((number_points.value) as usize);
+            compressed_tangents = crate::limits::budgeted_vec((number_points.value) as usize)?;
             #[allow(clippy::reversed_empty_ranges)]
             for _i in 0..(number_points.value) {
                 let element = Point3DWithVariableBitNumber::from_reader(
@@ -20304,7 +20314,7 @@ impl PRC_HCG_CompositeCurve {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut curves: Vec<RefOrCompressedCurve> =
-            Vec::with_capacity((number_of_curves.value) as usize);
+            crate::limits::budgeted_vec((number_of_curves.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_curves.value) {
             let element = RefOrCompressedCurve::from_reader(rdr, _ctx)?;
@@ -20707,7 +20717,7 @@ impl AnaFaceTrimLoop {
         loop_surface_orientation = Boolean::from_reader(rdr)?;
         _ctx.on_read_begin("Boolean");
         io_check_limit!((0) as u32, crate::limits::MAX_NUM_ARRAY_ELEMENTS);
-        let mut curves: Vec<RefOrCompressedCurve> = Vec::with_capacity((0) as usize);
+        let mut curves: Vec<RefOrCompressedCurve> = crate::limits::budgeted_vec((0) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(0) {
             let element = RefOrCompressedCurve::from_reader(rdr, _ctx)?;
@@ -20761,7 +20771,7 @@ impl ContentCompressedAnaFace {
         let mut trim_loop: Vec<AnaFaceTrimLoop> = Vec::new();
         if trim_loop_cond {
             io_check_limit!((0) as u32, crate::limits::MAX_NUM_ARRAY_ELEMENTS);
-            trim_loop = Vec::with_capacity((0) as usize);
+            trim_loop = crate::limits::budgeted_vec((0) as usize)?;
             #[allow(clippy::reversed_empty_ranges)]
             for _i in 0..(0) {
                 let element = AnaFaceTrimLoop::from_reader(rdr, _ctx)?;
@@ -21935,7 +21945,7 @@ impl CompressedControlPoints {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut ccpt_in_v: Vec<Point3DWithVariableBitNumber> =
-            Vec::with_capacity((_ctx.compressed_nurbs.number_ccpt_in_v - 1) as usize);
+            crate::limits::budgeted_vec((_ctx.compressed_nurbs.number_ccpt_in_v - 1) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(_ctx.compressed_nurbs.number_ccpt_in_v - 1) {
             let element = Point3DWithVariableBitNumber::from_reader(
@@ -21951,7 +21961,7 @@ impl CompressedControlPoints {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut ccpt_in_u: Vec<Point3DWithVariableBitNumber> =
-            Vec::with_capacity((_ctx.compressed_nurbs.number_ccpt_in_u - 1) as usize);
+            crate::limits::budgeted_vec((_ctx.compressed_nurbs.number_ccpt_in_u - 1) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(_ctx.compressed_nurbs.number_ccpt_in_u - 1) {
             let element = Point3DWithVariableBitNumber::from_reader(
@@ -21967,10 +21977,10 @@ impl CompressedControlPoints {
                 * (_ctx.compressed_nurbs.number_ccpt_in_u - 1)) as u32,
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
-        let mut ccpt_interior: Vec<InteriorCompressedControlPoints> = Vec::with_capacity(
+        let mut ccpt_interior: Vec<InteriorCompressedControlPoints> = crate::limits::budgeted_vec(
             ((_ctx.compressed_nurbs.number_ccpt_in_v - 1)
                 * (_ctx.compressed_nurbs.number_ccpt_in_u - 1)) as usize,
-        );
+        )?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..((_ctx.compressed_nurbs.number_ccpt_in_v - 1)
             * (_ctx.compressed_nurbs.number_ccpt_in_u - 1))
@@ -22126,13 +22136,13 @@ impl CompressedKnotsU {
             }) as u32,
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
-        let mut compressed_knots: Vec<CompressedKnot> = Vec::with_capacity(
+        let mut compressed_knots: Vec<CompressedKnot> = crate::limits::budgeted_vec(
             (if is_pseudo_uniform.value {
                 2
             } else {
                 _ctx.compressed_nurbs.number_of_knots_in_u
             }) as usize,
-        );
+        )?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(if is_pseudo_uniform.value {
             2
@@ -22222,13 +22232,13 @@ impl CompressedKnotsV {
             }) as u32,
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
-        let mut compressed_knots: Vec<CompressedKnot> = Vec::with_capacity(
+        let mut compressed_knots: Vec<CompressedKnot> = crate::limits::budgeted_vec(
             (if is_pseudo_uniform.value {
                 2
             } else {
                 _ctx.compressed_nurbs.number_of_knots_in_v
             }) as usize,
-        );
+        )?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(if is_pseudo_uniform.value {
             2
@@ -22409,10 +22419,10 @@ impl CompressedWeights {
                     as u32,
                 crate::limits::MAX_NUM_ARRAY_ELEMENTS
             );
-            weights = Vec::with_capacity(
+            weights = crate::limits::budgeted_vec(
                 (_ctx.compressed_nurbs.number_ccpt_in_u * _ctx.compressed_nurbs.number_ccpt_in_v)
                     as usize,
-            );
+            )?;
             #[allow(clippy::reversed_empty_ranges)]
             for _i in
                 0..(_ctx.compressed_nurbs.number_ccpt_in_u * _ctx.compressed_nurbs.number_ccpt_in_v)
@@ -22436,10 +22446,10 @@ impl CompressedWeights {
                     as u32,
                 crate::limits::MAX_NUM_ARRAY_ELEMENTS
             );
-            compressed_weights = Vec::with_capacity(
+            compressed_weights = crate::limits::budgeted_vec(
                 (_ctx.compressed_nurbs.number_ccpt_in_u * _ctx.compressed_nurbs.number_ccpt_in_v)
                     as usize,
-            );
+            )?;
             #[allow(clippy::reversed_empty_ranges)]
             for _i in
                 0..(_ctx.compressed_nurbs.number_ccpt_in_u * _ctx.compressed_nurbs.number_ccpt_in_v)
@@ -22549,7 +22559,7 @@ impl CompressedNurbs {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut mult_u: Vec<CompressedMultiplicitiesU> =
-            Vec::with_capacity((number_stored_knots_in_u.value) as usize);
+            crate::limits::budgeted_vec((number_stored_knots_in_u.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_stored_knots_in_u.value) {
             let element = CompressedMultiplicitiesU::from_reader(rdr, _ctx)?;
@@ -22566,7 +22576,7 @@ impl CompressedNurbs {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut mult_v: Vec<CompressedMultiplicitiesV> =
-            Vec::with_capacity((number_stored_knots_in_v.value) as usize);
+            crate::limits::budgeted_vec((number_stored_knots_in_v.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_stored_knots_in_v.value) {
             let element = CompressedMultiplicitiesV::from_reader(rdr, _ctx)?;
@@ -23185,13 +23195,13 @@ impl CompressedShell {
             }) as u32,
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
-        let mut faces: Vec<CompressedFace> = Vec::with_capacity(
+        let mut faces: Vec<CompressedFace> = crate::limits::budgeted_vec(
             (if !!single_face {
                 1
             } else {
                 number_of_faces.value
             }) as usize,
-        );
+        )?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(if !!single_face {
             1
@@ -23210,13 +23220,13 @@ impl CompressedShell {
             }) as u32,
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
-        let mut is_an_iso_face: Vec<Boolean> = Vec::with_capacity(
+        let mut is_an_iso_face: Vec<Boolean> = crate::limits::budgeted_vec(
             (if !!single_face {
                 1
             } else {
                 number_of_faces.value
             }) as usize,
-        );
+        )?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(if !!single_face {
             1
@@ -23290,7 +23300,7 @@ impl CompressedConnex {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut shells: Vec<CompressedShell> =
-            Vec::with_capacity((number_of_shells.value) as usize);
+            crate::limits::budgeted_vec((number_of_shells.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_shells.value) {
             let element = CompressedShell::from_reader(rdr, _ctx)?;
@@ -23344,7 +23354,7 @@ impl MultipleCompressedConnex {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut connex: Vec<CompressedConnex> =
-            Vec::with_capacity((number_of_connex.value) as usize);
+            crate::limits::budgeted_vec((number_of_connex.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_connex.value) {
             let element = CompressedConnex::from_reader(rdr, _ctx)?;
@@ -23533,7 +23543,7 @@ impl PRC_TYPE_TOPO_BrepDataCompress {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut base_topology_data: Vec<BaseTopology> =
-            Vec::with_capacity((_ctx.BrepDataCompress_get_sum_num_faces()) as usize);
+            crate::limits::budgeted_vec((_ctx.BrepDataCompress_get_sum_num_faces()) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(_ctx.BrepDataCompress_get_sum_num_faces()) {
             let element = BaseTopology::from_reader(rdr, _ctx)?;
@@ -23791,7 +23801,7 @@ impl PRC_TYPE_TOPO_Context {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut bodies: Vec<PRC_TYPE_TOPO_Body> =
-            Vec::with_capacity((number_of_bodies.value) as usize);
+            crate::limits::budgeted_vec((number_of_bodies.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(number_of_bodies.value) {
             let element = PRC_TYPE_TOPO_Body::from_reader(rdr, _ctx)?;
@@ -23886,7 +23896,7 @@ impl FileStructureExactGeometry {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut topo_contexts: Vec<PRC_TYPE_TOPO_Context> =
-            Vec::with_capacity((topo_context_count.value) as usize);
+            crate::limits::budgeted_vec((topo_context_count.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(topo_context_count.value) {
             let element = PRC_TYPE_TOPO_Context::from_reader(rdr, _ctx)?;
@@ -24119,7 +24129,7 @@ impl UncompressedFileStructureHeader {
             (file_count.value) as u32,
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
-        let mut files: Vec<UncompressedBlock> = Vec::with_capacity((file_count.value) as usize);
+        let mut files: Vec<UncompressedBlock> = crate::limits::budgeted_vec((file_count.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(file_count.value) {
             let element = UncompressedBlock::from_reader(rdr, _ctx)?;
@@ -24307,7 +24317,7 @@ impl UncompressedFileHeader {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut ufsd: Vec<UncompressedFileStructureDescription> =
-            Vec::with_capacity((num_file_structs.value) as usize);
+            crate::limits::budgeted_vec((num_file_structs.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(num_file_structs.value) {
             let element = UncompressedFileStructureDescription::from_reader(rdr, _ctx)?;
@@ -24328,7 +24338,7 @@ impl UncompressedFileHeader {
             crate::limits::MAX_NUM_ARRAY_ELEMENTS
         );
         let mut uncompressed_files: Vec<UncompressedBlock> =
-            Vec::with_capacity((num_uncompr_files.value) as usize);
+            crate::limits::budgeted_vec((num_uncompr_files.value) as usize)?;
         #[allow(clippy::reversed_empty_ranges)]
         for _i in 0..(num_uncompr_files.value) {
             let element = UncompressedBlock::from_reader(rdr, _ctx)?;

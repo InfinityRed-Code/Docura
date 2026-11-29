@@ -38,6 +38,10 @@ macro_rules! parse_section {
         );
         let now = std::time::Instant::now();
 
+        // Docura: current name and graphics do not carry over between
+        // sections.
+        $ctx.current_name.clear();
+        $ctx.current_graphics = None;
         $object = $typ::from_reader(&mut $reader_object, $ctx)?;
 
         if $verbose {

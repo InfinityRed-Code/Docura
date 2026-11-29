@@ -647,7 +647,7 @@ impl UserData {
         );
         let num_bits: u32 = UnsignedInteger::from_reader(r)?.value;
         io_check_limit!(num_bits, crate::limits::MAX_NUM_USERDATA_BITS);
-        let mut data: Vec<bool> = Vec::with_capacity(num_bits as usize);
+        let mut data: Vec<bool> = crate::limits::budgeted_vec(num_bits as usize)?;
         for _i in 0..num_bits {
             data.push(read_bits(r, 1)? != 0);
         }
@@ -1289,7 +1289,7 @@ impl CompressedIntegerArray {
         let has_is_compressed_bit = true;
         let num_bits_used_to_store_ints =
             CharacterArray::from_reader2(r, has_is_compressed_bit, 6, true, true)?.a;
-        let mut a: Vec<i32> = Vec::with_capacity(num_bits_used_to_store_ints.len());
+        let mut a: Vec<i32> = crate::limits::budgeted_vec(num_bits_used_to_store_ints.len())?;
         for nbi in num_bits_used_to_store_ints {
             let num_bits_in_int = nbi as u32;
             a.push(IntegerWithVariableBitNumber::from_reader(r, num_bits_in_int)?.value);
@@ -1391,7 +1391,7 @@ impl CompressedIndiceArray {
         }
 
         let mut c_bit_count = diff_num_bits_used_to_store_ints[0];
-        let mut pi_array: Vec<i32> = Vec::with_capacity(num_elements);
+        let mut pi_array: Vec<i32> = crate::limits::budgeted_vec(num_elements)?;
         pi_array.push(IntegerWithVariableBitNumber::from_reader(r, c_bit_count as u32)?.value);
         for i in 1..diff_num_bits_used_to_store_ints.len() {
             c_bit_count += diff_num_bits_used_to_store_ints[i];
@@ -1772,11 +1772,9 @@ impl UncompressedBoolArray {
     pub fn from_reader1<R: BitRead>(r: &mut R, length: u32) -> io::Result<Self> {
         //println!("UncompressedBoolArray: {}", length);
         io_check_limit!(length, crate::limits::MAX_NUM_ARRAY_ELEMENTS);
-        let mut a: Vec<bool> = Vec::with_capacity(length as usize);
-        a.resize(length as usize, false);
-        for au in &mut a {
-            let b = read_bits(r, 1)? != 0;
-            *au = b;
+        let mut a: Vec<bool> = crate::limits::budgeted_vec(length as usize)?;
+        for _ in 0..length {
+            a.push(read_bits(r, 1)? != 0);
         }
         Ok(Self { a })
     }

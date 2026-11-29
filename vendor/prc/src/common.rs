@@ -171,6 +171,8 @@ pub struct PrcParsingContext {
     pub num_fsi: usize,
 
     pub current_name: std::string::String,
+    /// Docura: the graphics content read last in this section.
+    pub current_graphics: Option<crate::prc_gen::GraphicsContent>,
     pub layer_index: u32,
     pub index_of_line_style: u32,
     pub behavior_bit_field: u16,
@@ -257,14 +259,9 @@ impl PrcParsingContext {
         self.num_fsi
     }
 
-    pub fn on_read_begin(&mut self, struct_name: &str) {
-        let s = struct_name.to_string();
-        match self.struct_stats.get_mut(&s) {
-            Some(v) => v.num += 1,
-            None => {
-                self.struct_stats.insert(s, StructInfo { num: 1 });
-            }
-        }
+    #[inline(always)]
+    pub fn on_read_begin(&mut self, _struct_name: &str) {
+        // Docura: statistics removed, see docura_patch.py.
     }
 
     /// See ContentCompressedFace in spec.
