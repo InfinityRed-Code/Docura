@@ -120,6 +120,14 @@ fn font_matrix(i: &mut Interp, d: &Dict) -> M {
     }
 }
 
+/// Horizontal scale of the font as it was defined, before `scalefont`.
+pub fn base_scale(i: &mut Interp, d: &Dict) -> f64 {
+    match i.dget(d, ".basematrix") {
+        Some(Obj { v: Val::Arr(a), .. }) => a.nums().filter(|v| v.len() == 6 && v[0].abs() > 1e-9 && v[0].is_finite()).map_or(0.001, |v| v[0]),
+        _ => 0.001,
+    }
+}
+
 fn font_type(i: &mut Interp, d: &Dict) -> i32 {
     i.dget_num(d, "FontType").unwrap_or(-1.0) as i32
 }
@@ -412,8 +420,10 @@ fn glyphs_of(i: &mut Interp, d: &Dict, bytes: &[u8]) -> R<Vec<Glyph>> {
                 _ => 4,
             };
             let notdef = i.n(".notdef");
-            // PDF widths of simple fonts are in thousandths of text space.
-            let mat = mul(&[1000.0, 0.0, 0.0, 1000.0, 0.0, 0.0], &fm);
+            // Text space is the em: glyph units divided by the scale of the
+            // font as defined (usually 1/1000).
+            let unit = base_scale(i, d);
+            let mat = mul(&[1.0 / unit, 0.0, 0.0, 1.0 / unit, 0.0, 0.0], &fm);
             for &b in bytes {
                 let name = encoding_name(i, d, b).filter(|n| cs.name(*n).is_some()).unwrap_or(notdef);
                 let known = match &i.g.fonts.recs[id].kind {
@@ -441,7 +451,7 @@ fn glyphs_of(i: &mut Interp, d: &Dict, bytes: &[u8]) -> R<Vec<Glyph>> {
                         }
                     }
                 }
-                out.push(Glyph { font: Some(id), code: b as u32, width: w / 1000.0, mat, char_code: b as u32, t3: None });
+                out.push(Glyph { font: Some(id), code: b as u32, width: w * unit, mat, char_code: b as u32, t3: None });
             }
         }
         3 => {
@@ -698,6 +708,11 @@ pub fn definefont(i: &mut Interp) -> R {
     }
     if i.dget(&d, "FontName").is_none() {
         i.dput(&d, "FontName", key.clone());
+    }
+    // The matrix of the font as defined: copies made by scalefont and
+    // makefont carry it along, and the embedded font program needs it.
+    if let Some(m) = i.dget(&d, "FontMatrix") {
+        i.dput(&d, ".basematrix", m);
     }
     let fd = i.fontdir.clone();
     i.dict_put(&fd, key, Obj::lit(Val::Dict(d.clone())))?;

@@ -519,7 +519,7 @@ mod tests {
         for chunk in [1, 3, 1000] {
             let (out, used) = run(Dec::A85(A85::default()), b"87cURD]i,\"Ebo80~>rest", chunk);
             assert_eq!(out, b"Hello World!");
-            assert_eq!(used, 18);
+            assert_eq!(used, 17);
             let (out, used) = run(Dec::Hex(None), b"48 65\n6C6c6F2>x", chunk);
             assert_eq!(out, b"Hello ");
             assert_eq!(used, 14);

@@ -258,8 +258,8 @@ impl Writer<'_> {
         let display = rec.real_name.clone().unwrap_or_else(|| rec.ps_name.clone());
         let base = format!("{}+{}", subset_tag(id), font_name(&display));
         let (program, l1, l2, l3) = type1_program(self.it, t, &base)?;
-        let fm = match self.it.names.lookup(b"FontMatrix").and_then(|s| t.dict.name(s)) {
-            Some(Obj { v: Val::Arr(a), .. }) => a.nums().filter(|v| v.len() == 6).map_or(0.001, |v| v[0]),
+        let fm = match self.it.names.lookup(b".basematrix").and_then(|s| t.dict.name(s)) {
+            Some(Obj { v: Val::Arr(a), .. }) => a.nums().filter(|v| v.len() == 6 && v[0].abs() > 1e-9).map_or(0.001, |v| v[0]),
             _ => 0.001,
         };
         let (Some(&first), Some(&last)) = (t.codes.keys().next(), t.codes.keys().next_back()) else {
@@ -485,15 +485,17 @@ fn type1_program(it: &Interp, t: &T1Font, font_name: &str) -> Result<(Vec<u8>, u
     let bad = |w: &str| PsError::Unsupported(format!("Type 1 font {font_name}: {w}"));
     let Some(Obj { v: Val::Dict(private), .. }) = get(&t.dict, "Private") else { return Err(bad("no Private dictionary")) };
     let Some(Obj { v: Val::Dict(chars), .. }) = get(&t.dict, "CharStrings") else { return Err(bad("no CharStrings")) };
-    let fm = match get(&t.dict, "FontMatrix") {
+    let fm = match get(&t.dict, ".basematrix") {
         Some(Obj { v: Val::Arr(a), .. }) => a.nums().filter(|v| v.len() == 6).unwrap_or_else(|| vec![0.001, 0.0, 0.0, 0.001, 0.0, 0.0]),
         _ => vec![0.001, 0.0, 0.0, 0.001, 0.0, 0.0],
     };
+    // A box that cannot be right (the Microsoft driver writes overflowed
+    // numbers) is replaced by a generous one; rasterisers clip to it.
     let bbox = match get(&t.dict, "FontBBox") {
-        Some(Obj { v: Val::Arr(a), .. }) => a.nums().filter(|v| v.len() == 4 && v.iter().all(|x| x.abs() <= 30000.0)),
+        Some(Obj { v: Val::Arr(a), .. }) => a.nums().filter(|v| v.len() == 4 && v.iter().all(|x| x.abs() <= 30000.0) && v[0] < v[2] && v[1] < v[3]),
         _ => None,
     }
-    .unwrap_or_else(|| vec![0.0; 4]);
+    .unwrap_or_else(|| vec![-1000.0, -1000.0, 2000.0, 2000.0]);
     let list = |v: &[f64]| v.iter().map(|x| ps_num(*x)).collect::<Vec<_>>().join(" ");
 
     let mut clear = String::new();
@@ -599,13 +601,17 @@ pub fn write(it: &mut Interp) -> Result<Output, PsError> {
     for p in &pages {
         let res = w.resources(&p.fonts, &p.xobjs, &p.patterns)?;
         let content = flate_stream(&mut w.doc, Dictionary::new(), &p.content);
-        let page = w.doc.add_object(dictionary! {
+        let mut page = dictionary! {
             "Type" => name("Page"),
             "Parent" => pages_id,
             "MediaBox" => reals(&[0.0, 0.0, p.width, p.height]),
             "Resources" => res,
             "Contents" => content,
-        });
+        };
+        if p.rotate != 0 {
+            page.set("Rotate", p.rotate as i64);
+        }
+        let page = w.doc.add_object(page);
         kids.push(Object::Reference(page));
     }
     let count = kids.len();

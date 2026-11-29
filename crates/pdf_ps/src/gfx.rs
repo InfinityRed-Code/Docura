@@ -201,6 +201,8 @@ pub struct Canvas {
     pub xobjs: BTreeSet<usize>,
     pub patterns: BTreeSet<usize>,
     pub marked: bool,
+    /// Glyphs by direction of their baseline: right, up, left, down.
+    pub directions: [u32; 4],
 }
 
 pub fn num(buf: &mut Vec<u8>, v: f64, decimals: u32) {
@@ -270,7 +272,7 @@ pub fn write_path(buf: &mut Vec<u8>, path: &[Seg], m: Option<&M>) {
 
 impl Canvas {
     pub fn new() -> Canvas {
-        Canvas { buf: Vec::new(), in_q: false, clip: None, st: Emitted::new(), st_saved: Emitted::new(), text: None, fonts: BTreeSet::new(), xobjs: BTreeSet::new(), patterns: BTreeSet::new(), marked: false }
+        Canvas { buf: Vec::new(), in_q: false, clip: None, st: Emitted::new(), st_saved: Emitted::new(), text: None, fonts: BTreeSet::new(), xobjs: BTreeSet::new(), patterns: BTreeSet::new(), marked: false, directions: [0; 4] }
     }
 
     pub fn flush_text(&mut self) {
@@ -440,6 +442,8 @@ impl Canvas {
         }
         self.marked = true;
         self.fonts.insert(font);
+        let quadrant = if mat[0].abs() >= mat[1].abs() { if mat[0] >= 0.0 { 0 } else { 2 } } else if mat[1] > 0.0 { 1 } else { 3 };
+        self.directions[quadrant] += 1;
         let mut tx = 0.0;
         let fits = match &self.text {
             Some(t) if t.font == font && t.tr == tr && t.mat.iter().zip(&mat).all(|(a, b)| (a - b).abs() <= 1e-7 * (1.0 + a.abs())) => {
@@ -496,6 +500,8 @@ impl Canvas {
 pub struct Page {
     pub width: f64,
     pub height: f64,
+    /// Clockwise turn for display, in degrees.
+    pub rotate: i32,
     pub content: Vec<u8>,
     pub fonts: BTreeSet<usize>,
     pub xobjs: BTreeSet<usize>,
@@ -801,7 +807,22 @@ Q
         self.flush_pending();
         let content = self.canvas.finish();
         let c = std::mem::replace(&mut self.canvas, Canvas::new());
-        self.pages.push(Page { width: self.page_size.0, height: self.page_size.1, content, fonts: c.fonts, xobjs: c.xobjs, patterns: c.patterns });
+        // Show the page the way its text reads, as Ghostscript does: a
+        // landscape page is a portrait sheet with turned content.
+        let d = c.directions;
+        let total: u32 = d.iter().sum();
+        let rotate = if total > 0 {
+            if d[1] * 2 > total {
+                90
+            } else if d[3] * 2 > total {
+                270
+            } else {
+                0
+            }
+        } else {
+            0
+        };
+        self.pages.push(Page { width: self.page_size.0, height: self.page_size.1, rotate, content, fonts: c.fonts, xobjs: c.xobjs, patterns: c.patterns });
     }
 
     fn bbox(path: &[Seg]) -> Option<[f64; 4]> {

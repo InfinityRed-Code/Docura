@@ -3479,6 +3479,7 @@ name = "pdf_ps"
 version = "1.4.0"
 dependencies = [
  "flate2",
+ "image",
  "lopdf",
  "pdf_core",
  "pdf_pdfium",
