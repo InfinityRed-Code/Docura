@@ -967,6 +967,7 @@ dependencies = [
  "pdf_mutate",
  "pdf_pdfa",
  "pdf_pdfium",
+ "pdf_ps",
  "pdf_services",
  "pdf_sign",
  "pdf_types",
