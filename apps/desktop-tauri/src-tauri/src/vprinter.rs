@@ -1034,12 +1034,32 @@ mod tests {
         out
     }
 
+    /// Run a PowerShell command and return what it prints.
+    #[cfg(windows)]
+    fn powershell_command(command: &str) -> String {
+        let out = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", command])
+            .env_remove("PSModulePath")
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    #[cfg(windows)]
+    fn default_printer() -> String {
+        powershell_command("(Get-CimInstance Win32_Printer -Filter 'Default = TRUE').Name")
+    }
+
     /// A queue for the PDF route under a test name, with its own directory;
     /// removed again when the test ends.
     #[cfg(windows)]
     struct TestQueue {
         name: String,
         base: PathBuf,
+        /// Default printer before the test. With "Let Windows manage my
+        /// default printer" the last printer used becomes the default,
+        /// which would be the test queue.
+        default_printer: String,
     }
 
     #[cfg(windows)]
@@ -1049,7 +1069,7 @@ mod tests {
         }
 
         fn install() -> TestQueue {
-            let q = TestQueue { name: format!("Docura PDF Test {}", std::process::id()), base: temp_dir("e2e") };
+            let q = TestQueue { name: format!("Docura PDF Test {}", std::process::id()), base: temp_dir("e2e"), default_printer: default_printer() };
             powershell(&Self::setup_script(), &["-Action", "Install", "-Mode", "Pdf", "-PrinterName", &q.name, "-BaseDir", &q.base.to_string_lossy()]);
             q
         }
@@ -1089,6 +1109,14 @@ mod tests {
                 .env_remove("PSModulePath")
                 .output();
             let _ = std::fs::remove_dir_all(&self.base);
+            // Windows goes back to the old default printer when the queue
+            // is removed; make sure of it.
+            if !self.default_printer.is_empty() && default_printer() != self.default_printer {
+                powershell_command(&format!(
+                    "Get-CimInstance Win32_Printer | Where-Object Name -eq '{}' | Invoke-CimMethod -MethodName SetDefaultPrinter",
+                    self.default_printer.replace('\'', "''")
+                ));
+            }
         }
     }
 
@@ -1146,7 +1174,7 @@ mod tests {
         let printing: Vec<_> = ["Eins", "Zwei", "Drei"]
             .into_iter()
             .map(|n| {
-                let q = TestQueue { name: queue.name.clone(), base: queue.base.clone() };
+                let q = TestQueue { name: queue.name.clone(), base: queue.base.clone(), default_printer: String::new() };
                 std::thread::spawn(move || {
                     q.print(&format!("Auftrag {n}"), 2);
                     // Not this handle's queue to remove.
@@ -1167,6 +1195,12 @@ mod tests {
         titles.sort();
         assert_eq!(titles, ["Auftrag Drei", "Auftrag Eins", "Auftrag Zwei"]);
         assert_eq!(claim_pdf(&queue.spool().join(PDF_PORT_FILE), &queue.spool()), Claim::Nothing);
+
+        // Nothing of the test stays behind.
+        let (name, default) = (queue.name.clone(), queue.default_printer.clone());
+        drop(queue);
+        assert_eq!(powershell_command(&format!("[bool](Get-Printer -Name '{name}' -ErrorAction SilentlyContinue)")), "False");
+        assert_eq!(default_printer(), default);
     }
 
     #[test]

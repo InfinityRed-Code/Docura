@@ -9,6 +9,7 @@ import type {
 } from "./types";
 import { state } from "./state";
 import { ghostscriptView } from "./gsview";
+import { virtualPrinterView } from "./vpview";
 import { getLang, setLang, t, type Lang } from "./i18n";
 import { refreshIcons } from "./icons";
 import { dom, setStatus } from "./dom";
@@ -377,28 +378,20 @@ async function refreshVirtualPrinter() {
   dom.vpWarnEl.classList.add("hidden");
   try {
     const info = await invoke<VirtualPrinterInfo>("virtual_printer_status");
-    if (!info.supported) {
-      dom.vpStatusEl.textContent = t("vp.onlyWindows");
-      dom.vpStatusEl.style.color = BAD_COLOR;
-      dom.vpInstallBtn.disabled = true;
-      dom.vpUninstallBtn.disabled = true;
-      return;
-    }
-    if (info.installed) {
-      dom.vpStatusEl.textContent = t("vp.installed", { name: info.printer_name });
-      dom.vpStatusEl.style.color = OK_COLOR;
-      dom.vpInstallBtn.disabled = true;
-      dom.vpUninstallBtn.disabled = false;
-    } else {
-      dom.vpStatusEl.textContent = t("vp.notInstalled");
-      dom.vpStatusEl.style.color = BAD_COLOR;
-      dom.vpInstallBtn.disabled = false;
-      dom.vpUninstallBtn.disabled = true;
-    }
+    const view = virtualPrinterView(info);
+    dom.vpStatusEl.textContent = t(view.status, { name: info.printer_name });
+    dom.vpStatusEl.style.color = view.ok ? OK_COLOR : BAD_COLOR;
+    dom.vpInstallBtn.disabled = !view.canInstall;
+    dom.vpInstallBtn.textContent = t(view.installLabel);
+    dom.vpUninstallBtn.disabled = !view.canUninstall;
+    dom.vpRouteEl.disabled = !info.supported;
+    if (!info.supported) return;
+    dom.vpRouteEl.value = info.route;
     dom.vpPathRowEl.textContent = t("vp.port", { path: info.port_path });
     dom.vpPathRowEl.classList.remove("hidden");
     dom.vpOutRowEl.textContent = t("vp.out", { path: info.output_dir });
-    if (!info.ghostscript_available) {
+    if (view.warnings.length) {
+      dom.vpWarnEl.textContent = view.warnings.map((k) => t(k)).join(" ");
       dom.vpWarnEl.classList.remove("hidden");
     }
   } catch (e) {
@@ -627,6 +620,15 @@ export function initChrome() {
       setStatus(t("vp.installedOk"));
     } catch (e) {
       setStatus(t("vp.installFail", { e: String(e) }));
+    }
+    await refreshVirtualPrinter();
+  });
+  dom.vpRouteEl.addEventListener("change", async () => {
+    const route = dom.vpRouteEl.value === "pdf" ? "pdf" : "postscript";
+    try {
+      await invoke("set_vprinter_route", { route });
+    } catch (e) {
+      setStatus(t("gs.error", { e: String(e) }));
     }
     await refreshVirtualPrinter();
   });

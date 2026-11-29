@@ -515,7 +515,14 @@ export function buildHtml(): string {
             <div id="vpStatus" style="font-size:0.85rem;color:var(--text-2);">${t("set.vpChecking")}</div>
             <div id="vpPathRow" class="hidden" style="font-size:0.8rem;color:var(--text-3);"></div>
             <div id="vpOutRow" style="font-size:0.8rem;color:var(--text-3);"></div>
-            <div id="vpWarn" class="hidden" style="font-size:0.8rem;color:#d98a8a;">${t("set.vpWarn")}</div>
+            <div id="vpWarn" class="hidden" style="font-size:0.8rem;color:#d98a8a;"></div>
+            <label>${t("set.vpRoute")}
+              <select id="vpRoute">
+                <option value="postscript" selected>${t("vp.route.postscript")}</option>
+                <option value="pdf">${t("vp.route.pdf")}</option>
+              </select>
+            </label>
+            <div style="font-size:0.75rem;color:var(--text-3);">${t("set.vpRouteHint")}</div>
             <div class="wmActions">
               <button id="vpInstallBtn">${t("btn.installPrinter")}</button>
               <button id="vpUninstallBtn">${t("btn.uninstallPrinter")}</button>

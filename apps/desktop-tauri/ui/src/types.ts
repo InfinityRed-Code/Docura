@@ -170,7 +170,16 @@ export type VirtualPrinterInfo = {
   ghostscript_available: boolean;
   ghostscript_version: string | null;
   supported: boolean;
+  /** Route chosen in the settings. */
+  route: VirtualPrinterRoute;
+  /** Route of the installed printer (by its driver); null when unknown or not installed. */
+  installed_route: VirtualPrinterRoute | null;
+  /** "Microsoft Print To PDF" is available on this computer. */
+  pdf_driver_available: boolean;
 };
+
+/** "postscript": PostScript driver + Ghostscript. "pdf": Microsoft Print To PDF, no Ghostscript. */
+export type VirtualPrinterRoute = "postscript" | "pdf";
 
 export interface AnnotationInfo {
   id: string;
