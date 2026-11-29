@@ -815,7 +815,11 @@ mod tests {
     fn temp_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("docura-vprinter-{tag}-{}-{}", std::process::id(), job_stamp()));
         std::fs::create_dir_all(&dir).unwrap();
-        dir
+        // The long form of the path: the spooler fails every job on a port
+        // whose path has a short (8.3) part such as "LOCALA~1".
+        let long = std::fs::canonicalize(&dir).unwrap();
+        let long = long.to_string_lossy();
+        PathBuf::from(long.strip_prefix(r"\\?\").unwrap_or(&long))
     }
 
     /// A one-page PDF as "Microsoft Print To PDF" writes it: the complete
@@ -1013,6 +1017,156 @@ mod tests {
         assert!(elevated_launcher(&["a'b".to_string()]).contains(r#"'"a''b"'"#));
         // In the source tree of a debug build the script is found.
         assert_eq!(setup_script_path().is_some(), cfg!(debug_assertions));
+    }
+
+    #[cfg(windows)]
+    fn powershell(script: &Path, args: &[&str]) -> std::process::Output {
+        let out = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(script)
+            .args(args)
+            // A PowerShell 7 module path (inherited from some shells) breaks
+            // the modules of Windows PowerShell.
+            .env_remove("PSModulePath")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{} {args:?}: {}{}", script.display(), String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        out
+    }
+
+    /// A queue for the PDF route under a test name, with its own directory;
+    /// removed again when the test ends.
+    #[cfg(windows)]
+    struct TestQueue {
+        name: String,
+        base: PathBuf,
+    }
+
+    #[cfg(windows)]
+    impl TestQueue {
+        fn setup_script() -> PathBuf {
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("nsis").join("printer-setup.ps1")
+        }
+
+        fn install() -> TestQueue {
+            let q = TestQueue { name: format!("Docura PDF Test {}", std::process::id()), base: temp_dir("e2e") };
+            powershell(&Self::setup_script(), &["-Action", "Install", "-Mode", "Pdf", "-PrinterName", &q.name, "-BaseDir", &q.base.to_string_lossy()]);
+            q
+        }
+
+        fn spool(&self) -> PathBuf {
+            self.base.join("spool")
+        }
+
+        fn print(&self, job: &str, pages: u32) {
+            let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata").join("print-testpage.ps1");
+            powershell(&script, &["-Printer", &self.name, "-JobName", job, "-Pages", &pages.to_string()]);
+        }
+
+        /// Take `count` jobs off the port, the way the watcher does.
+        fn claim(&self, count: usize) -> Vec<PathBuf> {
+            let (port, spool) = (self.spool().join(PDF_PORT_FILE), self.spool());
+            let start = std::time::Instant::now();
+            let mut jobs = Vec::new();
+            while jobs.len() < count {
+                assert!(start.elapsed() < Duration::from_secs(120), "only {} of {count} jobs arrived", jobs.len());
+                match claim_pdf(&port, &spool) {
+                    Claim::Taken(work) => jobs.push(work),
+                    _ => std::thread::sleep(PDF_CLAIM_INTERVAL),
+                }
+            }
+            jobs
+        }
+    }
+
+    #[cfg(windows)]
+    impl Drop for TestQueue {
+        fn drop(&mut self) {
+            let _ = std::process::Command::new("powershell.exe")
+                .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
+                .arg(Self::setup_script())
+                .args(["-Action", "Uninstall", "-PrinterName", &self.name, "-BaseDir", &self.base.to_string_lossy()])
+                .env_remove("PSModulePath")
+                .output();
+            let _ = std::fs::remove_dir_all(&self.base);
+        }
+    }
+
+    /// The whole PDF route against the real spooler: a queue with
+    /// "Microsoft Print To PDF" on a port of ours, GDI print jobs, claiming
+    /// and post-processing as in the app.
+    ///
+    /// Adds a printer to this computer for the time of the test (no admin
+    /// rights needed), so it only runs when asked to:
+    /// `DOCURA_PRINTER_E2E=1 cargo test -p desktop-tauri --lib e2e_print`
+    #[cfg(windows)]
+    #[test]
+    fn e2e_print_to_a_test_queue() {
+        if std::env::var("DOCURA_PRINTER_E2E").as_deref() != Ok("1") {
+            eprintln!("skipped: set DOCURA_PRINTER_E2E=1 to print to a test queue");
+            return;
+        }
+        let queue = TestQueue::install();
+        let convert = |bytes: &[u8], level: &str| crate::pdfa::convert_builtin(bytes, level, None).map(|(b, _)| b);
+
+        // One job with three paper sizes.
+        queue.print("Microsoft Word - Docura Testdruck", 0);
+        let work = queue.claim(1).remove(0);
+        let raw = std::fs::read(&work).unwrap();
+        assert!(is_complete_pdf(&raw), "a claimed file is complete");
+        let out = queue.base.join("out").join("printed.pdf");
+        let job = finish_pdf_job(&work, &out, None, no_pdfa).unwrap();
+        assert_eq!(job.title.as_deref(), Some("Docura Testdruck"));
+        assert!(job.bytes.len() * 2 < raw.len(), "fonts reduced: {} of {}", job.bytes.len(), raw.len());
+        let doc = lopdf::Document::load_mem(&std::fs::read(&out).unwrap()).unwrap();
+        let mm: Vec<(i64, i64)> = doc
+            .page_iter()
+            .map(|p| {
+                let b = doc.get_dictionary(p).unwrap().get(b"MediaBox").unwrap().as_array().unwrap();
+                let side = |i: usize| (b[i].as_float().unwrap() as f64 * 25.4 / 72.0).round() as i64;
+                (side(2), side(3))
+            })
+            .collect();
+        assert_eq!(mm, [(210, 297), (420, 297), (841, 1189)], "A4, A3 landscape, A0");
+        for page in 1..=3 {
+            let text = doc.extract_text(&[page]).unwrap();
+            assert!(text.contains(&format!("Docura Seite {page} Arial Größe Übermut Straße € ‰ „Zitat“ →")), "page {page}: {text}");
+            assert!(text.contains("The quick brown fox"), "page {page}: {text}");
+        }
+        assert_eq!(info_text(&job.bytes, b"Producer").as_deref(), Some(PRODUCER));
+
+        // The same output as PDF/A.
+        let pdfa = postprocess_pdf(&raw, Some("2b"), convert).unwrap();
+        assert_eq!(pdfa.pdfa_error, None);
+        assert!(String::from_utf8_lossy(&pdfa.bytes).contains("<pdfaid:part>2</pdfaid:part>"));
+        assert!(lopdf::Document::load_mem(&pdfa.bytes).unwrap().extract_text(&[1]).unwrap().contains("Größe"));
+
+        // Three jobs sent at once: the spooler writes them one after the
+        // other to the same port file; none may be lost or cut off.
+        let printing: Vec<_> = ["Eins", "Zwei", "Drei"]
+            .into_iter()
+            .map(|n| {
+                let q = TestQueue { name: queue.name.clone(), base: queue.base.clone() };
+                std::thread::spawn(move || {
+                    q.print(&format!("Auftrag {n}"), 2);
+                    // Not this handle's queue to remove.
+                    std::mem::forget(q);
+                })
+            })
+            .collect();
+        let jobs = queue.claim(3);
+        for t in printing {
+            t.join().unwrap();
+        }
+        let mut titles = Vec::new();
+        for (i, work) in jobs.iter().enumerate() {
+            let job = finish_pdf_job(work, &queue.base.join("out").join(format!("job-{i}.pdf")), None, no_pdfa).unwrap();
+            assert_eq!(lopdf::Document::load_mem(&job.bytes).unwrap().get_pages().len(), 2);
+            titles.push(job.title.unwrap());
+        }
+        titles.sort();
+        assert_eq!(titles, ["Auftrag Drei", "Auftrag Eins", "Auftrag Zwei"]);
+        assert_eq!(claim_pdf(&queue.spool().join(PDF_PORT_FILE), &queue.spool()), Claim::Nothing);
     }
 
     #[test]
