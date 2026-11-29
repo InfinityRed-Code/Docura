@@ -118,6 +118,19 @@ struct Normals<'a> {
     base: bool,
     /// The bit field ran out: it is not laid out as expected.
     broken: bool,
+    /// Experiment knobs.
+    single_again: bool,
+    width_mode: u32,
+    planar_mode: u32,
+    /// Normals stored (each has two angles).
+    count: usize,
+    visits: Vec<u32>,
+    owners: Vec<Vec<P>>,
+    face_normal: HashMap<i32, P>,
+    msb: bool,
+    use_hints: bool,
+    bad_refs: usize,
+    far_refs: usize,
 }
 
 impl Normals<'_> {
@@ -132,7 +145,7 @@ impl Normals<'_> {
 
     /// Whether triangle `index` is stored as reversed; `None` when the file
     /// does not say for this triangle.
-    fn winding(&mut self, tri: [u32; 3], index: usize, face: i32, points: usize) -> Option<bool> {
+    fn winding(&mut self, tri: [u32; 3], index: usize, face: i32, points: usize, tn: P) -> Option<bool> {
         if !self.reversed.is_empty() {
             // Stored the other way round than the bit of a normal.
             return self.reversed.get(index).map(|r| !*r);
@@ -144,49 +157,89 @@ impl Normals<'_> {
             self.seen.resize(points, false);
             self.several.resize(points, false);
             self.stored.resize(points, 0);
+            self.visits.resize(points, 0);
+            self.owners.resize(points, Vec::new());
         }
         let planar = usize::try_from(face).ok().and_then(|f| self.planar.get(f)).copied().unwrap_or(false);
         let (first, second) = if tri[0] < tri[1] { (tri[0], tri[1]) } else { (tri[1], tri[0]) };
+        // Normal of the corners in the order the file refers to.
+        let tn = if tri[0] < tri[1] { tn } else { [-tn[0], -tn[1], -tn[2]] };
+        let trace = std::env::var_os("PRC_TRACE").is_some();
         let mut reversed = None;
-        for v in [first, second, tri[2]] {
-            let v = v as usize;
-            if planar && !self.planar_done.insert(face) {
-                continue;
+        // Normals this triangle shares with earlier ones (approximated by
+        // the normal of the triangle they were stored with).
+        let mut hint = [0.0f64; 3];
+        let mut hints = 0;
+        let first_of_planar = planar && self.planar_done.insert(face);
+        if planar && !first_of_planar {
+            if let Some(n) = self.face_normal.get(&face) {
+                hint = *n;
+                hints = 1;
             }
-            if !self.seen[v] {
-                self.several[v] = self.bit()?;
-                self.seen[v] = true;
-            }
-            if self.stored[v] > 0 {
-                if !self.several[v] {
-                    if !planar {
-                        continue; // its one normal again
+        } else {
+            for v in [first, second, tri[2]] {
+                let v = v as usize;
+                let at0 = self.at;
+                if !self.seen[v] {
+                    self.several[v] = self.bit()?;
+                    self.seen[v] = true;
+                }
+                let mut shared = None;
+                if self.stored[v] > 0 {
+                    if !self.several[v] {
+                        if trace { eprintln!("   t{index} f{face}{} v{v}: single again at={at0}", if planar { "P" } else { "" }); }
+                        shared = Some(0usize);
+                    } else if self.bit()? {
+                        let n = self.stored[v];
+                        let width = match self.width_mode {
+                            0 => n,
+                            1 => 32 - (n - 1).leading_zeros(),
+                            2 => 32 - n.leading_zeros(),
+                            3 => (32 - (n - 1).leading_zeros()).max(1),
+                            5 => (n - 1).max(1),
+                            6 => n - 1,
+                            7 => (n + 1) / 2,
+                            _ => ((2 * n + 1) / 3).max(1),
+                        };
+                        let mut idx = 0usize;
+                        for i in 0..width {
+                            let b = self.bit()? as usize;
+                            if self.msb { idx = (idx << 1) | b } else { idx |= b << i.min(31) }
+                        }
+                        if trace { eprintln!("   t{index} f{face}{} v{v}: ref n={n} at={at0} bits {} sims {:?}", if planar { "P" } else { "" }, (at0..self.at).map(|i| if self.bits.get(i).copied().unwrap_or(false) { '1' } else { '0' }).collect::<String>(), self.owners[v].iter().map(|o| (dot(*o, tn) * 100.0).round() / 100.0).collect::<Vec<_>>()); }
+                        if idx >= n as usize { self.bad_refs += 1; }
+                        shared = Some(idx);
                     }
-                } else if self.bit()? {
-                    // The index takes one bit less than there are normals.
-                    let mut idx = String::new();
-                    let n = self.stored[v];
-                    let width = match std::env::var("PRC_W").ok().and_then(|w| w.split(',').nth(n as usize).and_then(|x| x.parse::<u32>().ok())) {
-                        Some(w) => w,
-                        None => ((2 * n + 1) / 3).max(1),
-                    };
-                    for _ in 0..width {
-                        idx.push(if self.bit()? { '1' } else { '0' });
+                }
+                if let Some(idx) = shared {
+                    if let Some(o) = self.owners[v].get(idx) {
+                        hint = [hint[0] + o[0], hint[1] + o[1], hint[2] + o[2]];
+                        hints += 1;
+                        if dot(*o, tn).abs() < 0.5 { self.far_refs += 1; }
+                        if first_of_planar { self.face_normal.insert(face, *o); }
                     }
-                    if std::env::var_os("PRC_TRACE").is_some() {
-                        eprintln!("      t{index} v{v} ref of {} idx {idx} at={}", self.stored[v], self.at);
-                    }
-                    continue;
+                } else {
+                    let r = self.bit()?;
+                    self.bit()?;
+                    self.bit()?;
+                    self.stored[v] += 1;
+                    let own = if r { [-tn[0], -tn[1], -tn[2]] } else { tn };
+                    self.owners[v].push(own);
+                    self.count += 1;
+                    if trace { eprintln!("   t{index} f{face}{} v{v}: new #{} several={} at={at0} bits {}", if planar { "P" } else { "" }, self.stored[v], self.several[v] as u8, (at0..self.at).map(|i| if self.bits.get(i).copied().unwrap_or(false) { '1' } else { '0' }).collect::<String>()); }
+                    reversed.get_or_insert(r);
+                    if first_of_planar { self.face_normal.insert(face, own); }
+                }
+                if first_of_planar {
+                    break;
                 }
             }
-            let r = self.bit()?;
-            let x = self.bit()?;
-            let y = self.bit()?;
-            self.stored[v] += 1;
-            if std::env::var_os("PRC_TRACE").is_some() {
-                eprintln!("      t{index} v{v} new #{} several={} r={} x={} y={} at={}", self.stored[v], self.several[v] as u8, r as u8, x as u8, y as u8, self.at);
+        }
+        if reversed.is_none() && hints > 0 && self.use_hints {
+            let d = dot(hint, tn);
+            if d.abs() > 1e-6 {
+                reversed = Some(d < 0.0);
             }
-            reversed.get_or_insert(r);
         }
         reversed
     }
@@ -431,7 +484,7 @@ impl Decoder<'_> {
         let leaf = flags & (HAS_LEFT | HAS_RIGHT) == 0 || self.tris.len() >= self.total;
         // The winding of a triangle is in the file where one of its
         // corners stores a normal; all triangles of a face are wound alike.
-        let stored = if trial { None } else { self.normals.winding(tri, index, face, self.pos.len()) };
+        let stored = if trial { None } else { { let [a, b, c] = tri.map(|i| self.pos[i as usize]); let tn = unit(cross(sub(b, a), sub(c, a))).unwrap_or([0.0; 3]); self.normals.winding(tri, index, face, self.pos.len(), tn) } };
         let flip = match stored {
             Some(reversed) => {
                 // "Reversed" refers to the corners in the order: the two of
@@ -511,6 +564,17 @@ pub(crate) fn decode_raw(t: &PRC_TYPE_TESS_3D_Compressed) -> Result<(Vec<P>, Vec
             planar_done: HashSet::new(),
             base: std::env::var_os("PRC_BASE").is_some(),
             broken: false,
+            single_again: std::env::var_os("PRC_SINGLE").is_some(),
+            width_mode: std::env::var("PRC_W").ok().and_then(|s| s.parse().ok()).unwrap_or(4),
+            planar_mode: std::env::var("PRC_PLANAR").ok().and_then(|s| s.parse().ok()).unwrap_or(0),
+            count: 0,
+            visits: Vec::new(),
+            owners: Vec::new(),
+            face_normal: HashMap::new(),
+            msb: std::env::var_os("PRC_MSB").is_some(),
+            use_hints: std::env::var_os("PRC_NOHINT").is_none(),
+            bad_refs: 0,
+            far_refs: 0,
         },
         faults: 0,
         cur: None,
@@ -521,7 +585,18 @@ pub(crate) fn decode_raw(t: &PRC_TYPE_TESS_3D_Compressed) -> Result<(Vec<P>, Vec
         r.added.clear();
         r.guessed.clear();
     }
+    DEBUG.with(|d| d.set((r.normals.at, r.normals.bits.len(), r.normals.count * 2, t.normal_angle_array.as_ref().map(|a| a.a.len()).unwrap_or(0), r.normals.broken)));
+    DEBUG2.with(|d| d.set((r.normals.bad_refs, r.normals.far_refs)));
     Ok((r.pos, r.tris, r.faults))
+}
+
+thread_local! {
+    pub(crate) static DEBUG2: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+    pub(crate) static EVENTS: std::cell::RefCell<Vec<(u32, [u8; 7], [u8; 7])>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// Experiment: forced widths per reference event, and the events met (stored, visits).
+    pub(crate) static FORCED: std::cell::RefCell<(Vec<u32>, Vec<(u32, u32)>)> = const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
+    /// Experiment: (bits read, bits there, angles expected, angles there, ran out).
+    pub(crate) static DEBUG: std::cell::Cell<(usize, usize, usize, usize, bool)> = const { std::cell::Cell::new((0, 0, 0, 0, false)) };
 }
 
 pub(crate) fn decode(t: &PRC_TYPE_TESS_3D_Compressed) -> Result<RawMesh, String> {

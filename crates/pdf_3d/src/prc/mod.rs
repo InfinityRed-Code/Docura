@@ -164,3 +164,32 @@ fn parse(bytes: &[u8]) -> Result<prc::common::ParsedPrc, PrcError> {
 pub fn debug_decode_compressed(t: &prc::prc_gen::PRC_TYPE_TESS_3D_Compressed) -> Result<(Vec<[f64; 3]>, Vec<[u32; 3]>, usize), String> {
     compressed::decode_raw(t)
 }
+
+#[cfg(feature = "prc-compressed-tess")]
+#[doc(hidden)]
+pub fn debug_normal_bits() -> (usize, usize, usize, usize, bool) {
+    compressed::DEBUG.with(|d| d.get())
+}
+
+#[cfg(feature = "prc-compressed-tess")]
+#[doc(hidden)]
+pub fn debug_forced(widths: Vec<u32>) -> Vec<(u32, u32)> {
+    compressed::FORCED.with(|f| {
+        let mut f = f.borrow_mut();
+        let events = std::mem::take(&mut f.1);
+        f.0 = widths;
+        events
+    })
+}
+
+#[cfg(feature = "prc-compressed-tess")]
+#[doc(hidden)]
+pub fn debug_events() -> Vec<(u32, [u8; 7], [u8; 7])> {
+    compressed::EVENTS.with(|e| std::mem::take(&mut *e.borrow_mut()))
+}
+
+#[cfg(feature = "prc-compressed-tess")]
+#[doc(hidden)]
+pub fn debug_refs() -> (usize, usize) {
+    compressed::DEBUG2.with(|d| d.get())
+}
