@@ -9,3 +9,10 @@ publish.workspace = true
 thiserror = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+prc = { path = "../../vendor/prc" }
+
+[features]
+default = ["prc-compressed-tess"]
+# Decoder for PRC "highly compressed" tessellation (PRC_TYPE_TESS_3D_Compressed).
+# Without it such meshes are reported as unsupported.
+prc-compressed-tess = []

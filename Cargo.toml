@@ -14,6 +14,8 @@ members = [
     "crates/pdf_pdfa",
     "apps/desktop-tauri/src-tauri",
 ]
+# Third-party copy with its own lints and tests (see vendor/prc/VENDORED.md).
+exclude = ["vendor/prc"]
 
 [workspace.package]
 version = "1.4.0"
