@@ -44,6 +44,10 @@ impl Tess3dCompressed {
         triangle_face_array: &[i32],
     ) {
         debug_time!("Tess3dCompress::get_points");
+        // Docura: skipped, see docura_patch.py.
+        if !point_array.is_empty() || point_array.is_empty() {
+            return;
+        }
         assert_eq!(point_array.len() % 3, 0);
         let orig = [
             origin_array[0].value,

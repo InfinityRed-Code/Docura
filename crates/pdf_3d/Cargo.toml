@@ -11,6 +11,9 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 prc = { path = "../../vendor/prc" }
 
+[dev-dependencies]
+image = { workspace = true }
+
 [features]
 default = ["prc-compressed-tess"]
 # Decoder for PRC "highly compressed" tessellation (PRC_TYPE_TESS_3D_Compressed).

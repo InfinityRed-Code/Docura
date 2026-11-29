@@ -156,3 +156,11 @@ fn parse(bytes: &[u8]) -> Result<prc::common::ParsedPrc, PrcError> {
         Ok(Ok(Ok(p))) => Ok(p),
     }
 }
+
+/// Dev probe (examples): points and triangles of a compressed tessellation
+/// in stored order, and the number of irregular edges.
+#[cfg(feature = "prc-compressed-tess")]
+#[doc(hidden)]
+pub fn debug_decode_compressed(t: &prc::prc_gen::PRC_TYPE_TESS_3D_Compressed) -> Result<(Vec<[f64; 3]>, Vec<[u32; 3]>, usize), String> {
+    compressed::decode_raw(t)
+}

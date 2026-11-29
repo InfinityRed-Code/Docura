@@ -3443,6 +3443,7 @@ dependencies = [
 name = "pdf_3d"
 version = "1.4.0"
 dependencies = [
+ "image",
  "prc",
  "serde",
  "serde_json",

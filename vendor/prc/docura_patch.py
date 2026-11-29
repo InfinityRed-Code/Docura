@@ -290,4 +290,19 @@ s = s.replace(
 )
 write("common.rs", s)
 
+# --- 6. The parser's own attempt at rebuilding compressed tessellation
+# points is unfinished upstream (asserts, `unimplemented!`) and its result
+# is unused: skip it. Docura decodes these meshes itself.
+sub(
+    "tess_3d_compressed.rs",
+    """        debug_time!("Tess3dCompress::get_points");
+""",
+    """        debug_time!("Tess3dCompress::get_points");
+        // Docura: skipped, see docura_patch.py.
+        if !point_array.is_empty() || point_array.is_empty() {
+            return;
+        }
+""",
+)
+
 print("ok")

@@ -290,6 +290,17 @@ impl<'a> Builder<'a> {
             return m.clone();
         }
         let mut parts = Vec::new();
+        // TEMP debug filter
+        if let Some(only) = std::env::var("PRC_ONLY_TESS").ok().and_then(|s| s.parse::<usize>().ok()) {
+            let count = |f: &ParsedPrcFileStructure, upto: usize| f.tess.tess[..upto.min(f.tess.tess.len())].iter().filter(|t| matches!(t.id_concrete, Tess::tess_3d_compressed(_))).count();
+            let before: usize = self.prc.fsi[..fs].iter().map(|f| count(f, usize::MAX)).sum();
+            let nth = self.fs(fs).map(|f| before + count(f, index));
+            if nth != Some(only) {
+                let parts = std::rc::Rc::new(parts);
+                self.meshes.insert((fs, index), parts.clone());
+                return parts;
+            }
+        }
         let raw: Option<RawMesh> = match self.fs(fs).and_then(|f| f.tess.tess.get(index)).map(|t| &t.id_concrete) {
             Some(Tess::tess_3d(t)) => Some(read_tess_3d(t)),
             #[cfg(feature = "prc-compressed-tess")]
