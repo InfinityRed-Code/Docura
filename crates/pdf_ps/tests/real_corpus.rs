@@ -1,7 +1,12 @@
 //! Comparison against Ghostscript on real spool files. They are not part of
 //! the repository (they may come from private documents): set
-//! `DOCURA_PS_CORPUS` to a directory of `.ps` files. Without it, or without
+//! `DOCURA_PS_CORPUS` to a directory of `.ps` files, for example ones
+//! captured with `scripts/ps-capture.ps1`. Without it, or without
 //! Ghostscript, the test passes without doing anything.
+//!
+//! Next to `name.ps` there may be `name.expect.txt`: every line of it must
+//! occur in the text extracted from our PDF (white space ignored). That is
+//! how searchable text is checked for documents whose content is known.
 
 mod common;
 
@@ -26,13 +31,20 @@ fn real_spool_files_match_ghostscript() {
     for f in files {
         let name = f.file_stem().unwrap().to_string_lossy().to_string();
         let ps = std::fs::read(&f).unwrap();
-        let (v, infos) = common::compare(&e, &gs, &name, &ps, &opts, 1.5, 0.004);
-        let (mut ours_chars, mut gs_chars) = (0, 0);
-        if let Some((a, b)) = &infos {
-            ours_chars = a.text.iter().map(|t| common::squash(t).chars().count()).sum();
-            gs_chars = b.text.iter().map(|t| common::squash(t).chars().count()).sum();
+        let (mut v, infos) = common::compare(&e, &gs, &name, &ps, &opts, 1.5, 0.004);
+        let mut phrases = (0, 0);
+        if let (Some((ours, _)), Ok(expect)) = (&infos, std::fs::read_to_string(f.with_extension("expect.txt"))) {
+            let text = common::squash(&ours.text.join(" "));
+            for line in expect.lines().map(common::squash).filter(|l| !l.is_empty()) {
+                phrases.1 += 1;
+                if text.contains(&line) {
+                    phrases.0 += 1;
+                } else {
+                    v.problems.push(format!("text not found: {line:?}"));
+                }
+            }
         }
-        println!("{:<24} pages {:>2}  mean {:>5.2}  bad {:>6.3} %  text chars ours {:>6} gs {:>6}  {}", v.name, v.pages, v.worst_mean, v.worst_bad * 100.0, ours_chars, gs_chars, if v.problems.is_empty() { "ok" } else { "FAIL" });
+        println!("{:<24} pages {:>2}  mean {:>5.2}  bad {:>6.3} %  expected text {}/{}  {}", v.name, v.pages, v.worst_mean, v.worst_bad * 100.0, phrases.0, phrases.1, if v.problems.is_empty() { "ok" } else { "FAIL" });
         for p in &v.problems {
             println!("    {p}");
         }

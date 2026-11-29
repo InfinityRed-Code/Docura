@@ -392,7 +392,36 @@ impl Writer<'_> {
             s.allows_compression = false;
             self.doc.add_object(s)
         } else {
-            flate_stream(&mut self.doc, d, &rec.data)
+            // Photographs and gradients compress better with the rows
+            // predicted from their neighbours; drawings do not. Take the
+            // smaller of the two, both are lossless.
+            let comps = match &rec.cs {
+                Some(Cs::Gray) => 1,
+                Some(Cs::Rgb) => 3,
+                Some(Cs::Cmyk) => 4,
+                _ => 0,
+            };
+            // Decided on a strip from the middle of the image, so that a
+            // large image is compressed once.
+            let stride = rec.width * comps;
+            let fits = comps > 0 && rec.bpc == 8 && rec.data.len() >= 4096 && rec.data.len() == stride * rec.height;
+            let predict = fits && {
+                let rows = (65536 / stride).clamp(4, rec.height.max(4)).min(rec.height);
+                let start = (rec.height - rows) / 2 * stride;
+                let strip = &rec.data[start..start + rows * stride];
+                let predicted = deflate(&png_predict(strip, stride, comps));
+                predicted.len() * 100 < deflate(strip).len() * 95
+            };
+            let data = if predict {
+                d.set("DecodeParms", dictionary! { "Predictor" => 15, "Colors" => comps as i64, "BitsPerComponent" => 8, "Columns" => rec.width as i64 });
+                deflate(&png_predict(&rec.data, stride, comps))
+            } else {
+                deflate(&rec.data)
+            };
+            d.set("Filter", name("FlateDecode"));
+            let mut s = Stream::new(d, data);
+            s.allows_compression = false;
+            self.doc.add_object(s)
         };
         self.image_ids.insert(id, o);
         o
@@ -452,6 +481,58 @@ impl Writer<'_> {
         }
         Ok(res)
     }
+}
+
+/// PNG prediction of image rows of `stride` bytes with pixels of `bpp`
+/// bytes: each row gets the filter (none, left, up, average, Paeth) that
+/// leaves the smallest residue.
+fn png_predict(data: &[u8], stride: usize, bpp: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len() + data.len() / stride + 1);
+    let zero = vec![0u8; stride];
+    let mut prev: &[u8] = &zero;
+    let mut best = vec![0u8; stride];
+    let mut cand = vec![0u8; stride];
+    for row in data.chunks_exact(stride) {
+        let mut best_cost = u64::MAX;
+        let mut best_type = 0u8;
+        for t in 0u8..5 {
+            let mut cost = 0u64;
+            for k in 0..stride {
+                let a = if k >= bpp { row[k - bpp] } else { 0 } as i32;
+                let b = prev[k] as i32;
+                let c = if k >= bpp { prev[k - bpp] } else { 0 } as i32;
+                let pred = match t {
+                    0 => 0,
+                    1 => a,
+                    2 => b,
+                    3 => (a + b) / 2,
+                    _ => {
+                        let p = a + b - c;
+                        let (pa, pb, pc) = ((p - a).abs(), (p - b).abs(), (p - c).abs());
+                        if pa <= pb && pa <= pc {
+                            a
+                        } else if pb <= pc {
+                            b
+                        } else {
+                            c
+                        }
+                    }
+                };
+                let v = (row[k] as i32 - pred) as u8;
+                cand[k] = v;
+                cost += (v as i8).unsigned_abs() as u64;
+            }
+            if cost < best_cost {
+                best_cost = cost;
+                best_type = t;
+                std::mem::swap(&mut best, &mut cand);
+            }
+        }
+        out.push(best_type);
+        out.extend_from_slice(&best);
+        prev = row;
+    }
+    out
 }
 
 fn t_has_cmap(file: &[u8]) -> bool {
@@ -638,6 +719,43 @@ pub fn write(it: &mut Interp) -> Result<Output, PsError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn png_prediction_can_be_undone() {
+        // A gradient with noise, 7 x 5 RGB.
+        let (w, h, bpp) = (7usize, 5usize, 3usize);
+        let data: Vec<u8> = (0..w * h * bpp).map(|k| ((k * 37) % 251) as u8 ^ (k / 9) as u8).collect();
+        let pred = png_predict(&data, w * bpp, bpp);
+        assert_eq!(pred.len(), data.len() + h);
+        let stride = w * bpp;
+        let mut back: Vec<u8> = Vec::new();
+        for (n, row) in pred.chunks(stride + 1).enumerate() {
+            for k in 0..stride {
+                let a = if k >= bpp { back[n * stride + k - bpp] } else { 0 } as i32;
+                let b = if n > 0 { back[(n - 1) * stride + k] } else { 0 } as i32;
+                let c = if n > 0 && k >= bpp { back[(n - 1) * stride + k - bpp] } else { 0 } as i32;
+                let p = match row[0] {
+                    0 => 0,
+                    1 => a,
+                    2 => b,
+                    3 => (a + b) / 2,
+                    _ => {
+                        let p = a + b - c;
+                        let (pa, pb, pc) = ((p - a).abs(), (p - b).abs(), (p - c).abs());
+                        if pa <= pb && pa <= pc {
+                            a
+                        } else if pb <= pc {
+                            b
+                        } else {
+                            c
+                        }
+                    }
+                };
+                back.push((row[1 + k] as i32 + p) as u8);
+            }
+        }
+        assert_eq!(back, data);
+    }
 
     #[test]
     fn eexec_round_trip() {

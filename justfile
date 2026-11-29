@@ -90,11 +90,12 @@ pdfa-coverage:
 
 # End-to-end tests of the virtual printer against the Windows spooler: add a print queue under a test name for the time of the test (no admin rights) and remove it again
 printer-e2e:
-    $env:DOCURA_PRINTER_E2E = '1'; cargo test -p desktop-tauri --lib e2e_ -- --nocapture
+    $env:DOCURA_PRINTER_E2E = '1'; cargo test -p desktop-tauri --lib e2e_ -- --nocapture --test-threads=1
 
-# Benchmark of the virtual printer: PostScript driver + Ghostscript against Microsoft Print To PDF (test queues, no admin rights); e.g. `just printer-bench -Runs 3`
+# Benchmark of the virtual printer's converters: built-in (pdf_ps) against Ghostscript on captured spool files, nothing is printed; e.g. `just printer-bench -Corpus C:\temp\ps -Runs 5`
 printer-bench *ARGS:
     cargo build --release -p pdf_pdfa --example pdf_reduce
+    cargo build --release -p pdf_ps --example ps2pdf
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/printer-bench.ps1 {{ARGS}}
 
 # PDF/A benchmark against Ghostscript on the test corpus; pass directories or files to add your own PDFs

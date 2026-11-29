@@ -447,7 +447,7 @@ if ($Office) {
 
 $script:DefaultPrinter = Get-DefaultPrinterName
 try {
-    Invoke-Setup @('-Action', 'Install', '-Mode', 'PostScript', '-PrinterName', $PrinterName, '-BaseDir', $BaseDir)
+    Invoke-Setup @('-Action', 'Install', '-PrinterName', $PrinterName, '-BaseDir', $BaseDir)
     foreach ($name in $Docs.Keys) {
         if ($Only.Count -and -not ($Only | Where-Object { $name -like $_ })) { continue }
         try { Save-Job $name $Docs[$name] } catch {

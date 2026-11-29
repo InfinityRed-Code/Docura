@@ -1,5 +1,5 @@
-//! Reduce the fonts of a PDF without converting it, as the virtual printer
-//! does with the output of "Microsoft Print To PDF".
+//! Reduce the fonts of a PDF and set its document information without
+//! converting it, as the virtual printer does with the PDF of a print job.
 //!
 //! ```text
 //! cargo run --release -p pdf_pdfa --example pdf_reduce -- <in.pdf> <out.pdf>

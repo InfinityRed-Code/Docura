@@ -30,8 +30,33 @@ pub fn build(tables: &BTreeMap<[u8; 4], Vec<u8>>, glyphs: Option<&HashMap<u32, V
     // What a PDF viewer needs of an embedded TrueType font, nothing else
     // (drivers also send kerning, layout and vertical metrics tables, which
     // for a CJK font are megabytes).
-    let keep = |k: &[u8; 4]| matches!(&k[..], b"head" | b"hhea" | b"maxp" | b"hmtx" | b"cvt " | b"fpgm" | b"prep" | b"glyf" | b"loca" | b"cmap" | b"OS/2" | b"post" | b"name");
+    let keep = |k: &[u8; 4]| matches!(&k[..], b"head" | b"hhea" | b"maxp" | b"hmtx" | b"cvt " | b"fpgm" | b"prep" | b"glyf" | b"loca" | b"cmap");
     let mut t: BTreeMap<[u8; 4], Vec<u8>> = tables.iter().filter(|(k, _)| keep(k)).map(|(k, v)| (*k, v.clone())).collect();
+    // With the glyphs given, the font ends after the last one of them: the
+    // tables that have an entry per glyph need not cover the thousands of
+    // glyphs of the original that the job does not use.
+    let num_glyphs = match glyphs {
+        Some(g) => g.keys().map(|k| *k as usize + 1).max().unwrap_or(1).min(num_glyphs.max(1)),
+        None => num_glyphs,
+    };
+    if glyphs.is_some() {
+        if let Some(maxp) = t.get_mut(b"maxp") {
+            if maxp.len() >= 6 {
+                maxp[4..6].copy_from_slice(&(num_glyphs as u16).to_be_bytes());
+            }
+        }
+        let n_h = t.get(b"hhea").and_then(|h| be16(h, 34)).unwrap_or(0) as usize;
+        if n_h > num_glyphs {
+            if let Some(hhea) = t.get_mut(b"hhea") {
+                hhea[34..36].copy_from_slice(&(num_glyphs as u16).to_be_bytes());
+            }
+            if let Some(hmtx) = t.get_mut(b"hmtx") {
+                hmtx.truncate(num_glyphs * 4);
+            }
+        } else if let Some(hmtx) = t.get_mut(b"hmtx") {
+            hmtx.truncate(n_h * 4 + (num_glyphs - n_h) * 2);
+        }
+    }
     if let Some(g) = glyphs {
         let mut glyf = Vec::new();
         let mut loca = Vec::with_capacity((num_glyphs + 1) * 4);
@@ -55,12 +80,24 @@ pub fn build(tables: &BTreeMap<[u8; 4], Vec<u8>>, glyphs: Option<&HashMap<u32, V
             }
         }
     }
-    // hmtx must cover every glyph.
+    // hmtx must cover every glyph. The metrics of glyphs the file does not
+    // contain are of no use: zeroed, they cost next to nothing once
+    // compressed (a CJK font has tens of thousands). The last full entry
+    // stays, later glyphs take their advance from it.
     let n_h = t.get(b"hhea").and_then(|h| be16(h, 34)).unwrap_or(0) as usize;
     if let Some(hmtx) = t.get_mut(b"hmtx") {
         let want = n_h * 4 + num_glyphs.saturating_sub(n_h) * 2;
         if hmtx.len() < want {
             hmtx.resize(want, 0);
+        }
+        if let Some(g) = glyphs {
+            for gid in 0..num_glyphs {
+                if g.contains_key(&(gid as u32)) || gid + 1 == n_h {
+                    continue;
+                }
+                let (at, len) = if gid < n_h { (gid * 4, 4) } else { (n_h * 4 + (gid - n_h) * 2, 2) };
+                hmtx[at..at + len].fill(0);
+            }
         }
     }
     if let Some(head) = t.get_mut(b"head") {
@@ -231,6 +268,20 @@ mod tests {
         assert_eq!(s.glyph(2).map(|g| &g[..5]), Some(&[0u8, 1, 2, 3, 4][..]));
         // hmtx was extended to all glyphs.
         assert_eq!(s.table(b"hmtx").unwrap().len(), 4 + 2 * 2);
+        // A font of 3000 glyphs of which the job uses up to number 2: the
+        // built file ends there.
+        let mut big = tables();
+        big.get_mut(b"maxp").unwrap()[4..6].copy_from_slice(&3000u16.to_be_bytes());
+        big.get_mut(b"hhea").unwrap()[34..36].copy_from_slice(&2990u16.to_be_bytes());
+        big.insert(*b"hmtx", vec![7; 2990 * 4 + 10 * 2]);
+        let small = build(&big, Some(&glyphs), 3000);
+        let s = Sfnt::parse(&small, 0).unwrap();
+        assert_eq!(be16(s.table(b"maxp").unwrap(), 4), Some(3));
+        assert_eq!(be16(s.table(b"hhea").unwrap(), 34), Some(3));
+        assert_eq!(s.table(b"hmtx").unwrap().len(), 3 * 4);
+        assert_eq!(s.table(b"loca").unwrap().len(), 4 * 4);
+        assert_eq!(s.glyph(2).map(|g| &g[..5]), Some(&[0u8, 1, 2, 3, 4][..]));
+        assert_eq!(checksum(&small), 0xB1B0AFBA);
         let ff = FontFile { data: std::sync::Arc::new(file), index: 0 };
         assert!(is_original(&ff, 1000.0, 3, &glyphs));
         assert!(!is_original(&ff, 1000.0, 3, &HashMap::from([(2u32, vec![9, 9, 9])])));
