@@ -198,7 +198,9 @@ fn watcher_loop(app: AppHandle) {
                 }
             }
             Ok(Err(_)) => {}
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            // Also look without an event: one that got lost must not leave
+            // a job lying until the next one arrives.
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => pdf_waiting = true,
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
         }
         if pdf_waiting {
