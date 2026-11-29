@@ -1,0 +1,17 @@
+[package]
+name = "pdf_ps"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "PostScript → PDF for print jobs, in pure Rust (no Ghostscript)"
+
+[dependencies]
+lopdf = { workspace = true }
+flate2 = "1"
+ttf-parser = "0.25"
+
+[dev-dependencies]
+pdf_pdfium = { workspace = true }
+pdf_core = { workspace = true }
+pdf_types = { workspace = true }
