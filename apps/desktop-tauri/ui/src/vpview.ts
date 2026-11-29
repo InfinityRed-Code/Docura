@@ -3,57 +3,45 @@ import type { VirtualPrinterInfo } from "./types";
 /** What Settings › Virtual printer shows for a printer status. */
 export type VirtualPrinterView = {
   /** i18n key of the status line and whether it is good news. */
-  status: "vp.onlyWindows" | "vp.installed" | "vp.notInstalled";
+  status: "vp.onlyWindows" | "vp.installed" | "vp.notInstalled" | "vp.needsRepair";
   ok: boolean;
   canInstall: boolean;
   canUninstall: boolean;
-  /** Label of the install button: install, or switch an installed printer to the chosen route. */
-  installLabel: "btn.installPrinter" | "btn.switchPrinter";
+  /** Label of the install button: install, or repair a printer that is on another driver or port. */
+  installLabel: "btn.installPrinter" | "btn.repairPrinter";
   /** i18n keys of the warnings to show. */
-  warnings: Array<"set.vpWarn" | "set.vpNoPdfDriver" | "set.vpSwitchHint">;
+  warnings: Array<"set.vpRepairHint" | "set.vpGsMissing">;
   /**
-   * The fallback route (PostScript + Ghostscript) can be chosen: while
-   * Ghostscript is installed, or while it is what is chosen or installed
-   * (so the select can show it).
+   * Ghostscript can be chosen as converter: while it is installed, or while
+   * it is what is chosen (so the select can show it).
    */
-  fallbackSelectable: boolean;
-  /** Tell where to get Ghostscript: the fallback is not available without it. */
+  ghostscriptSelectable: boolean;
+  /** Tell that Ghostscript is optional and where to get it. */
   showGhostscriptHint: boolean;
 };
-
-/**
- * The route print jobs take right now: the one of the installed printer,
- * or the chosen one while no printer is installed.
- */
-export function effectiveRoute(info: VirtualPrinterInfo): "postscript" | "pdf" {
-  const r = info.installed ? (info.installed_route ?? info.route) : info.route;
-  return r === "pdf" ? "pdf" : "postscript";
-}
 
 export function virtualPrinterView(info: VirtualPrinterInfo): VirtualPrinterView {
   if (!info.supported) {
     return {
       status: "vp.onlyWindows", ok: false, canInstall: false, canUninstall: false, installLabel: "btn.installPrinter", warnings: [],
-      fallbackSelectable: false, showGhostscriptHint: false,
+      ghostscriptSelectable: false, showGhostscriptHint: false,
     };
   }
-  const chosen = info.route === "pdf" ? "pdf" : "postscript";
-  // Installed with the driver of the other route: installing again switches it.
-  const mismatch = info.installed && info.installed_route != null && info.installed_route !== chosen;
+  // On another driver or port (a test build put it on "Microsoft Print To
+  // PDF"): installing again moves it back.
+  const repair = info.installed && info.needs_repair;
   const warnings: VirtualPrinterView["warnings"] = [];
-  // Ghostscript only matters where PostScript has to be converted.
-  if (effectiveRoute(info) === "postscript" && !info.ghostscript_available) warnings.push("set.vpWarn");
-  if (chosen === "pdf" && !info.pdf_driver_available) warnings.push("set.vpNoPdfDriver");
-  if (mismatch) warnings.push("set.vpSwitchHint");
+  if (repair) warnings.push("set.vpRepairHint");
+  // Chosen but gone: the built-in converter does the work.
+  if (info.converter === "ghostscript" && !info.ghostscript_available) warnings.push("set.vpGsMissing");
   return {
-    status: info.installed ? "vp.installed" : "vp.notInstalled",
-    ok: info.installed,
-    // Also without the PDF driver: the setup turns the Windows feature on.
-    canInstall: !info.installed || mismatch,
+    status: !info.installed ? "vp.notInstalled" : repair ? "vp.needsRepair" : "vp.installed",
+    ok: info.installed && !repair,
+    canInstall: !info.installed || repair,
     canUninstall: info.installed,
-    installLabel: mismatch ? "btn.switchPrinter" : "btn.installPrinter",
+    installLabel: repair ? "btn.repairPrinter" : "btn.installPrinter",
     warnings,
-    fallbackSelectable: info.ghostscript_available || chosen === "postscript" || (info.installed && info.installed_route === "postscript"),
+    ghostscriptSelectable: info.ghostscript_available || info.converter === "ghostscript",
     showGhostscriptHint: !info.ghostscript_available,
   };
 }

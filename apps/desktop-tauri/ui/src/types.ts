@@ -170,16 +170,14 @@ export type VirtualPrinterInfo = {
   ghostscript_available: boolean;
   ghostscript_version: string | null;
   supported: boolean;
-  /** Route chosen in the settings. */
-  route: VirtualPrinterRoute;
-  /** Route of the installed printer (by its driver); null when unknown or not installed. */
-  installed_route: VirtualPrinterRoute | null;
-  /** "Microsoft Print To PDF" is available on this computer. */
-  pdf_driver_available: boolean;
+  /** Converter chosen in the settings. */
+  converter: VirtualPrinterConverter;
+  /** The printer exists, but not on our driver and port: installing it again repairs it. */
+  needs_repair: boolean;
 };
 
-/** "postscript": PostScript driver + Ghostscript. "pdf": Microsoft Print To PDF, no Ghostscript. */
-export type VirtualPrinterRoute = "postscript" | "pdf";
+/** What turns the PostScript of a print job into a PDF: our own converter or Ghostscript. */
+export type VirtualPrinterConverter = "builtin" | "ghostscript";
 
 export interface AnnotationInfo {
   id: string;

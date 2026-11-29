@@ -516,13 +516,13 @@ export function buildHtml(): string {
             <div id="vpPathRow" class="hidden" style="font-size:0.8rem;color:var(--text-3);"></div>
             <div id="vpOutRow" style="font-size:0.8rem;color:var(--text-3);"></div>
             <div id="vpWarn" class="hidden" style="font-size:0.8rem;color:#d98a8a;"></div>
-            <label>${t("set.vpRoute")}
-              <select id="vpRoute">
-                <option value="pdf" selected>${t("vp.route.pdf")}</option>
-                <option value="postscript" disabled>${t("vp.route.postscript")}</option>
+            <label>${t("set.vpConverter")}
+              <select id="vpConverter">
+                <option value="builtin" selected>${t("vp.converter.builtin")}</option>
+                <option value="ghostscript" disabled>${t("vp.converter.ghostscript")}</option>
               </select>
             </label>
-            <div style="font-size:0.75rem;color:var(--text-3);">${t("set.vpRouteHint")}</div>
+            <div style="font-size:0.75rem;color:var(--text-3);">${t("set.vpConverterHint")}</div>
             <div id="vpGsHint" class="hidden" style="font-size:0.75rem;color:var(--text-3);">
               ${t("set.vpGsHint")}
               <a id="vpGsLink" href="https://ghostscript.com/releases/gsdnld.html" style="color:var(--accent);">ghostscript.com</a>.

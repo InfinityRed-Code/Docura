@@ -1,47 +1,53 @@
-// Ghostscript is only an optional fallback (issue #2). The virtual printer
-// uses "Microsoft Print To PDF" by default; the PostScript driver with
-// Ghostscript and the Ghostscript PDF/A converter stay selectable while
-// Ghostscript is installed. What the settings show is decided in vpview.ts
-// and pdfa.ts.
+// The virtual printer has one route (the PostScript driver) and two
+// converters for its jobs: the built-in one (standard) and Ghostscript,
+// which is offered only while it is installed (issue #2). What the settings
+// show is decided in vpview.ts and pdfa.ts.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { effectiveRoute, virtualPrinterView } from "../src/vpview.ts";
+import { virtualPrinterView } from "../src/vpview.ts";
 
 // A computer without Ghostscript after a new installation.
 const base = {
   installed: true,
   printer_name: "Docura PDF",
-  port_path: "C:\\ProgramData\\DocuraPDF\\spool\\docura-spool.pdf",
+  port_path: "C:\\ProgramData\\DocuraPDF\\spool\\docura-spool.ps",
   output_dir: "C:\\Users\\x\\Documents\\Docura PDF",
   ghostscript_available: false,
   ghostscript_version: null,
   supported: true,
-  route: "pdf",
-  installed_route: "pdf",
-  pdf_driver_available: true,
+  converter: "builtin",
+  needs_repair: false,
 };
 const withGs = { ghostscript_available: true, ghostscript_version: "10.07.0" };
 
-test("standard: PDF route installed, no Ghostscript, nothing to warn about", () => {
+test("standard: installed, built-in converter, no Ghostscript, nothing to warn about", () => {
   assert.deepEqual(virtualPrinterView(base), {
     status: "vp.installed", ok: true, canInstall: false, canUninstall: true,
     installLabel: "btn.installPrinter", warnings: [],
-    // The fallback is not offered, the hint says where Ghostscript comes from.
-    fallbackSelectable: false, showGhostscriptHint: true,
+    // Ghostscript is not offered; the hint says it is optional and where it comes from.
+    ghostscriptSelectable: false, showGhostscriptHint: true,
   });
-  assert.equal(effectiveRoute(base), "pdf");
 });
 
-test("the fallback is offered while Ghostscript is installed", () => {
+test("Ghostscript is offered as converter while it is installed", () => {
   const v = virtualPrinterView({ ...base, ...withGs });
-  assert.equal(v.fallbackSelectable, true);
+  assert.equal(v.ghostscriptSelectable, true);
   assert.equal(v.showGhostscriptHint, false);
   assert.deepEqual(v.warnings, []);
+  // Chosen and installed: nothing to say either.
+  assert.deepEqual(virtualPrinterView({ ...base, ...withGs, converter: "ghostscript" }).warnings, []);
 });
 
-test("not installed yet: install the PDF route", () => {
-  const v = virtualPrinterView({ ...base, installed: false, installed_route: null });
+test("Ghostscript chosen but uninstalled: still shown, and the settings say who converts", () => {
+  const v = virtualPrinterView({ ...base, converter: "ghostscript" });
+  assert.equal(v.ghostscriptSelectable, true, "the select can show the chosen value");
+  assert.deepEqual(v.warnings, ["set.vpGsMissing"]);
+  assert.equal(v.ok, true, "printing works: the built-in converter takes over");
+});
+
+test("not installed yet: install", () => {
+  const v = virtualPrinterView({ ...base, installed: false });
   assert.equal(v.status, "vp.notInstalled");
   assert.equal(v.ok, false);
   assert.equal(v.canInstall, true);
@@ -50,94 +56,61 @@ test("not installed yet: install the PDF route", () => {
   assert.deepEqual(v.warnings, []);
 });
 
-test("a printer of version 1.4 (PostScript) is offered the switch to the PDF route", () => {
-  // Not migrated yet (e.g. the installer could not turn on the Windows feature).
-  const old = { ...base, installed_route: "postscript" };
-  const v = virtualPrinterView(old);
+test("a printer a test build put on another driver is offered the repair", () => {
+  const v = virtualPrinterView({ ...base, needs_repair: true });
+  assert.equal(v.status, "vp.needsRepair");
+  assert.equal(v.ok, false);
   assert.equal(v.canInstall, true);
-  assert.equal(v.installLabel, "btn.switchPrinter");
-  // Jobs still take the PostScript route, and Ghostscript is missing.
-  assert.deepEqual(v.warnings, ["set.vpWarn", "set.vpSwitchHint"]);
-  assert.equal(effectiveRoute(old), "postscript");
-  // The select can show what is installed.
-  assert.equal(v.fallbackSelectable, true);
-  // With Ghostscript the old printer keeps working; only the hint stays.
-  assert.deepEqual(virtualPrinterView({ ...old, ...withGs }).warnings, ["set.vpSwitchHint"]);
-});
-
-test("fallback chosen and installed: works with Ghostscript, warns without", () => {
-  const fallback = { ...base, route: "postscript", installed_route: "postscript" };
-  const ok = virtualPrinterView({ ...fallback, ...withGs });
-  assert.deepEqual(ok.warnings, []);
-  assert.equal(ok.canInstall, false);
-  // Ghostscript was removed later: the choice stays visible, with a warning.
-  const broken = virtualPrinterView(fallback);
-  assert.deepEqual(broken.warnings, ["set.vpWarn"]);
-  assert.equal(broken.fallbackSelectable, true);
-  assert.equal(broken.showGhostscriptHint, true);
-});
-
-test("choosing the fallback for a PDF printer offers the switch", () => {
-  const v = virtualPrinterView({ ...base, ...withGs, route: "postscript" });
-  assert.equal(v.installLabel, "btn.switchPrinter");
-  assert.equal(v.canInstall, true);
-  assert.deepEqual(v.warnings, ["set.vpSwitchHint"]);
-  assert.equal(effectiveRoute({ ...base, route: "postscript" }), "pdf");
-});
-
-test("PDF route without the Windows driver: the install button turns the feature on", () => {
-  // The setup script enables "Microsoft Print to PDF" (elevated), so the
-  // button stays usable; the warning explains what is missing.
-  const v = virtualPrinterView({ ...base, installed: false, installed_route: null, pdf_driver_available: false });
-  assert.equal(v.canInstall, true);
-  assert.deepEqual(v.warnings, ["set.vpNoPdfDriver"]);
-  // The missing driver does not matter for an installed fallback printer.
-  const fallback = { ...base, ...withGs, route: "postscript", installed_route: "postscript", pdf_driver_available: false };
-  assert.deepEqual(virtualPrinterView(fallback).warnings, []);
-});
-
-test("a printer with a foreign driver is not offered a switch", () => {
-  const v = virtualPrinterView({ ...base, installed_route: null });
-  assert.equal(v.canInstall, false);
-  assert.equal(v.installLabel, "btn.installPrinter");
-  assert.equal(effectiveRoute({ ...base, installed_route: null }), "pdf");
+  assert.equal(v.installLabel, "btn.repairPrinter");
+  assert.equal(v.canUninstall, true);
+  assert.deepEqual(v.warnings, ["set.vpRepairHint"]);
+  // The flag means nothing without a printer.
+  assert.equal(virtualPrinterView({ ...base, installed: false, needs_repair: true }).installLabel, "btn.installPrinter");
 });
 
 test("other systems: nothing to do", () => {
-  assert.deepEqual(virtualPrinterView({ ...base, supported: false, installed: false }), {
+  assert.deepEqual(virtualPrinterView({ ...base, installed: false, supported: false, ...withGs }), {
     status: "vp.onlyWindows", ok: false, canInstall: false, canUninstall: false,
     installLabel: "btn.installPrinter", warnings: [],
-    fallbackSelectable: false, showGhostscriptHint: false,
+    ghostscriptSelectable: false, showGhostscriptHint: false,
   });
 });
 
 const template = readFileSync(new URL("../src/template.ts", import.meta.url), "utf8");
 const i18n = readFileSync(new URL("../src/i18n.ts", import.meta.url), "utf8");
+const chrome = readFileSync(new URL("../src/chrome.ts", import.meta.url), "utf8");
 
-test("the settings offer the PDF route first; fallbacks start disabled and are labelled", () => {
-  const route = template.slice(template.indexOf('<select id="vpRoute">'), template.indexOf("set.vpRouteHint"));
-  assert.match(route, /<option value="pdf" selected>[^<]*<\/option>\s*<option value="postscript" disabled>/);
+test("the settings offer exactly two converters, the built-in one first; Ghostscript starts disabled", () => {
+  const select = template.slice(template.indexOf('<select id="vpConverter">'), template.indexOf("set.vpConverterHint"));
+  assert.match(select, /<option value="builtin" selected>[^<]*<\/option>\s*<option value="ghostscript" disabled>/);
+  assert.equal(select.split("<option").length - 1, 2);
   const engine = template.slice(template.indexOf('<select id="pdfaEngine">'), template.indexOf('id="gsStatus"'));
   assert.match(engine, /<option value="builtin" selected>[^<]*<\/option>\s*<option value="ghostscript" disabled>/);
-  // The download hints sit next to the fallback choices and start hidden.
+  // The download hints sit next to the Ghostscript choices and start hidden.
   for (const id of ["gsInstall", "vpGsHint"]) {
     assert.match(template, new RegExp(`<div id="${id}" class="hidden"`), id);
   }
   assert.equal(template.split("ghostscript.com/releases/gsdnld.html").length - 1, 2);
 });
 
-test("every text exists in English and German, and the fallbacks are called that", () => {
-  const keys = [
-    "set.vpRoute", "vp.route.postscript", "vp.route.pdf", "set.vpRouteHint", "set.vpGsHint",
-    "set.vpNoPdfDriver", "set.vpSwitchHint", "btn.switchPrinter", "pdfa.engine.ghostscript", "gs.notFound",
-  ];
-  const values = (key) => [...i18n.matchAll(new RegExp(`"${key.replace(".", "\\.")}": "((?:[^"\\\\]|\\\\.)*)"`, "g"))].map((m) => m[1]);
-  for (const key of keys) assert.equal(values(key).length, 2, `${key} in English and German`);
-  for (const key of ["vp.route.postscript", "pdfa.engine.ghostscript"]) {
-    const [en, de] = values(key);
-    assert.match(en, /fallback/i, key);
-    assert.match(de, /Rückfall/, key);
+test("nothing of the Print-To-PDF route is left in the interface", () => {
+  for (const [name, text] of [["template", template], ["i18n", i18n], ["chrome", chrome]]) {
+    assert.doesNotMatch(text, /Microsoft Print|vpRoute|vp\.route\.|set_vprinter_route|switchPrinter|vpNoPdfDriver/, name);
   }
+  assert.match(chrome, /set_vprinter_converter/);
+});
+
+test("every text exists in English and German", () => {
+  const keys = [
+    "set.vpConverter", "vp.converter.builtin", "vp.converter.ghostscript", "set.vpConverterHint", "set.vpGsHint",
+    "set.vpGsMissing", "set.vpRepairHint", "btn.repairPrinter", "vp.needsRepair", "pdfa.engine.ghostscript", "gs.notFound",
+  ];
+  const values = (key) => [...i18n.matchAll(new RegExp(`"${key.replaceAll(".", "\\.")}": "((?:[^"\\\\]|\\\\.)*)"`, "g"))].map((m) => m[1]);
+  for (const key of keys) assert.equal(values(key).length, 2, `${key} in English and German`);
+  assert.deepEqual(values("vp.converter.builtin"), ["Built-in", "Integriert"]);
+  assert.deepEqual(values("vp.converter.ghostscript"), ["Ghostscript", "Ghostscript"]);
+  // The hint is honest about paper sizes: the driver offers Letter and A4.
+  for (const text of values("set.vpConverterHint")) assert.match(text, /Letter/);
   // No text claims any more that something needs Ghostscript by default.
   for (const text of values("set.pdfaHint")) assert.doesNotMatch(text, /still needs|weiterhin/);
 });

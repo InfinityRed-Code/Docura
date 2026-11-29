@@ -400,12 +400,12 @@ async function refreshVirtualPrinter() {
     dom.vpInstallBtn.disabled = !view.canInstall;
     dom.vpInstallBtn.textContent = t(view.installLabel);
     dom.vpUninstallBtn.disabled = !view.canUninstall;
-    dom.vpRouteEl.disabled = !info.supported;
+    dom.vpConverterEl.disabled = !info.supported;
     if (!info.supported) return;
-    for (const o of Array.from(dom.vpRouteEl.options)) {
-      if (o.value === "postscript") o.disabled = !view.fallbackSelectable;
+    for (const o of Array.from(dom.vpConverterEl.options)) {
+      if (o.value === "ghostscript") o.disabled = !view.ghostscriptSelectable;
     }
-    dom.vpRouteEl.value = info.route;
+    dom.vpConverterEl.value = info.converter;
     dom.vpGsHintEl.classList.toggle("hidden", !view.showGhostscriptHint);
     dom.vpPathRowEl.textContent = t("vp.port", { path: info.port_path });
     dom.vpPathRowEl.classList.remove("hidden");
@@ -645,10 +645,10 @@ export function initChrome() {
     }
     await refreshVirtualPrinter();
   });
-  dom.vpRouteEl.addEventListener("change", async () => {
-    const route = dom.vpRouteEl.value === "pdf" ? "pdf" : "postscript";
+  dom.vpConverterEl.addEventListener("change", async () => {
+    const converter = dom.vpConverterEl.value === "ghostscript" ? "ghostscript" : "builtin";
     try {
-      await invoke("set_vprinter_route", { route });
+      await invoke("set_vprinter_converter", { converter });
     } catch (e) {
       setStatus(t("gs.error", { e: String(e) }));
     }
