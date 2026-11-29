@@ -18,7 +18,7 @@ const MAX_AGE: Duration = Duration::from_secs(30 * 60);
 struct State {
     /// Job ids seen lately, so that a job is noted once.
     seen: VecDeque<u32>,
-    pending: VecDeque<(Instant, String)>,
+    pending: VecDeque<(Instant, u32, String)>,
 }
 
 impl State {
@@ -26,26 +26,31 @@ impl State {
     fn record(&mut self, jobs: &[(u32, String)], now: Instant) {
         for (id, name) in jobs {
             if self.seen.contains(id) {
+                // The spooler adds a job under a placeholder name ("Local
+                // Downlevel Document") and sets the real one a moment later.
+                if let Some(p) = self.pending.iter_mut().find(|p| p.1 == *id) {
+                    p.2 = name.clone();
+                }
                 continue;
             }
             self.seen.push_back(*id);
             if self.seen.len() > 512 {
                 self.seen.pop_front();
             }
-            self.pending.push_back((now, name.clone()));
+            self.pending.push_back((now, *id, name.clone()));
         }
     }
 
     /// The name for the job file that just arrived.
     fn take(&mut self, now: Instant) -> Option<String> {
-        while let Some((at, _)) = self.pending.front() {
+        while let Some((at, _, _)) = self.pending.front() {
             if now.duration_since(*at) > MAX_AGE {
                 self.pending.pop_front();
             } else {
                 break;
             }
         }
-        self.pending.pop_front().map(|(_, name)| name)
+        self.pending.pop_front().map(|(_, _, name)| name)
     }
 }
 
@@ -78,7 +83,7 @@ mod windows_impl {
 
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
-    use windows::Win32::Graphics::Printing::{ClosePrinter, EnumJobsW, FindClosePrinterChangeNotification, FindFirstPrinterChangeNotification, FindNextPrinterChangeNotification, OpenPrinterW, JOB_INFO_1W, PRINTER_CHANGE_ADD_JOB, PRINTER_CHANGE_SET_JOB};
+    use windows::Win32::Graphics::Printing::{ClosePrinter, EnumJobsW, FindClosePrinterChangeNotification, FindFirstPrinterChangeNotification, FindNextPrinterChangeNotification, OpenPrinterW, JOB_INFO_1W, PRINTER_CHANGE_ADD_JOB, PRINTER_CHANGE_DELETE_PRINTER, PRINTER_CHANGE_SET_JOB};
     use windows::Win32::System::Threading::WaitForSingleObject;
 
     /// The jobs in the queue: id and document name. `None`: the printer is
@@ -131,7 +136,7 @@ mod windows_impl {
                 std::thread::sleep(Duration::from_secs(10));
                 continue;
             }
-            let change = unsafe { FindFirstPrinterChangeNotification(handle, PRINTER_CHANGE_ADD_JOB | PRINTER_CHANGE_SET_JOB, 0, None) };
+            let change = unsafe { FindFirstPrinterChangeNotification(handle, PRINTER_CHANGE_ADD_JOB | PRINTER_CHANGE_SET_JOB | PRINTER_CHANGE_DELETE_PRINTER, 0, None) };
             if !change.is_invalid() {
                 note(handle);
                 loop {
@@ -139,6 +144,11 @@ mod windows_impl {
                     if waited == WAIT_OBJECT_0 {
                         let mut what = 0u32;
                         let _ = unsafe { FindNextPrinterChangeNotification(change, Some(&mut what), None, None) };
+                        if what & PRINTER_CHANGE_DELETE_PRINTER != 0 {
+                            // Let go at once: an open handle keeps the
+                            // port of the printer from being removed.
+                            break;
+                        }
                     } else if waited != WAIT_TIMEOUT {
                         break;
                     }
@@ -166,10 +176,14 @@ mod tests {
         s.record(&[(7, "Rechnung".into())], t0);
         // The same job reported again (its status changed), and a new one.
         s.record(&[(7, "Rechnung".into()), (8, "Angebot".into())], t0);
+        // A job is added under a placeholder name; the real one follows.
+        s.record(&[(7, "Rechnung".into()), (8, "Angebot".into()), (11, "Local Downlevel Document".into())], t0);
+        s.record(&[(11, "Brief".into())], t0);
         assert_eq!(s.take(t0).as_deref(), Some("Rechnung"));
         // The queue no longer lists job 7; job 8 is not noted twice.
         s.record(&[(8, "Angebot".into())], t0);
         assert_eq!(s.take(t0).as_deref(), Some("Angebot"));
+        assert_eq!(s.take(t0).as_deref(), Some("Brief"));
         assert_eq!(s.take(t0), None);
         // A name nobody collected does not end up on a job much later.
         s.record(&[(9, "Alt".into())], t0);

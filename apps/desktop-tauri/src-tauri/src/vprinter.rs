@@ -577,10 +577,13 @@ pub async fn uninstall_virtual_printer() -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         let quoted = |p: PathBuf| p.to_string_lossy().replace('\'', "''");
-        // The second port: left behind by the test builds 1.4.90.
+        // The spooler, and the listener for job names in this app, let go
+        // of the port a moment after the printer is gone. The second port
+        // was left behind by the test builds 1.4.90.
         let script = format!(
             "Remove-Printer -Name '{name}' -ErrorAction SilentlyContinue; \
-             Remove-PrinterPort -Name '{port}' -ErrorAction SilentlyContinue; \
+             foreach ($i in 1..5) {{ Remove-PrinterPort -Name '{port}' -ErrorAction SilentlyContinue; \
+             if (-not (Get-PrinterPort -Name '{port}' -ErrorAction SilentlyContinue)) {{ break }}; Start-Sleep -Seconds 1 }}; \
              Remove-PrinterPort -Name '{old_port}' -ErrorAction SilentlyContinue",
             port = quoted(port_path()),
             old_port = quoted(port_path().with_extension("pdf")),
@@ -1331,8 +1334,10 @@ mod tests {
 
         // Nothing of the test stays behind.
         let (name, default) = (queue.name.clone(), queue.default_printer.clone());
+        let base = queue.base.to_string_lossy().to_string();
         drop(queue);
         assert_eq!(powershell_command(&format!("[bool](Get-Printer -Name '{name}' -ErrorAction SilentlyContinue)")), "False");
+        assert_eq!(powershell_command(&format!("@(Get-PrinterPort | Where-Object Name -like '{base}*').Count")), "0", "the port is gone although the app listened to the queue");
         assert_eq!(default_printer(), default);
     }
 
