@@ -167,3 +167,59 @@ fn parse(bytes: &[u8]) -> Result<prc::common::ParsedPrc, PrcError> {
 pub fn debug_decode_compressed(t: &prc::prc_gen::PRC_TYPE_TESS_3D_Compressed) -> Result<(Vec<[f64; 3]>, Vec<[u32; 3]>, usize, (usize, usize), usize), String> {
     compressed::decode_raw(t).map(|d| (d.pos, d.tris, d.faults, d.bits, d.decided))
 }
+
+/// Dev probe: describe triangles `lo..=hi` of the next decodes on stderr.
+#[cfg(feature = "prc-compressed-tess")]
+#[doc(hidden)]
+pub fn debug_trace_compressed(range: Option<(usize, usize)>) {
+    compressed::TRACE.with(|t| t.set(range));
+}
+
+/// Dev probe: flip the walking winding at these triangles in the next decodes.
+#[cfg(feature = "prc-compressed-tess")]
+#[doc(hidden)]
+pub fn debug_force_compressed(flips: Vec<usize>) {
+    compressed::FORCE.with(|f| *f.borrow_mut() = flips);
+}
+
+#[cfg(feature = "prc-compressed-tess")]
+#[doc(hidden)]
+pub fn debug_f32pos(on: bool) {
+    compressed::F32POS.with(|f| f.set(on));
+}
+
+#[cfg(feature = "prc-compressed-tess")]
+#[doc(hidden)]
+pub fn debug_zstat() -> [[usize; 5]; 4] {
+    compressed::ZSTAT.with(|z| *z.borrow())
+}
+
+#[cfg(feature = "prc-compressed-tess")]
+#[doc(hidden)]
+pub fn debug_ortho2(on: bool) {
+    compressed::ORTHO2.with(|f| f.set(on));
+}
+
+#[cfg(feature = "prc-compressed-tess")]
+#[doc(hidden)]
+pub fn debug_ortho_count() -> usize {
+    compressed::ORTHOCOUNT.with(|f| f.replace(0))
+}
+
+#[cfg(feature = "prc-compressed-tess")]
+#[doc(hidden)]
+pub fn debug_planev(on: bool) {
+    compressed::PLANEV.with(|f| f.set(on));
+}
+
+#[cfg(feature = "prc-compressed-tess")]
+#[doc(hidden)]
+pub fn debug_xmode(m: u8) {
+    compressed::XMODE.with(|f| f.set(m));
+}
+
+#[cfg(feature = "prc-compressed-tess")]
+#[doc(hidden)]
+pub fn debug_pos32(on: bool) {
+    compressed::POS32.with(|f| f.set(on));
+}

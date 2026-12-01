@@ -25,6 +25,9 @@ fn dot(a: P, b: P) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
+thread_local! { static DEVH: std::cell::RefCell<[usize; 5]> = const { std::cell::RefCell::new([0; 5]) }; }
+thread_local! { static ORTHO_BY_CLEAN: std::cell::RefCell<[(usize, usize, usize); 2]> = const { std::cell::RefCell::new([(0, 0, 0); 2]) }; }
+
 #[derive(Default)]
 struct Sum {
     meshes: usize,
@@ -56,6 +59,11 @@ fn main() {
         }
     }
     let mut sum = Sum::default();
+    pdf_3d::prc::debug_f32pos(std::env::var_os("F32POS").is_some());
+    pdf_3d::prc::debug_xmode(std::env::var("XMODE").ok().and_then(|v| v.parse().ok()).unwrap_or(0));
+    pdf_3d::prc::debug_pos32(std::env::var_os("POS32").is_some());
+    pdf_3d::prc::debug_planev(std::env::var_os("PLANEV").is_some());
+    pdf_3d::prc::debug_ortho2(std::env::var_os("ORTHO2").is_some());
     let start = std::time::Instant::now();
     for path in &files {
         let Ok(bytes) = std::fs::read(path) else { continue };
@@ -68,6 +76,11 @@ fn main() {
                 let Tess::tess_3d_compressed(c) = &t.id_concrete else { continue };
                 k += 1;
                 sum.meshes += 1;
+                let trace = std::env::var("TRACE").ok().and_then(|v| { let (m, r) = v.split_once(':')?; let (lo, hi) = r.split_once('-')?; (m.parse::<usize>().ok()? == k - 1).then_some((lo.parse().ok()?, hi.parse().ok()?)) });
+                pdf_3d::prc::debug_trace_compressed(trace);
+                let force: Vec<usize> = std::env::var("FORCE").ok().and_then(|v| { let (m, r) = v.split_once(':')?; (m.parse::<usize>().ok()? == k - 1).then(|| r.split(',').filter_map(|x| x.parse().ok()).collect()) }).unwrap_or_default();
+                pdf_3d::prc::debug_force_compressed(force);
+                pdf_3d::prc::debug_ortho_count();
                 let (pos, tris, score, bits, decided) = match pdf_3d::prc::debug_decode_compressed(c) {
                     Ok(r) => r,
                     Err(e) => {
@@ -76,6 +89,10 @@ fn main() {
                         continue;
                     }
                 };
+                if std::env::var("DUMPM").ok().and_then(|v| v.parse::<usize>().ok()) == Some(k - 1) {
+                    for (i, q) in pos.iter().enumerate() { eprintln!("p{i} {:.6} {:.6} {:.6}", q[0], q[1], q[2]); }
+                    for (i, t) in tris.iter().enumerate() { eprintln!("t{i} {} {} {} f{}", t[0], t[1], t[2], c.triangle_face_array.a[i]); }
+                }
                 let mut dir: HashMap<(u32, u32), u32> = HashMap::new();
                 let mut und: HashMap<(u32, u32), u32> = HashMap::new();
                 for t in &tris {
@@ -100,25 +117,36 @@ fn main() {
                 }
                 let (mut pl, mut off) = (0, 0);
                 for list in by_face.values() {
-                    let mut best = (0.0, [0.0; 3], [0.0; 3]);
+                    // Area-weighted normal of the face (robust against slivers),
+                    // measured through the centroid of its points.
+                    let mut nsum = [0.0f64; 3];
+                    let mut cen = [0.0f64; 3];
+                    let mut cnt = 0.0;
                     for &i in list {
                         let [a, b, d] = tris[i].map(|v| pos[v as usize]);
                         let n = cross(sub(b, a), sub(d, a));
-                        let l = dot(n, n).sqrt();
-                        if l > best.0 {
-                            best = (l, [n[0] / l, n[1] / l, n[2] / l], a);
-                        }
+                        for k in 0..3 { nsum[k] += n[k]; cen[k] += a[k] + b[k] + d[k]; }
+                        cnt += 3.0;
                     }
-                    if best.0 <= 0.0 {
+                    let l = dot(nsum, nsum).sqrt();
+                    if l <= 0.0 {
                         continue;
                     }
+                    let best = (l, [nsum[0] / l, nsum[1] / l, nsum[2] / l], [cen[0] / cnt, cen[1] / cnt, cen[2] / cnt]);
                     let dev = list.iter().flat_map(|&i| tris[i]).map(|v| dot(sub(pos[v as usize], best.2), best.1).abs()).fold(0.0, f64::max) / c.tolerance.value;
                     pl += 1;
+                    DEVH.with(|h| { let b = if dev <= 2.0 { 0 } else if dev <= 5.0 { 1 } else if dev <= 20.0 { 2 } else if dev <= 100.0 { 3 } else { 4 }; h.borrow_mut()[b] += 1; });
                     if dev > 20.0 {
                         off += 1;
+                        if std::env::var_os("OFFV").is_some() {
+                            let worst: Vec<(usize, f64)> = list.iter().map(|&i| (i, tris[i].iter().map(|&v| dot(sub(pos[v as usize], best.2), best.1).abs()).fold(0.0, f64::max) / c.tolerance.value)).filter(|x| x.1 > 20.0).take(6).collect();
+                            println!("  OFF #{} face tris {} first {:?} dev {dev:.0} worst {worst:?}", k - 1, list.len(), &list[..list.len().min(4)]);
+                        }
                     }
                 }
-                let clean = score == 0 && over == 0 && off == 0;
+                let clean = over == 0 && off == 0 && bits.0 == bits.1;
+                let oc = pdf_3d::prc::debug_ortho_count();
+                ORTHO_BY_CLEAN.with(|o| { let mut o = o.borrow_mut(); o[clean as usize].0 += oc; o[clean as usize].1 += 1; o[clean as usize].2 += (oc > 0) as usize; });
                 sum.tris += tris.len();
                 sum.clean += clean as usize;
                 sum.score += score;
@@ -147,6 +175,9 @@ fn main() {
             }
         }
     }
+    DEVH.with(|h| println!("planar face deviation (tol) <=2, <=5, <=20, <=100, >100: {:?}", h.borrow()));
+    ORTHO_BY_CLEAN.with(|o| println!("ortho frames (count, meshes, meshes with any) [unclean, clean]: {:?}", o.borrow()));
+    println!("same-planar-face children |z| histogram by frame sine bucket (<.05, <.2, <.5, rest) x |z| 0,1,2,3,4+: {:?}", pdf_3d::prc::debug_zstat());
     println!(
         "meshes {} failed {} clean {} | tris {} score {} dups {} ({:.4}) over {} two {:.4} | planar {} off {} | bits exact {}/{} | decided {} | {:.1}s",
         sum.meshes,
