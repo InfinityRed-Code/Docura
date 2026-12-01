@@ -318,7 +318,9 @@ noncommercial/commercial dual-licensing.
 The 3D support uses three.js (MIT, with the bundled fflate, MIT) for the view
 and the model import, and its progressive mesh decoder
 (`crates/pdf_3d/src/u3d/clod.rs`) is a Rust port of the decoder in Intel's
-Universal 3D Sample Software (Apache-2.0). Notices and license texts are in
+Universal 3D Sample Software (Apache-2.0). PRC models are read with a
+modified copy of the `prc` parser by Kristóf Ralovich (MIT, `vendor/prc`).
+Notices and license texts are in
 [`crates/pdf_3d/licenses/`](crates/pdf_3d/licenses/README.md) and ship with
 the installer under `licenses/3d/`.
 
