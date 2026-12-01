@@ -123,3 +123,82 @@ großem Stack, Fuzz-Test mit abgeschnittenen und verfälschten Dateien.
 - Patent US 8,207,965 betrifft die Kompression; laut Google Patents wegen
   nicht gezahlter Gebühren erloschen. Bitte bei Bedarf selbst prüfen; der
   Dekompressor ist ein abgegrenztes Modul und ließe sich abschalten.
+
+## 2. Stand der Umsetzung (2026-12-01)
+
+### 2.1 Normale Tessellierung
+
+Produktstruktur (Baugruppen, Teile, Körper, Instanzen), Transformationen,
+Sichtbarkeit, Farben/Materialien und `PRC_TYPE_TESS_3D` (Dreiecke, Fächer,
+Streifen, Normalen oder berechnete Normalen) werden gelesen und in dasselbe
+Szenenformat wie U3D umgesetzt. Von den 617 lokalen Beispiel-Streams haben
+404 nur normale Tessellierung; alle 404 werden zu Szenen.
+
+### 2.2 Hochkomprimierte Tessellierung
+
+Gesichert (an allen 166 Dateien mit komprimierter Tessellierung geprüft):
+
+- Aufbau des Normalen-Bitfelds: je Dreieck die Ecken in der Reihenfolge
+  älterer Kantenpunkt, neuerer Kantenpunkt, dritter Punkt; Bit „mehrere
+  Normalen“ beim ersten Auftreten; Referenzindex mit
+  `GetNumberOfBitsUsedToStoreUnsignedInteger(n − 1)` Bits (aus dem Anhang
+  des Entwurfs); ebene Flächen speichern nur eine Normale. Bei 98,7 % der
+  Netze mit Normalen geht das Bitfeld bis aufs letzte Bit auf.
+- Durchlauf: links/rechts bezogen auf den Umlaufsinn der Quell-Dreiecke,
+  der von Dreieck zu Dreieck weitergegeben wird; das lokale
+  Koordinatensystem für neue Punkte (X vom neueren zum älteren Kantenpunkt,
+  Y zum dritten Punkt des Vorgängers hin).
+- Offene Stellen (erstes Dreieck eines Stücks, Dreiecke ohne Fläche, die
+  Tessellierer mit beliebigem Umlaufsinn einfügen) werden durch Probe-
+  Dekodieren beider Varianten entschieden.
+
+Nicht gelöst: Der Writer baut jeden Punkt aus den vorherigen auf. In
+Ketten langer, schmaler Dreiecke (typisch für CAD-Flächen) wächst ein
+winziger Rechenunterschied von Schritt zu Schritt um etwa das Hundertfache.
+Der Entwurf verlangt bitgenaue IEEE-Double-Arithmetik, gibt aber die genaue
+Reihenfolge der Rechenschritte des Adobe-Writers nicht vollständig an; erste
+Varianten-Tests fanden keine exakte Übereinstimmung. Ergebnis: Viele Netze
+werden exakt dekodiert, andere sind in Teilen „zerrissen“ (einzelne Punkte
+weit verschoben).
+
+### 2.3 Selbstprüfung
+
+Ein komprimiertes Netz wird nur angezeigt, wenn es gegen die Angaben der
+Datei selbst geprüft werden kann und die Prüfung besteht
+(`pdf_3d::prc::compressed::verify`):
+
+- es speichert Normalen (Netze mit `must_recalculate_normals` lassen sich
+  nicht prüfen und gelten als nicht bestanden),
+- das Normalen-Bitfeld geht genau auf, keine Punkt- oder
+  Normalenreferenz passt nicht zum Dreieck,
+- der Umlaufsinn der gespeicherten Normalen stimmt mit dem
+  wiederaufgebauten Netz überein (Ausnahmen höchstens 0,5 %),
+- höchstens ein auf den Vorgänger zurückgeklapptes Dreieck je 1000,
+- jede ebene Fläche liegt in einer Schicht von ±5 Toleranzen,
+- keine Kante mit mehr als zwei Dreiecken.
+
+Ergebnis an den 166 Dateien (34 859 komprimierte Netze, 44,3 Mio.
+Dreiecke): 23 196 Netze bestehen. Gründe für Nicht-Bestehen: keine
+gespeicherten Normalen 8 882, ebene Fläche nicht eben 1 293, zurückgeklappte
+Dreiecke 808, Bitfeld geht nicht auf 589, Umlaufsinn 51, Referenzen 31,
+Dekodierfehler 9. Unabhängige Gegenprobe: Von den 21 799 bestandenen
+Netzen mit ebenen Flächen weichen 59 um mehr als 2 (höchstens 5)
+Toleranzen von der Ebene ab, keines mehr.
+
+### 2.4 Wie viele Modelle interaktiv werden
+
+Zwei Varianten zur Wahl des Owners:
+
+- **A**: Besteht ein komprimiertes Netz eines Modells die Prüfung nicht,
+  bleibt das ganze Modell bei Poster + Hinweis.
+- **B**: Das Modell wird ohne die nicht bestandenen Körper angezeigt; ein
+  Hinweis nennt, wie viele Körper fehlen. Besteht kein Körper, bleibt es
+  bei Poster + Hinweis.
+
+| | Dateien | A interaktiv | B interaktiv |
+|---|---|---|---|
+| mit komprimierter Tessellierung | 166 | 5 | 63 (5 vollständig, 58 mit fehlenden Körpern; Median 47 % der Körper fehlen) |
+| alle Beispiel-Streams | 617 | 409 | 467 |
+
+Die übrigen Dateien der 617: 43 nur exakte CAD-Geometrie, 4 leer (immer
+Poster + Hinweis).

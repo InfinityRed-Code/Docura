@@ -33,9 +33,10 @@ const MAX_FILE_BYTES: usize = 768 << 20;
 pub enum NoMesh {
     /// The bodies carry only exact CAD geometry (B-rep), no triangle mesh.
     ExactGeometryOnly,
-    /// The only meshes are highly compressed ones and the decoder for them
-    /// is not built in or could not decode them.
-    CompressedOnly,
+    /// Highly compressed meshes could not be decoded reliably (or the
+    /// decoder is not built in); the model is not shown rather than shown
+    /// torn.
+    CompressedUnverified,
     /// No bodies at all (an empty model, or only markups, curves, points).
     Empty,
 }
@@ -54,14 +55,14 @@ pub enum PrcError {
 
 impl PrcError {
     /// Stable code for the UI: `not-prc`, `damaged`, `too-large`,
-    /// `exact-geometry-only`, `compressed-only`, `empty`.
+    /// `exact-geometry-only`, `compressed-unverified`, `empty`.
     pub fn code(&self) -> &'static str {
         match self {
             PrcError::NotPrc => "not-prc",
             PrcError::Damaged(_) => "damaged",
             PrcError::TooLarge(_) => "too-large",
             PrcError::NoMesh(NoMesh::ExactGeometryOnly) => "exact-geometry-only",
-            PrcError::NoMesh(NoMesh::CompressedOnly) => "compressed-only",
+            PrcError::NoMesh(NoMesh::CompressedUnverified) => "compressed-unverified",
             PrcError::NoMesh(NoMesh::Empty) => "empty",
         }
     }
@@ -84,7 +85,7 @@ pub struct Summary {
     pub bodies_with_mesh: usize,
     /// Bodies with exact geometry but no tessellation.
     pub bodies_exact_only: usize,
-    /// Bodies whose highly compressed mesh could not be decoded.
+    /// Bodies whose highly compressed mesh could not be decoded reliably.
     pub bodies_compressed_failed: usize,
 }
 
@@ -94,13 +95,29 @@ pub struct Model {
     pub summary: Summary,
 }
 
-/// Decodes a PRC stream for the viewer. Never panics on damaged input: the
-/// parser runs behind a panic guard with a memory budget.
+/// How a model with unreliable highly compressed meshes is treated.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LoadOptions {
+    /// Show the model without the bodies whose compressed mesh could not
+    /// be decoded reliably (`RenderScene::missing_bodies` says how many).
+    /// Off: such a model is not shown at all
+    /// (`NoMesh::CompressedUnverified`).
+    pub partial: bool,
+}
+
+/// Decodes a PRC stream for the viewer (`LoadOptions::default()`). Never
+/// panics on damaged input: the parser runs behind a panic guard with a
+/// memory budget.
 pub fn load(bytes: &[u8]) -> Result<Model, PrcError> {
+    load_with(bytes, &LoadOptions::default())
+}
+
+/// [`load`] with options.
+pub fn load_with(bytes: &[u8], options: &LoadOptions) -> Result<Model, PrcError> {
     let parsed = parse(bytes)?;
     // The conversion indexes untrusted data as well; it is written without
     // panicking paths, the guard is a second line of defence.
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| scene::build(&parsed))) {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| scene::build(&parsed, options))) {
         Ok(r) => r,
         Err(_) => Err(PrcError::Damaged("unexpected structure".into())),
     }
@@ -157,69 +174,15 @@ fn parse(bytes: &[u8]) -> Result<prc::common::ParsedPrc, PrcError> {
     }
 }
 
-/// Dev probe (examples): decodes a compressed tessellation and returns
-/// points (relative to its origin), triangles in stored order, a score of
-/// irregularities met (0 = clean), normal bits read/present and the number
-/// of triangles without area whose winding had to be tried both ways.
+/// Dev probe (examples): decodes a compressed tessellation and checks it.
+/// Returns points (relative to the origin of the tessellation), triangles
+/// in stored order, the decoder's statistics as text, normal bits
+/// read/present, and the reason the check failed, if it did.
 #[cfg(feature = "prc-compressed-tess")]
 #[doc(hidden)]
 #[allow(clippy::type_complexity)]
-pub fn debug_decode_compressed(t: &prc::prc_gen::PRC_TYPE_TESS_3D_Compressed) -> Result<(Vec<[f64; 3]>, Vec<[u32; 3]>, usize, (usize, usize), usize), String> {
-    compressed::decode_raw(t).map(|d| (d.pos, d.tris, d.faults, d.bits, d.decided))
-}
-
-/// Dev probe: describe triangles `lo..=hi` of the next decodes on stderr.
-#[cfg(feature = "prc-compressed-tess")]
-#[doc(hidden)]
-pub fn debug_trace_compressed(range: Option<(usize, usize)>) {
-    compressed::TRACE.with(|t| t.set(range));
-}
-
-/// Dev probe: flip the walking winding at these triangles in the next decodes.
-#[cfg(feature = "prc-compressed-tess")]
-#[doc(hidden)]
-pub fn debug_force_compressed(flips: Vec<usize>) {
-    compressed::FORCE.with(|f| *f.borrow_mut() = flips);
-}
-
-#[cfg(feature = "prc-compressed-tess")]
-#[doc(hidden)]
-pub fn debug_f32pos(on: bool) {
-    compressed::F32POS.with(|f| f.set(on));
-}
-
-#[cfg(feature = "prc-compressed-tess")]
-#[doc(hidden)]
-pub fn debug_zstat() -> [[usize; 5]; 4] {
-    compressed::ZSTAT.with(|z| *z.borrow())
-}
-
-#[cfg(feature = "prc-compressed-tess")]
-#[doc(hidden)]
-pub fn debug_ortho2(on: bool) {
-    compressed::ORTHO2.with(|f| f.set(on));
-}
-
-#[cfg(feature = "prc-compressed-tess")]
-#[doc(hidden)]
-pub fn debug_ortho_count() -> usize {
-    compressed::ORTHOCOUNT.with(|f| f.replace(0))
-}
-
-#[cfg(feature = "prc-compressed-tess")]
-#[doc(hidden)]
-pub fn debug_planev(on: bool) {
-    compressed::PLANEV.with(|f| f.set(on));
-}
-
-#[cfg(feature = "prc-compressed-tess")]
-#[doc(hidden)]
-pub fn debug_xmode(m: u8) {
-    compressed::XMODE.with(|f| f.set(m));
-}
-
-#[cfg(feature = "prc-compressed-tess")]
-#[doc(hidden)]
-pub fn debug_pos32(on: bool) {
-    compressed::POS32.with(|f| f.set(on));
+pub fn debug_decode_compressed(t: &prc::prc_gen::PRC_TYPE_TESS_3D_Compressed) -> Result<(Vec<[f64; 3]>, Vec<[u32; 3]>, String, (usize, usize), Option<String>), String> {
+    let d = compressed::decode_raw(t)?;
+    let check = compressed::verify(t, &d).err().map(|e| format!("{e:?}"));
+    Ok((d.pos, d.tris, format!("{:?}", d.stats), d.bits, check))
 }

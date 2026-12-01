@@ -3,7 +3,7 @@
 //! tree nodes and five instances of one geometry), transforms are composed
 //! and colors resolved along the way.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use prc::common::{ParsedPrc, ParsedPrcFileStructure};
 use prc::prc_gen::{
@@ -14,7 +14,7 @@ use prc::prc_gen::{
 };
 
 use super::tess::{build_geometries, read_tess_3d, RawMesh, MAX_TRIANGLES};
-use super::{Model, NoMesh, PrcError, Summary};
+use super::{LoadOptions, Model, NoMesh, PrcError, Summary};
 use crate::render::{Instance, RenderMaterial, RenderScene, TreeNode};
 use crate::u3d::Mat4;
 
@@ -131,6 +131,8 @@ struct Builder<'a> {
     bounds: Option<([f32; 3], [f32; 3])>,
     notes: Vec<String>,
     truncated: bool,
+    /// Highly compressed tessellations that could not be decoded reliably.
+    failed: HashSet<(usize, usize)>,
 }
 
 fn uuid(u: &UniqueId) -> [u32; 4] {
@@ -290,31 +292,20 @@ impl<'a> Builder<'a> {
             return m.clone();
         }
         let mut parts = Vec::new();
-        // TEMP debug filter
-        if let Some(only) = std::env::var("PRC_ONLY_TESS").ok().and_then(|s| s.parse::<usize>().ok()) {
-            let count = |f: &ParsedPrcFileStructure, upto: usize| f.tess.tess[..upto.min(f.tess.tess.len())].iter().filter(|t| matches!(t.id_concrete, Tess::tess_3d_compressed(_))).count();
-            let before: usize = self.prc.fsi[..fs].iter().map(|f| count(f, usize::MAX)).sum();
-            let nth = self.fs(fs).map(|f| before + count(f, index));
-            if nth != Some(only) {
-                let parts = std::rc::Rc::new(parts);
-                self.meshes.insert((fs, index), parts.clone());
-                return parts;
-            }
-        }
         let raw: Option<RawMesh> = match self.fs(fs).and_then(|f| f.tess.tess.get(index)).map(|t| &t.id_concrete) {
             Some(Tess::tess_3d(t)) => Some(read_tess_3d(t)),
             #[cfg(feature = "prc-compressed-tess")]
             Some(Tess::tess_3d_compressed(t)) => match super::compressed::decode(t) {
                 Ok(m) => Some(m),
                 Err(e) => {
-                    self.summary.bodies_compressed_failed += 1;
-                    self.note(format!("compressed mesh not decoded: {e}"));
+                    self.failed.insert((fs, index));
+                    self.note(e);
                     None
                 }
             },
             #[cfg(not(feature = "prc-compressed-tess"))]
             Some(Tess::tess_3d_compressed(_)) => {
-                self.summary.bodies_compressed_failed += 1;
+                self.failed.insert((fs, index));
                 self.note("highly compressed meshes are not supported in this build".into());
                 None
             }
@@ -539,6 +530,9 @@ impl<'a> Builder<'a> {
         };
         let parts = self.mesh(fs, tess as usize);
         if parts.is_empty() {
+            if self.failed.contains(&(fs, tess as usize)) && state.shown {
+                self.summary.bodies_compressed_failed += 1;
+            }
             return;
         }
         self.summary.bodies_with_mesh += 1;
@@ -561,7 +555,7 @@ impl<'a> Builder<'a> {
     }
 }
 
-pub(super) fn build(prc: &ParsedPrc) -> Result<Model, PrcError> {
+pub(super) fn build(prc: &ParsedPrc, options: &LoadOptions) -> Result<Model, PrcError> {
     let mut b = Builder {
         prc,
         by_uuid: prc.fsi.iter().enumerate().map(|(i, f)| (f.uuid, i)).collect(),
@@ -574,6 +568,7 @@ pub(super) fn build(prc: &ParsedPrc) -> Result<Model, PrcError> {
         bounds: None,
         notes: Vec::new(),
         truncated: false,
+        failed: HashSet::new(),
     };
     for f in &prc.fsi {
         b.summary.product_occurrences += f.tree.products.len();
@@ -590,13 +585,6 @@ pub(super) fn build(prc: &ParsedPrc) -> Result<Model, PrcError> {
     }
 
     let root = Inherited { material: None, force_material: false, shown: true, force_shown: false };
-    if std::env::var_os("PRC_DEBUG").is_some() {
-        eprintln!("fsi uuids {:?}", prc.fsi.iter().map(|f| f.uuid).collect::<Vec<_>>());
-        eprintln!("mf roots {:?} idx {:?}", prc.mf.product_occurrences, prc.mf.file_structure_index_in_model_file);
-        for f in &prc.fsi {
-            eprintln!("fs: parts {} products {} tess {} internal {:?}", f.tree.parts.len(), f.tree.products.len(), f.tess.tess.len(), f.tree.internal_data.index_product_occurrence);
-        }
-    }
     for r in &prc.mf.product_occurrences {
         let Some(&fs) = b.by_uuid.get(&uuid(&r.unique_id)) else { continue };
         // Stored as index + 1.
@@ -604,11 +592,14 @@ pub(super) fn build(prc: &ParsedPrc) -> Result<Model, PrcError> {
         b.walk_occurrence(fs, index as usize, "", &[], &ID, &root, 0);
     }
 
+    if b.summary.bodies_compressed_failed > 0 && (!options.partial || b.out.instances.is_empty()) {
+        // Highly compressed meshes that could not be decoded reliably: a
+        // model is shown only without torn geometry.
+        return Err(PrcError::NoMesh(NoMesh::CompressedUnverified));
+    }
     if b.out.instances.is_empty() {
         let s = &b.summary;
-        return Err(PrcError::NoMesh(if s.bodies_compressed_failed > 0 {
-            NoMesh::CompressedOnly
-        } else if s.bodies_exact_only > 0 {
+        return Err(PrcError::NoMesh(if s.bodies_exact_only > 0 {
             NoMesh::ExactGeometryOnly
         } else {
             NoMesh::Empty
@@ -620,6 +611,7 @@ pub(super) fn build(prc: &ParsedPrc) -> Result<Model, PrcError> {
     if b.summary.bodies_exact_only > 0 {
         b.notes.push(format!("{} bodies with exact geometry only, not shown", b.summary.bodies_exact_only));
     }
+    b.out.missing_bodies = b.summary.bodies_compressed_failed;
     if prc.mf.units_from_cad_file.value {
         let mm = prc.mf.units_in_mm.value;
         if mm.is_finite() && mm > 0.0 {

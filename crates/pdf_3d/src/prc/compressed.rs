@@ -11,35 +11,42 @@
 //! right neighbour; the walk goes left first and keeps the right neighbour on
 //! a stack.
 //!
-//! Sources: ISO/TC171/SC2 N570 (PRC working draft) 7.8.9 and the
+//! Sources: ISO/TC171/SC2 N570 (PRC working draft) 7.8.9 and annex, and the
 //! description in US patent 8,207,965 (Adobe; listed as expired by Google
 //! Patents). Written from those texts. What they leave open was settled on
-//! real files and is noted where it is used:
+//! sample files and is noted where it is used:
 //!
 //! - Local system for a new point: origin in the middle of the shared edge,
 //!   X from the newer to the older of its points, Z = X × (third point of
 //!   the triangle reached from − origin), Y = Z × X (towards that point).
 //! - "Left" and "right" refer to the triangle's winding: for a triangle
-//!   wound `(a, b, c)` around its normal and entered over `a`–`b`, the left
-//!   neighbour shares `b`–`c`, the right one `a`–`c`.
-//! - The winding that decides left and right is the winding of the
-//!   surface, carried from triangle to triangle. A triangle without area
-//!   is the exception: the writer took its winding from a normal that is
-//!   only rounding noise, so either way is possible; the decoder tries both
-//!   and keeps the one under which the following triangles fit (see
+//!   wound `(a, b, c)` and entered over `a`–`b`, the left neighbour shares
+//!   `b`–`c`, the right one `a`–`c`.
+//! - The winding that decides left and right is the winding of the source
+//!   triangles, carried from triangle to triangle over shared edges. Where
+//!   it is open (the first triangle of a piece, triangles without area,
+//!   which tessellators insert with any winding), the decoder tries both
+//!   ways and keeps the one under which the following triangles fit (see
 //!   [`Decoder::decide`]).
 //! - Meshes without normals (`must_recalculate_normals`) store the winding
 //!   of every triangle in `normal_is_reversed`.
-//! - Normal bit field (needed to stay in step and to check the result):
-//!   per triangle the corners in the order older edge point, newer edge
-//!   point, third point; a point met first stores "has several normals";
-//!   a point without a normal yet, or with several that stores a new one,
-//!   stores "reversed", "x reversed", "y reversed" (and two angles); a
-//!   point with several normals first stores "is a reference" and then the
-//!   index in `bits(n − 1)` bits (`GetNumberOfBitsUsedToStoreUnsignedInteger`
-//!   of the draft, n = normals stored so far); a point with a single
-//!   normal stores nothing more. A planar face stores one normal, at the
-//!   first corner of its first triangle; its other corners store nothing.
+//! - Normal bit field: per triangle the corners in the order older edge
+//!   point, newer edge point, third point; a point met first stores "has
+//!   several normals"; a point without a normal yet, or with several that
+//!   stores a new one, stores "reversed", "x reversed", "y reversed" (and
+//!   two angles); a point with several normals first stores "is a
+//!   reference" and then the index in `bits(n − 1)` bits
+//!   (`GetNumberOfBitsUsedToStoreUnsignedInteger` of the draft, n = normals
+//!   stored so far); a point with a single normal stores nothing more. A
+//!   planar face stores one normal, at the first corner of its first
+//!   triangle; its other corners store nothing.
+//!
+//! The writer rebuilds every point from the previous ones; along chains of
+//! long thin triangles a tiny difference in arithmetic grows from step to
+//! step. Not every file decodes exactly, so [`verify`] checks the result
+//! against what the file itself says (normal bits, the winding of the
+//! stored normals, planar faces) and the caller shows only meshes that
+//! pass.
 
 use std::collections::HashMap;
 
@@ -61,9 +68,9 @@ fn dot(a: P, b: P) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-/// `Unitize` of the draft's annex: the length is taken in single precision
-/// and a vector shorter than FLT_EPSILON has no direction. The writer built
-/// its local systems with it.
+/// `Unitize` of the draft's annex: the length is taken from the squared
+/// length rounded to single precision, and a vector shorter than
+/// FLT_EPSILON has no direction.
 fn unitize(a: P) -> Option<P> {
     let l = (dot(a, a) as f32 as f64).sqrt();
     (l >= f32::EPSILON as f64 && l.is_finite()).then(|| [a[0] / l, a[1] / l, a[2] / l])
@@ -80,51 +87,21 @@ fn make_ortho_rep(x: P) -> (P, P) {
 /// Position of a point stored as offset `d` across the edge `p`–`q` of a
 /// triangle whose third point is `o` (7.8.9.2).
 fn across(pos: &[P], p: u32, q: u32, o: u32, d: P) -> P {
-    if F32POS.with(|f| f.get()) {
-        return across32(pos, p, q, o, d);
-    }
     let (vp, vq, vo) = (pos[p as usize], pos[q as usize], pos[o as usize]);
     let origin = [(vp[0] + vq[0]) * 0.5, (vp[1] + vq[1]) * 0.5, (vp[2] + vq[2]) * 0.5];
-    let (older, newer) = match XMODE.with(|m| m.get()) {
-        1 => (vp, vq),
-        2 => (vq, vp),
-        _ => if p < q { (vp, vq) } else { (vq, vp) },
-    };
+    let (older, newer) = if p < q { (vp, vq) } else { (vq, vp) };
     let Some(x) = unitize(sub(older, newer)) else {
         // An edge without length: no direction to work with.
         return [origin[0] + d[0], origin[1] + d[1], origin[2] + d[2]];
     };
     let (y, z) = match unitize(cross(x, sub(vo, origin))).and_then(|z| Some((unitize(cross(z, x))?, z))) {
         Some(yz) => yz,
-        None => {
-            ORTHOCOUNT.with(|c| c.set(c.get() + 1));
-            let (y, z) = make_ortho_rep(x);
-            if ORTHO2.with(|f| f.get()) { ([-y[0], -y[1], -y[2]], [-z[0], -z[1], -z[2]]) } else { (y, z) }
-        }
+        None => make_ortho_rep(x),
     };
     [
         origin[0] + d[0] * x[0] + d[1] * y[0] + d[2] * z[0],
         origin[1] + d[0] * x[1] + d[1] * y[1] + d[2] * z[1],
         origin[2] + d[0] * x[2] + d[1] * y[2] + d[2] * z[2],
-    ]
-}
-
-fn across32(pos: &[P], p: u32, q: u32, o: u32, d: P) -> P {
-    type Q = [f32; 3];
-    let c = |a: P| -> Q { [a[0] as f32, a[1] as f32, a[2] as f32] };
-    let sub = |a: Q, b: Q| -> Q { [a[0] - b[0], a[1] - b[1], a[2] - b[2]] };
-    let cross = |a: Q, b: Q| -> Q { [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]] };
-    let unit = |a: Q| -> Option<Q> { let l = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt(); (l >= f32::EPSILON).then(|| [a[0] / l, a[1] / l, a[2] / l]) };
-    let (vp, vq, vo) = (c(pos[p as usize]), c(pos[q as usize]), c(pos[o as usize]));
-    let origin = [(vp[0] + vq[0]) * 0.5, (vp[1] + vq[1]) * 0.5, (vp[2] + vq[2]) * 0.5];
-    let (older, newer) = if p < q { (vp, vq) } else { (vq, vp) };
-    let d = [d[0] as f32, d[1] as f32, d[2] as f32];
-    let Some(x) = unit(sub(older, newer)) else { return [(origin[0] + d[0]) as f64, (origin[1] + d[1]) as f64, (origin[2] + d[2]) as f64] };
-    let (y, z) = match unit(cross(x, sub(vo, origin))).and_then(|z| Some((unit(cross(z, x))?, z))) { Some(yz) => yz, None => { let (y, z) = make_ortho_rep([x[0] as f64, x[1] as f64, x[2] as f64]); (c(y), c(z)) } };
-    [
-        (origin[0] + d[0] * x[0] + d[1] * y[0] + d[2] * z[0]) as f64,
-        (origin[1] + d[0] * x[1] + d[1] * y[1] + d[2] * z[1]) as f64,
-        (origin[2] + d[0] * x[2] + d[1] * y[2] + d[2] * z[2]) as f64,
     ]
 }
 
@@ -142,11 +119,10 @@ const HAS_RIGHT: i8 = 0x1;
 const HAS_LEFT: i8 = 0x2;
 
 /// A triangle whose sine of the corner at its older edge point is below
-/// this has no reliable winding of its own (see [`Decoder::decide`]).
+/// this has no reliable winding of its own.
 const FLAT_SINE: f64 = 1e-4;
 
-/// Triangles decoded ahead to settle the winding of a triangle without
-/// area.
+/// Triangles decoded ahead to settle an open winding.
 const LOOKAHEAD: usize = 48;
 
 /// Weights of the signs of a wrong turn, used to compare readings.
@@ -159,7 +135,7 @@ const FAULT_FOLD: usize = 1;
 const FAULT_ERROR: usize = 1000;
 
 /// A decoded triangle: `s` wound like the surface, `c` wound as the writer
-/// walked on from it (they differ only for triangles without area).
+/// walked on from it (they differ only where the winding was open).
 #[derive(Clone, Copy, Debug)]
 struct Node {
     s: [u32; 3],
@@ -172,6 +148,47 @@ struct Node {
 const SEEN: u32 = 1 << 31;
 const SEVERAL: u32 = 1 << 30;
 const COUNT: u32 = SEVERAL - 1;
+
+/// Marks a pending right edge that a triangle has reached another way.
+const TAKEN: u32 = 1 << 31;
+
+/// Signs of a wrong turn met while decoding.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Stats {
+    /// A third point on the shared edge, or equal to the corner the
+    /// triangle was reached from.
+    pub self_refs: usize,
+    /// Normal references beyond the normals of the point.
+    pub bad_indices: usize,
+    /// The normal bit field ran out.
+    pub bits_out: bool,
+    /// Triangles with area whose stored normal agrees / disagrees with the
+    /// winding carried over (a file is consistent either way: some writers
+    /// wind against their normals).
+    pub agree: usize,
+    pub disagree: usize,
+    /// Triangles folded back onto the one they were reached from.
+    pub folds: usize,
+    /// Triangles of a planar face out of its plane.
+    pub off_plane: usize,
+    /// Triangles of a planar face wound against it.
+    pub plane_winding: usize,
+    /// Windings settled by trying both.
+    pub decided: usize,
+}
+
+impl Stats {
+    /// Weighted score used to compare readings.
+    fn score(&self) -> usize {
+        self.self_refs * FAULT_SELF
+            + self.bad_indices * FAULT_INDEX
+            + if self.bits_out { FAULT_BITS } else { 0 }
+            + self.agree.min(self.disagree)
+            + self.folds * FAULT_FOLD
+            + self.off_plane * FAULT_PLANE
+            + self.plane_winding * FAULT_WINDING
+    }
+}
 
 /// What a trial changed, to undo it.
 #[derive(Default)]
@@ -196,15 +213,11 @@ struct Checkpoint {
     points: usize,
     tris: usize,
     stack: usize,
-    faults: usize,
-    agree: usize,
-    disagree: usize,
-    broken: bool,
+    stats: Stats,
     cur: Option<Node>,
 }
 
 struct Decoder<'a> {
-    t: &'a PRC_TYPE_TESS_3D_Compressed,
     points: &'a [i32],
     is_ref: &'a [bool],
     refs: &'a [i32],
@@ -228,29 +241,15 @@ struct Decoder<'a> {
     stack: Vec<Node>,
     /// Right edges of the triangles on the stack, by edge key: how many
     /// entries wait for it (low bits) and whether a triangle has reached it
-    /// another way (bit 31).
+    /// another way ([`TAKEN`]).
     pending: HashMap<u64, u32>,
     /// Planar faces met so far (their normal bits are read) and their
     /// normal, wound like the surface, once a triangle with area gave one.
     planes: HashMap<i32, Option<P>>,
     cur: Option<Node>,
-    /// Weighted signs of a wrong turn (see the `FAULT_` constants).
-    faults: usize,
-    /// Triangles with area whose stored normal agrees / disagrees with the
-    /// winding carried over. A file is consistent either way (some writers
-    /// wind against their normals); a mix is a sign of a wrong turn.
-    agree: usize,
-    disagree: usize,
-    /// The normal bit field ran out.
-    broken: bool,
+    stats: Stats,
     journal: Journal,
-    /// Triangles whose winding was settled by trying both.
-    pub decided: usize,
-    /// Dev aid: triangle range to describe on stderr.
-    trace: Option<(usize, usize)>,
 }
-
-const TAKEN: u32 = 1 << 31;
 
 fn edge_key(a: u32, b: u32) -> u64 {
     let (lo, hi) = if a < b { (a, b) } else { (b, a) };
@@ -268,10 +267,7 @@ impl Decoder<'_> {
             points: self.pos.len(),
             tris: self.tris.len(),
             stack: self.stack.len(),
-            faults: self.faults,
-            agree: self.agree,
-            disagree: self.disagree,
-            broken: self.broken,
+            stats: self.stats,
             cur: self.cur,
         }
     }
@@ -303,7 +299,7 @@ impl Decoder<'_> {
                 *s = old;
             }
         }
-        self.stack.truncate(self.stack.len() - j.pushed);
+        self.stack.truncate(self.stack.len().saturating_sub(j.pushed));
         self.stack.extend(j.popped.into_iter().rev());
         debug_assert_eq!(self.stack.len(), c.stack);
         self.pi = c.pi;
@@ -313,10 +309,7 @@ impl Decoder<'_> {
         self.pos.truncate(c.points);
         self.state.truncate(c.points);
         self.tris.truncate(c.tris);
-        self.faults = c.faults;
-        self.agree = c.agree;
-        self.disagree = c.disagree;
-        self.broken = c.broken;
+        self.stats = c.stats;
         self.cur = c.cur;
     }
 
@@ -324,6 +317,13 @@ impl Decoder<'_> {
         let old = std::mem::replace(&mut self.state[v as usize], new);
         if self.journal.on {
             self.journal.point_state.push((v, old));
+        }
+    }
+
+    fn set_plane(&mut self, face: i32, normal: Option<P>) {
+        let old = self.planes.insert(face, normal);
+        if self.journal.on {
+            self.journal.planes.push((face, old));
         }
     }
 
@@ -335,15 +335,17 @@ impl Decoder<'_> {
             self.journal.pending.push((k, old));
             self.journal.pushed += 1;
         }
-        self.pending.insert(k, old.map_or(1, |v| (v & !TAKEN) + 1 | (v & TAKEN)));
+        self.pending.insert(k, old.map_or(1, |v| ((v & !TAKEN) + 1) | (v & TAKEN)));
         self.stack.push(n);
     }
 
+    /// The last triangle on the stack, and whether its right neighbour has
+    /// been reached another way.
     fn pop(&mut self) -> Option<(Node, bool)> {
         let n = self.stack.pop()?;
         if self.journal.on {
             if self.journal.pushed > 0 {
-                // Popping an entry pushed in this trial: it is simply gone.
+                // Pushed in this trial: simply gone again.
                 self.journal.pushed -= 1;
             } else {
                 self.journal.popped.push(n);
@@ -392,10 +394,7 @@ impl Decoder<'_> {
                 *b
             }
             None => {
-                if !self.broken {
-                    self.broken = true;
-                    self.faults += FAULT_BITS;
-                }
+                self.stats.bits_out = true;
                 false
             }
         }
@@ -418,7 +417,6 @@ impl Decoder<'_> {
             self.pi += 3;
             let d = [p[0] as f64 * self.tolerance, p[1] as f64 * self.tolerance, p[2] as f64 * self.tolerance];
             let q = place(&self.pos, d);
-            let q = if POS32.with(|f| f.get()) { q.map(|v| v as f32 as f64) } else { q };
             if !q.iter().all(|v| v.is_finite()) {
                 return Err("point out of range".into());
             }
@@ -443,9 +441,9 @@ impl Decoder<'_> {
         usize::try_from(face).ok().and_then(|f| self.planar.get(f)).copied().unwrap_or(false)
     }
 
-    /// Reads the normal bits of a triangle with corners `f` (older edge
-    /// point), `s` (newer edge point), `t`; returns the "reversed" bit of
-    /// the first normal stored, if any.
+    /// Reads the normal bits of a triangle with corners older edge point,
+    /// newer edge point, third point; returns the "reversed" bit of the
+    /// first normal stored, if any.
     fn normals(&mut self, face: i32, corners: [u32; 3]) -> Option<bool> {
         if self.normal_bits.is_empty() {
             return None;
@@ -478,7 +476,7 @@ impl Decoder<'_> {
                     index |= u32::from(self.bit()) << i.min(31);
                 }
                 if index >= n {
-                    self.faults += FAULT_INDEX;
+                    self.stats.bad_indices += 1;
                 }
                 false
             } else {
@@ -489,7 +487,7 @@ impl Decoder<'_> {
                 self.bit();
                 self.bit();
                 reversed.get_or_insert(r);
-                st = (st & !COUNT) | ((n + 1).min(COUNT));
+                st = (st & !COUNT) | (n + 1).min(COUNT);
             }
             if st != self.state[v as usize] {
                 self.set_state(v, st);
@@ -501,13 +499,7 @@ impl Decoder<'_> {
         reversed
     }
 
-    fn set_plane(&mut self, face: i32, normal: Option<P>) {
-        let old = self.planes.insert(face, normal);
-        if self.journal.on {
-            self.journal.planes.push((face, old));
-        }
-    }
-
+    /// Sine of the corner at the first point.
     fn sine(&self, tri: [u32; 3]) -> f64 {
         let [a, b, c] = tri.map(|i| self.pos[i as usize]);
         let (u, w) = (sub(b, a), sub(c, a));
@@ -524,8 +516,8 @@ impl Decoder<'_> {
         (l > 0.0 && l.is_finite()).then(|| [n[0] / l, n[1] / l, n[2] / l])
     }
 
-    /// Decodes one more triangle; in a trial (`trial`), triangles without
-    /// area keep the surface's winding instead of being tried both ways.
+    /// Decodes one more triangle. In a trial (`trial`), open windings take
+    /// the surface's winding instead of being tried both ways.
     fn step(&mut self, trial: bool) -> Result<(), String> {
         let index = self.tris.len();
         // Where the next triangle is entered: the shared edge, the third
@@ -544,7 +536,7 @@ impl Decoder<'_> {
                 // non-manifold triangles the surface's winding does not
                 // tell).
                 if self.next_ref_on_edge(b, c) && !self.next_ref_on_edge(a, c) {
-                    let other = Node { s: cur.s, c: [b, a, c], face: cur.face };
+                    let other = Node { c: [b, a, c], ..cur };
                     if flags & HAS_RIGHT != 0 {
                         self.pop();
                         self.push(other);
@@ -555,7 +547,7 @@ impl Decoder<'_> {
             } else if flags & HAS_RIGHT != 0 {
                 entry = Some((a, c, b, cur));
                 if self.next_ref_on_edge(a, c) && !self.next_ref_on_edge(b, c) {
-                    let other = Node { s: cur.s, c: [b, a, c], face: cur.face };
+                    let other = Node { c: [b, a, c], ..cur };
                     entry = Some((b, c, a, other));
                     self.cur = Some(other);
                 }
@@ -572,7 +564,7 @@ impl Decoder<'_> {
                 }
             }
         }
-        let face = self.faces[index];
+        let face = *self.faces.get(index).ok_or("face array ends early")?;
         let s = match entry {
             None => {
                 // First triangle of a connected piece: a point, the next
@@ -590,34 +582,9 @@ impl Decoder<'_> {
                 [v0, v1, v2]
             }
             Some((p, q, o, from)) => {
-                let (pi0, fi0) = (self.pi, self.fi);
                 let d = self.point(|pos, off| across(pos, p, q, o, off))?;
-                if !trial && self.pi > pi0 && from.face == face && self.is_planar(face) && PLANEV.with(|v| v.get()) {
-                    if let Some(Some(n)) = self.planes.get(&face).copied() {
-                        let base = self.pos[from.s[0] as usize];
-                        let dist = dot(sub(self.pos[d as usize], base), n).abs() / self.tolerance;
-                        let pd = from.s.iter().map(|&v| dot(sub(self.pos[v as usize], base), n).abs() / self.tolerance).fold(0.0, f64::max);
-                        if dist > 3.0 && pd < 2.0 {
-                            let (vp, vq, vo) = (self.pos[p as usize], self.pos[q as usize], self.pos[o as usize]);
-                            let x = sub(vp, vq);
-                            let w = sub(vo, [(vp[0] + vq[0]) * 0.5, (vp[1] + vq[1]) * 0.5, (vp[2] + vq[2]) * 0.5]);
-                            let sn = (dot(cross(x, w), cross(x, w)) / (dot(x, x) * dot(w, w))).sqrt();
-                            eprintln!("PLANEOFF t{index} face {face} dist {dist:.1} parent-dist {pd:.1} frame-sine {sn:.3} edge-len {:.1} off {:?}", dot(x, x).sqrt() / self.tolerance, &self.points[pi0..pi0 + 3]);
-                        }
-                    }
-                }
-                if !trial && self.pi > pi0 && from.face == face && self.is_planar(face) {
-                    let z = self.points[pi0 + 2].unsigned_abs() as usize;
-                    let (vp, vq, vo) = (self.pos[p as usize], self.pos[q as usize], self.pos[o as usize]);
-                    let x = sub(vp, vq);
-                    let w = sub(vo, [(vp[0] + vq[0]) * 0.5, (vp[1] + vq[1]) * 0.5, (vp[2] + vq[2]) * 0.5]);
-                    let sn = (dot(cross(x, w), cross(x, w)) / (dot(x, x) * dot(w, w))).sqrt();
-                    let b = if sn < 0.05 { 0 } else if sn < 0.2 { 1 } else if sn < 0.5 { 2 } else { 3 };
-                    ZSTAT.with(|zz| zz.borrow_mut()[b][z.min(4)] += 1);
-                    let _ = fi0;
-                }
                 if d == p || d == q || d == o {
-                    self.faults += FAULT_SELF;
+                    self.stats.self_refs += 1;
                 }
                 // Wound like the surface: the shared edge runs the other way
                 // than in the triangle it was reached from.
@@ -643,7 +610,7 @@ impl Decoder<'_> {
             srev = stored.unwrap_or(surface_rev);
         } else if entry.is_none() {
             // A new piece takes its winding from its normal, or from the
-            // plane of its face.
+            // plane of its face (and is tried the other way below).
             if let Some(r) = stored {
                 srev = r;
             } else if let (Some(Some(n)), Some(g)) = (self.planes.get(&face).copied(), self.normal_of([f, sp, t])) {
@@ -655,9 +622,9 @@ impl Decoder<'_> {
         } else if !flat {
             if let Some(r) = stored {
                 if r == surface_rev {
-                    self.agree += 1;
+                    self.stats.agree += 1;
                 } else {
-                    self.disagree += 1;
+                    self.stats.disagree += 1;
                 }
             }
         }
@@ -667,7 +634,7 @@ impl Decoder<'_> {
             if !flat && self.sine(from.s) >= FLAT_SINE {
                 if let (Some(a), Some(b)) = (self.normal_of(from.s), self.normal_of(s)) {
                     if dot(a, b) < -0.7 {
-                        self.faults += FAULT_FOLD;
+                        self.stats.folds += 1;
                     }
                 }
             }
@@ -679,30 +646,14 @@ impl Decoder<'_> {
                     Some(Some(n)) => {
                         let d = dot(n, g);
                         if d.abs() < 0.9 {
-                            self.faults += FAULT_PLANE;
+                            self.stats.off_plane += 1;
                         } else if d < 0.0 && self.reversed.is_empty() {
-                            self.faults += FAULT_WINDING;
+                            self.stats.plane_winding += 1;
                         }
                     }
                     _ => self.set_plane(face, Some(g)),
                 }
             }
-        }
-        if !trial && self.trace.is_some_and(|(lo, hi)| index >= lo && index <= hi) {
-            let pl = self.is_planar(face);
-            let pn = self.planes.get(&face).copied().flatten();
-            let g = self.normal_of(s);
-            eprintln!(
-                "t{index} st={} face {face}{} entry {:?} S {:?} stored {:?} sin {:.1e} plane-dot {} faults {}",
-                self.status[index],
-                if pl { "P" } else { "" },
-                entry.map(|e| (e.0, e.1, e.2)),
-                s,
-                stored,
-                self.sine([f, sp, t]),
-                match (pn, g) { (Some(n), Some(g)) => format!("{:.3}", dot(n, g)), _ => "-".into() },
-                self.faults
-            );
         }
         self.reach(s);
         self.tris.push(s);
@@ -712,65 +663,42 @@ impl Decoder<'_> {
         let leaf = flags & (HAS_LEFT | HAS_RIGHT) == 0 || self.tris.len() >= self.total;
         if !leaf && !trial && self.reversed.is_empty() {
             if entry.is_none() {
-                self.decide_start(node);
+                self.decide(node, true);
             } else if flat {
-                self.decide(node);
+                self.decide(node, false);
             }
-        }
-        if !trial && FORCE.with(|f| f.borrow().contains(&index)) {
-            let [a, b, c] = self.cur.map(|n| n.c).unwrap_or(s);
-            self.cur = Some(Node { s, c: [b, a, c], face });
         }
         Ok(())
     }
 
-    /// Settles the winding the writer walked on with from a triangle without
-    /// area: its own reading, or the opposite. Both are tried for a stretch
-    /// of triangles; the one with fewer signs of a wrong turn wins, the
-    /// surface's winding on a tie.
-    fn decide(&mut self, node: Node) {
+    /// Settles an open winding: the first triangle of a piece (its normal
+    /// gives the winding of most files, but some writers wind against
+    /// their normals) or a triangle without area (the writer took its
+    /// winding from a normal that is only rounding noise). Both readings
+    /// are tried for a stretch of triangles; the one with fewer signs of a
+    /// wrong turn wins, the first on a tie.
+    fn decide(&mut self, node: Node, start: bool) {
         let [a, b, c] = node.s;
-        let other = Node { s: node.s, c: [b, a, c], face: node.face };
+        let other = if start { Node { s: [b, a, c], c: [b, a, c], face: node.face } } else { Node { c: [b, a, c], ..node } };
         let keep = self.trial(node);
         if keep == 0 {
             return;
         }
-        let flip = self.trial(other);
-        self.decided += 1;
-        if self.trace.is_some_and(|(lo, hi)| self.tris.len() > lo && self.tris.len() <= hi + 1) {
-            eprintln!("  decide t{}: keep {keep} flip {flip}", self.tris.len() - 1);
-        }
-        if flip < keep {
-            self.cur = Some(other);
-        }
-    }
-
-    /// Settles the winding of the first triangle of a connected piece. Its
-    /// normal gives the winding of most files, but some writers wind
-    /// against their normals; both are tried as in [`Decoder::decide`].
-    fn decide_start(&mut self, node: Node) {
-        let [a, b, c] = node.s;
-        let other = Node { s: [b, a, c], c: [b, a, c], face: node.face };
-        let keep = self.trial(node);
-        if keep == 0 {
-            return;
-        }
-        // The plane of the face, if this triangle gave it, turns along.
-        let plane = self.planes.get(&node.face).copied();
+        // At a piece start the plane of the face, if this triangle gave
+        // it, turns along.
         let mine = self.normal_of(node.s);
-        let turned = matches!((plane, mine), (Some(Some(p)), Some(m)) if p == m);
+        let turned = start && matches!((self.planes.get(&node.face).copied(), mine), (Some(Some(p)), Some(m)) if p == m);
         if turned {
             self.planes.insert(node.face, self.normal_of(other.s));
         }
         let flip = self.trial(other);
-        self.decided += 1;
-        if self.trace.is_some_and(|(lo, hi)| self.tris.len() > lo && self.tris.len() <= hi + 1) {
-            eprintln!("  start t{}: keep {keep} flip {flip}", self.tris.len() - 1);
-        }
+        self.stats.decided += 1;
         if flip < keep {
             self.cur = Some(other);
-            if let Some(t) = self.tris.last_mut() {
-                *t = other.s;
+            if start {
+                if let Some(t) = self.tris.last_mut() {
+                    *t = other.s;
+                }
             }
         } else if turned {
             self.planes.insert(node.face, mine);
@@ -779,6 +707,7 @@ impl Decoder<'_> {
 
     fn trial(&mut self, node: Node) -> usize {
         let mark = self.checkpoint();
+        let before = mark.stats.score();
         self.cur = Some(node);
         let mut faults = 0;
         for _ in 0..LOOKAHEAD {
@@ -790,39 +719,21 @@ impl Decoder<'_> {
                 break;
             }
         }
-        faults += self.faults - mark.faults;
-        faults += (self.agree - mark.agree).min(self.disagree - mark.disagree);
+        faults += self.stats.score().saturating_sub(before);
         self.restore(mark);
         faults
     }
 }
 
 /// The result of decoding: points (relative to the origin of the
-/// tessellation), triangles in stored order wound like the surface, and
-/// diagnostics.
+/// tessellation), triangles in stored order wound like the stored normals,
+/// and what was met on the way.
 pub(crate) struct Decoded {
     pub pos: Vec<P>,
     pub tris: Vec<[u32; 3]>,
-    /// Weighted signs of a wrong turn met (0 for a clean decode).
-    pub faults: usize,
+    pub stats: Stats,
     /// Normal bits read and present.
     pub bits: (usize, usize),
-    /// Triangles without area whose winding was settled by trying both.
-    pub decided: usize,
-}
-
-thread_local! {
-    /// Dev aid, see [`super::debug_trace_compressed`].
-    pub(crate) static TRACE: std::cell::Cell<Option<(usize, usize)>> = const { std::cell::Cell::new(None) };
-    pub(crate) static ZSTAT: std::cell::RefCell<[[usize; 5]; 4]> = const { std::cell::RefCell::new([[0; 5]; 4]) };
-    pub(crate) static POS32: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    pub(crate) static XMODE: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
-    pub(crate) static PLANEV: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    pub(crate) static ORTHOCOUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    pub(crate) static ORTHO2: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    pub(crate) static F32POS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// Dev aid: triangles whose walking winding is flipped.
-    pub(crate) static FORCE: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 pub(crate) fn decode_raw(t: &PRC_TYPE_TESS_3D_Compressed) -> Result<Decoded, String> {
@@ -837,21 +748,16 @@ pub(crate) fn decode_raw(t: &PRC_TYPE_TESS_3D_Compressed) -> Result<Decoded, Str
     if !(tolerance.is_finite() && tolerance > 0.0) {
         return Err("invalid tolerance".into());
     }
-    let reversed: &[bool] = if t.must_recalculate_normals.value {
-        t.normal_is_reversed.as_ref().map(|a| a.a.as_slice()).unwrap_or(&[])
-    } else {
-        &[]
-    };
+    let recalc = t.must_recalculate_normals.value;
     let mut d = Decoder {
-        t,
         points: &t.point_array.a,
         is_ref: &t.point_is_reference_array.a,
         refs: &t.point_reference_array.a,
         status: &t.edge_status_array.a,
         faces: &t.triangle_face_array.a,
         planar: t.is_face_planar.as_ref().map(|a| a.a.as_slice()).unwrap_or(&[]),
-        normal_bits: if t.must_recalculate_normals.value { &[] } else { t.normal_binary_data.as_ref().map(|a| a.a.as_slice()).unwrap_or(&[]) },
-        reversed,
+        normal_bits: if recalc { &[] } else { t.normal_binary_data.as_ref().map(|a| a.a.as_slice()).unwrap_or(&[]) },
+        reversed: if recalc { t.normal_is_reversed.as_ref().map(|a| a.a.as_slice()).unwrap_or(&[]) } else { &[] },
         tolerance,
         total: n,
         pi: 0,
@@ -865,34 +771,136 @@ pub(crate) fn decode_raw(t: &PRC_TYPE_TESS_3D_Compressed) -> Result<Decoded, Str
         pending: HashMap::new(),
         planes: HashMap::new(),
         cur: None,
-        faults: 0,
-        agree: 0,
-        disagree: 0,
-        broken: false,
+        stats: Stats::default(),
         journal: Journal::default(),
-        decided: 0,
-        trace: TRACE.with(|t| t.get()),
     };
-    let _ = d.t;
     while d.tris.len() < n {
         d.step(false)?;
     }
     // Wind like the normals of the file, so that computed normals face the
     // same way.
-    if d.disagree > d.agree {
+    if d.stats.disagree > d.stats.agree {
         for t in &mut d.tris {
             t.swap(0, 1);
         }
     }
-    let faults = d.faults + d.agree.min(d.disagree);
-    d.faults = faults;
-    Ok(Decoded { faults: d.faults, bits: (d.bi, d.normal_bits.len()), decided: d.decided, pos: d.pos, tris: d.tris })
+    Ok(Decoded { bits: (d.bi, d.normal_bits.len()), stats: d.stats, pos: d.pos, tris: d.tris })
 }
 
-pub(crate) fn decode(t: &PRC_TYPE_TESS_3D_Compressed) -> Result<RawMesh, String> {
-    let faces = &t.triangle_face_array.a;
-    let raw = decode_raw(t)?;
+/// Why a decoded mesh is not trusted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Unverified {
+    /// The mesh stores no normals: nothing to check it against.
+    NoNormals,
+    /// The normal bit field does not add up.
+    NormalBits,
+    /// A point or normal reference does not fit the triangle.
+    References,
+    /// Stored normals disagree with the rebuilt triangles.
+    Winding,
+    /// Triangles folded back onto their neighbours.
+    Folds,
+    /// A planar face is not planar.
+    Planes,
+    /// Edges with more than two triangles.
+    Edges,
+}
 
+/// Checks a decoded mesh against what the file says about it. Strict: a
+/// mesh that cannot be checked (no stored normals) does not pass.
+pub(crate) fn verify(t: &PRC_TYPE_TESS_3D_Compressed, d: &Decoded) -> Result<(), Unverified> {
+    let s = &d.stats;
+    if t.must_recalculate_normals.value || d.bits.1 == 0 {
+        return Err(Unverified::NoNormals);
+    }
+    if s.bits_out || d.bits.0 != d.bits.1 {
+        return Err(Unverified::NormalBits);
+    }
+    if s.self_refs > 0 || s.bad_indices > 0 {
+        return Err(Unverified::References);
+    }
+    // The winding carried over agrees with the stored normals (or, for
+    // writers that wind against them, disagrees) but for rare exceptions.
+    let minority = s.agree.min(s.disagree);
+    if minority * 200 > s.agree + s.disagree {
+        return Err(Unverified::Winding);
+    }
+    if s.folds * 1000 > d.tris.len().max(1) {
+        return Err(Unverified::Folds);
+    }
+    if s.off_plane > 0 || s.plane_winding > 0 || !planes_flat(t, d) {
+        return Err(Unverified::Planes);
+    }
+    let mut edges: HashMap<u64, u8> = HashMap::with_capacity(d.tris.len() * 2);
+    for tri in &d.tris {
+        for k in 0..3 {
+            let (a, b) = (tri[k], tri[(k + 1) % 3]);
+            if a == b {
+                continue;
+            }
+            let c = edges.entry(edge_key(a, b)).or_insert(0);
+            *c = c.saturating_add(1);
+            if *c > 2 {
+                return Err(Unverified::Edges);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Every planar face lies in a slab a few tolerances thick (the writer
+/// keeps every point within the tolerance of its true place).
+fn planes_flat(t: &PRC_TYPE_TESS_3D_Compressed, d: &Decoded) -> bool {
+    let planar = t.is_face_planar.as_ref().map(|a| a.a.as_slice()).unwrap_or(&[]);
+    if !planar.iter().any(|p| *p) {
+        return true;
+    }
+    let tol = t.tolerance.value;
+    let faces = &t.triangle_face_array.a;
+    // Area weighted normal and centroid per planar face.
+    let mut acc: HashMap<i32, (P, P, f64)> = HashMap::new();
+    for (i, tri) in d.tris.iter().enumerate() {
+        let f = faces[i];
+        if !usize::try_from(f).ok().and_then(|f| planar.get(f)).copied().unwrap_or(false) {
+            continue;
+        }
+        let [a, b, c] = tri.map(|v| d.pos[v as usize]);
+        let n = cross(sub(b, a), sub(c, a));
+        let e = acc.entry(f).or_insert(([0.0; 3], [0.0; 3], 0.0));
+        for k in 0..3 {
+            e.0[k] += n[k];
+            e.1[k] += a[k] + b[k] + c[k];
+        }
+        e.2 += 3.0;
+    }
+    let plane: HashMap<i32, (P, P)> = acc
+        .into_iter()
+        .filter_map(|(f, (n, c, cnt))| {
+            let l = dot(n, n).sqrt();
+            (l > 0.0 && l.is_finite()).then(|| (f, ([n[0] / l, n[1] / l, n[2] / l], [c[0] / cnt, c[1] / cnt, c[2] / cnt])))
+        })
+        .collect();
+    for (i, tri) in d.tris.iter().enumerate() {
+        if let Some((n, c)) = plane.get(&faces[i]) {
+            for v in tri {
+                if dot(sub(d.pos[*v as usize], *c), *n).abs() > 5.0 * tol {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
+/// Decodes and checks a compressed tessellation for the viewer.
+pub(crate) fn decode(t: &PRC_TYPE_TESS_3D_Compressed) -> Result<RawMesh, String> {
+    let raw = decode_raw(t)?;
+    verify(t, &raw).map_err(|e| format!("compressed mesh not verified: {e:?}"))?;
+    Ok(to_mesh(t, &raw))
+}
+
+fn to_mesh(t: &PRC_TYPE_TESS_3D_Compressed, raw: &Decoded) -> RawMesh {
+    let faces = &t.triangle_face_array.a;
     // Points are stored relative to the origin of the tessellation.
     let origin: P = match &t.origin_array {
         Some(o) => [o[0].value as f64, o[1].value as f64, o[2].value as f64],
@@ -929,8 +937,42 @@ pub(crate) fn decode(t: &PRC_TYPE_TESS_3D_Compressed) -> Result<RawMesh, String>
             mesh.tris.push(Tri { p: *p, n: None, style });
         }
     }
-    if raw.faults > 0 {
-        mesh.notes.push(format!("compressed mesh decoded with irregularities (score {})", raw.faults));
+    mesh
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bits_for_matches_the_draft() {
+        // GetNumberOfBitsUsedToStoreUnsignedInteger: 1 bit up to 1, then
+        // one more per doubling.
+        let expect = [(0, 1), (1, 1), (2, 2), (3, 3), (4, 3), (5, 4), (8, 4), (9, 5), (16, 5), (17, 6)];
+        for (v, b) in expect {
+            assert_eq!(bits_for(v), b, "bits_for({v})");
+        }
     }
-    Ok(mesh)
+
+    #[test]
+    fn frame_places_the_point_across_the_edge() {
+        // Edge from (0,0,0) (older) to (2,0,0), third point above it at
+        // (1,1,0). A point stored as (0, -1, 0) lies mirrored below the
+        // edge: Y points to the third point.
+        let pos = vec![[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [1.0, 1.0, 0.0]];
+        let p = across(&pos, 0, 1, 2, [0.0, -1.0, 0.0]);
+        assert!((p[0] - 1.0).abs() < 1e-12 && (p[1] + 1.0).abs() < 1e-12 && p[2].abs() < 1e-12, "{p:?}");
+        // X runs from the newer point to the older one.
+        let p = across(&pos, 0, 1, 2, [0.5, 0.0, 0.0]);
+        assert!((p[0] - 0.5).abs() < 1e-12, "{p:?}");
+    }
+
+    #[test]
+    fn degenerate_frame_falls_back() {
+        // The third point on the edge: MakeOrthoRep gives the axes.
+        let pos = vec![[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [1.0, 0.0, 0.0]];
+        let p = across(&pos, 0, 1, 2, [0.0, 0.0, 1.0]);
+        assert!(p.iter().all(|v| v.is_finite()));
+        assert!(((p[0] - 1.0).powi(2) + p[1].powi(2) + p[2].powi(2) - 1.0).abs() < 1e-9);
+    }
 }
