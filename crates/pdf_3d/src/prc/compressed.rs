@@ -34,14 +34,24 @@ fn dot(a: P, b: P) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
+/// `Unitize` of the draft's annex: the length is the root of the squared
+/// length rounded to single precision, and a vector shorter than
+/// FLT_EPSILON has no direction. Writers build their local systems with
+/// exactly this, and across a thin triangle the difference to a plain
+/// double precision length decides where the next point lands.
 fn unit(a: P) -> Option<P> {
-    let l = dot(a, a).sqrt();
+    let l = if std::env::var_os("PRC_PLAINLEN").is_some() { dot(a, a).sqrt() } else { ((a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) as f32 as f64).sqrt() };
     (l >= f32::EPSILON as f64 && l.is_finite()).then(|| [a[0] / l, a[1] / l, a[2] / l])
 }
 
 /// Y and Z for a unit X when the triangle gives none (`MakeOrthoRep` of the
 /// draft's annex).
 fn ortho(x: P) -> (P, P) {
+    if std::env::var_os("PRC_ORTHO2").is_some() {
+        let z = unit(cross([0.0, 1.0, 0.0], x)).or_else(|| unit(cross([1.0, 0.0, 0.0], x))).unwrap_or([0.0, 0.0, 1.0]);
+        let y = unit(cross(z, x)).unwrap_or([0.0, 1.0, 0.0]);
+        return (y, z);
+    }
     let z = unit(cross(x, [0.0, 1.0, 0.0])).or_else(|| unit(cross(x, [1.0, 0.0, 0.0]))).unwrap_or([0.0, 0.0, 1.0]);
     let y = unit(cross(z, x)).unwrap_or([0.0, 1.0, 0.0]);
     (y, z)
@@ -131,6 +141,10 @@ struct Normals<'a> {
     use_hints: bool,
     bad_refs: usize,
     far_refs: usize,
+    hint_min: f64,
+    table: Vec<u32>,
+    all_refs: usize,
+    neg_refs: usize,
 }
 
 impl Normals<'_> {
@@ -199,7 +213,24 @@ impl Normals<'_> {
                             5 => (n - 1).max(1),
                             6 => n - 1,
                             7 => (n + 1) / 2,
+                            8 => if n <= 2 { 1 } else { 32 - n.leading_zeros() },
+                            11 => 1 + (32 - n.saturating_sub(2).leading_zeros()),
+                            10 => self.table.get(n as usize - 1).copied().unwrap_or(32 - n.leading_zeros()),
+                            9 => if n <= 4 { (n - 1).max(1) } else { 3 },
                             _ => ((2 * n + 1) / 3).max(1),
+                        };
+                        let forced = FORCED.with(|f| {
+                            let mut f = f.borrow_mut();
+                            if !f.2 { return Some(None); }
+                            let k = f.1.len();
+                            let w = f.0.get(k).copied();
+                            f.1.push((n, 0));
+                            w.map(Some)
+                        });
+                        let width = match forced {
+                            Some(Some(w)) => w,
+                            Some(None) => width,
+                            None => { self.broken = true; return None; }
                         };
                         let mut idx = 0usize;
                         for i in 0..width {
@@ -208,6 +239,9 @@ impl Normals<'_> {
                         }
                         if trace { eprintln!("   t{index} f{face}{} v{v}: ref n={n} at={at0} bits {} sims {:?}", if planar { "P" } else { "" }, (at0..self.at).map(|i| if self.bits.get(i).copied().unwrap_or(false) { '1' } else { '0' }).collect::<String>(), self.owners[v].iter().map(|o| (dot(*o, tn) * 100.0).round() / 100.0).collect::<Vec<_>>()); }
                         if idx >= n as usize { self.bad_refs += 1; }
+                        // Counted back from the normal stored last.
+                        let idx = if std::env::var_os("PRC_FWD").is_some() { idx } else { (n as usize).wrapping_sub(1).wrapping_sub(idx) };
+                        if std::env::var_os("PRC_DUMP").is_some() && !self.broken { let best = self.owners[v].iter().enumerate().max_by(|a, b| dot(*a.1, tn).abs().partial_cmp(&dot(*b.1, tn).abs()).unwrap()).map(|x| x.0).unwrap_or(9); let second = self.owners[v].iter().enumerate().filter(|x| x.0 != best).map(|x| dot(*x.1, tn).abs()).fold(0.0, f64::max); if second < 0.5 && dot(self.owners[v][best], tn).abs() > 0.95 { println!("n={n} best={best} bits {}", (at0 + 1..at0 + 1 + n as usize + 1).map(|i| if self.bits.get(i).copied().unwrap_or(false) { '1' } else { '0' }).collect::<String>()); } }
                         shared = Some(idx);
                     }
                 }
@@ -215,7 +249,7 @@ impl Normals<'_> {
                     if let Some(o) = self.owners[v].get(idx) {
                         hint = [hint[0] + o[0], hint[1] + o[1], hint[2] + o[2]];
                         hints += 1;
-                        if dot(*o, tn).abs() < 0.5 { self.far_refs += 1; }
+                        if self.several[v] { if dot(*o, tn).abs() < 0.5 { self.far_refs += 1; } }
                         if first_of_planar { self.face_normal.insert(face, *o); }
                     }
                 } else {
@@ -235,9 +269,22 @@ impl Normals<'_> {
                 }
             }
         }
-        if reversed.is_none() && hints > 0 && self.use_hints {
+        if let Some(r) = reversed {
+            if hints > 0 {
+                let d = dot(hint, tn);
+                if d.abs() > 0.5 * hints as f64 {
+                    self.all_refs += 1;
+                    if (d < 0.0) != r { self.neg_refs += 1; }
+                }
+            }
+        }
+        if std::env::var_os("PRC_NOFLIP").is_some() {
+            return None;
+        }
+        let planar_hint = planar && !first_of_planar;
+        if reversed.is_none() && hints > 0 && (self.use_hints || (planar_hint && std::env::var_os("PRC_PHINT").is_some())) {
             let d = dot(hint, tn);
-            if d.abs() > 1e-6 {
+            if d.abs() > self.hint_min * hints as f64 {
                 reversed = Some(d < 0.0);
             }
         }
@@ -255,6 +302,7 @@ struct Decoder<'a> {
     /// Triangles in the mesh.
     total: usize,
     tolerance: f64,
+    f32pos: bool,
     // Cursors into the arrays above.
     pi: usize,
     fi: usize,
@@ -320,6 +368,7 @@ impl Decoder<'_> {
         } else {
             let o = self.offset()?;
             let p = place(&self.pos, o);
+            let p = if self.f32pos { [p[0] as f32 as f64, p[1] as f32 as f64, p[2] as f32 as f64] } else { p };
             if !p.iter().all(|v| v.is_finite()) {
                 return Err("point out of range".into());
             }
@@ -509,7 +558,7 @@ impl Decoder<'_> {
             eprintln!("t{index} {tri:?} st={flags} face={face} stored={stored:?} flip={flip} inherited={inherited} faults={} ambiguous={}", self.faults, self.ambiguous(tri));
         }
         self.cur = Some((tri, flip));
-        if trial || leaf || !self.ambiguous(tri) {
+        if trial || leaf || !self.ambiguous(tri) || std::env::var_os("PRC_NOAMB").is_some() {
             return Ok(());
         }
         // A triangle without area: left and right as the face has them, or
@@ -542,7 +591,8 @@ pub(crate) fn decode_raw(t: &PRC_TYPE_TESS_3D_Compressed) -> Result<(Vec<P>, Vec
         status: &t.edge_status_array.a,
         faces: &t.triangle_face_array.a,
         total: n,
-        tolerance,
+        tolerance: if std::env::var_os("PRC_F32TOL").is_some() { tolerance as f32 as f64 } else { tolerance },
+        f32pos: std::env::var_os("PRC_F32POS").is_some(),
         pi: 0,
         fi: 0,
         ri: 0,
@@ -575,6 +625,10 @@ pub(crate) fn decode_raw(t: &PRC_TYPE_TESS_3D_Compressed) -> Result<(Vec<P>, Vec
             use_hints: std::env::var_os("PRC_NOHINT").is_none(),
             bad_refs: 0,
             far_refs: 0,
+            table: std::env::var("PRC_WT").ok().map(|s| s.split(',').filter_map(|x| x.parse().ok()).collect()).unwrap_or_default(),
+            hint_min: std::env::var("PRC_HT").ok().and_then(|s| s.parse().ok()).unwrap_or(1e-6),
+            all_refs: 0,
+            neg_refs: 0,
         },
         faults: 0,
         cur: None,
@@ -587,14 +641,16 @@ pub(crate) fn decode_raw(t: &PRC_TYPE_TESS_3D_Compressed) -> Result<(Vec<P>, Vec
     }
     DEBUG.with(|d| d.set((r.normals.at, r.normals.bits.len(), r.normals.count * 2, t.normal_angle_array.as_ref().map(|a| a.a.len()).unwrap_or(0), r.normals.broken)));
     DEBUG2.with(|d| d.set((r.normals.bad_refs, r.normals.far_refs)));
+    DEBUG3.with(|d| d.set((r.normals.all_refs, r.normals.neg_refs)));
     Ok((r.pos, r.tris, r.faults))
 }
 
 thread_local! {
+    pub(crate) static DEBUG3: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
     pub(crate) static DEBUG2: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
     pub(crate) static EVENTS: std::cell::RefCell<Vec<(u32, [u8; 7], [u8; 7])>> = const { std::cell::RefCell::new(Vec::new()) };
     /// Experiment: forced widths per reference event, and the events met (stored, visits).
-    pub(crate) static FORCED: std::cell::RefCell<(Vec<u32>, Vec<(u32, u32)>)> = const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
+    pub(crate) static FORCED: std::cell::RefCell<(Vec<u32>, Vec<(u32, u32)>, bool)> = const { std::cell::RefCell::new((Vec::new(), Vec::new(), false)) };
     /// Experiment: (bits read, bits there, angles expected, angles there, ran out).
     pub(crate) static DEBUG: std::cell::Cell<(usize, usize, usize, usize, bool)> = const { std::cell::Cell::new((0, 0, 0, 0, false)) };
 }

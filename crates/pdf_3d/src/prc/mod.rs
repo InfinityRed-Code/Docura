@@ -173,11 +173,12 @@ pub fn debug_normal_bits() -> (usize, usize, usize, usize, bool) {
 
 #[cfg(feature = "prc-compressed-tess")]
 #[doc(hidden)]
-pub fn debug_forced(widths: Vec<u32>) -> Vec<(u32, u32)> {
+pub fn debug_forced(widths: Vec<u32>, strict: bool) -> Vec<(u32, u32)> {
     compressed::FORCED.with(|f| {
         let mut f = f.borrow_mut();
         let events = std::mem::take(&mut f.1);
         f.0 = widths;
+        f.2 = strict;
         events
     })
 }
@@ -192,4 +193,10 @@ pub fn debug_events() -> Vec<(u32, [u8; 7], [u8; 7])> {
 #[doc(hidden)]
 pub fn debug_refs() -> (usize, usize) {
     compressed::DEBUG2.with(|d| d.get())
+}
+
+#[cfg(feature = "prc-compressed-tess")]
+#[doc(hidden)]
+pub fn debug_refs3() -> (usize, usize) {
+    compressed::DEBUG3.with(|d| d.get())
 }
