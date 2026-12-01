@@ -52,7 +52,7 @@ fn check(bytes: &[u8]) -> Option<Check> {
             let Tess::tess_3d_compressed(t) = &t.id_concrete else { continue };
             nth += 1;
             c.meshes += 1;
-            let Ok((pos, tris, faults)) = pdf_3d::prc::debug_decode_compressed(t) else {
+            let Ok((pos, tris, faults, _, _)) = pdf_3d::prc::debug_decode_compressed(t) else {
                 c.failed += 1;
                 continue;
             };
