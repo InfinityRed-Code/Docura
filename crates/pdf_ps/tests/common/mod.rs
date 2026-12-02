@@ -55,6 +55,101 @@ pub fn squash(s: &str) -> String {
     s.chars().filter(|c| !c.is_whitespace()).collect()
 }
 
+/// Glyph codes the text uses, per font, and which of them the font's
+/// `ToUnicode` maps. Fonts without `ToUnicode` (no original found) are
+/// not counted: that case is reported by the converter's warnings.
+pub struct TextCoverage {
+    /// Distinct (font, code) pairs used in fonts that have `ToUnicode`.
+    pub used: usize,
+    /// Those without an entry: "font: code".
+    pub unmapped: Vec<String>,
+}
+
+fn to_unicode_codes(data: &[u8]) -> std::collections::HashSet<u32> {
+    let s = String::from_utf8_lossy(data);
+    let hex = |t: &str| u32::from_str_radix(t.trim_matches(|c| c == '<' || c == '>'), 16).ok();
+    let mut codes = std::collections::HashSet::new();
+    let mut mode = "";
+    for line in s.lines() {
+        let line = line.trim();
+        if line.ends_with("beginbfchar") || line.ends_with("beginbfrange") {
+            mode = if line.ends_with("beginbfchar") { "char" } else { "range" };
+            continue;
+        }
+        if line.starts_with("end") {
+            mode = "";
+            continue;
+        }
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        match (mode, parts.as_slice()) {
+            ("char", [code, ..]) => codes.extend(hex(code)),
+            ("range", [a, b, ..]) => {
+                if let (Some(a), Some(b)) = (hex(a), hex(b)) {
+                    codes.extend(a..=b.min(a + 0xFFFF));
+                }
+            }
+            _ => {}
+        }
+    }
+    codes
+}
+
+/// Which used glyphs of fonts with `ToUnicode` have no text.
+pub fn text_coverage(pdf: &[u8]) -> TextCoverage {
+    use lopdf::{Document, Object};
+    let doc = Document::load_mem(pdf).expect("PDF parses");
+    let mut used: std::collections::BTreeSet<(String, u32)> = Default::default();
+    let mut mapped: std::collections::HashMap<String, Option<std::collections::HashSet<u32>>> = Default::default();
+    for (_, page) in doc.get_pages() {
+        let fonts = doc.get_page_fonts(page).unwrap_or_default();
+        let content = doc.get_and_decode_page_content(page).expect("content");
+        let mut font: Option<(String, bool)> = None;
+        for op in content.operations {
+            match op.operator.as_str() {
+                "Tf" => {
+                    let key = op.operands.first().and_then(|o| o.as_name().ok()).map(|n| n.to_vec()).unwrap_or_default();
+                    font = fonts.get(&key).map(|f| {
+                        let base = f.get(b"BaseFont").and_then(|b| b.as_name()).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
+                        let wide = f.get(b"Subtype").and_then(|s| s.as_name()).ok() == Some(&b"Type0"[..]);
+                        mapped.entry(base.clone()).or_insert_with(|| {
+                            f.get(b"ToUnicode").ok().and_then(|r| r.as_reference().ok()).and_then(|id| doc.get_object(id).ok()).and_then(|o| o.as_stream().ok()).and_then(|s| s.decompressed_content().ok()).map(|d| to_unicode_codes(&d))
+                        });
+                        (base, wide)
+                    });
+                }
+                "Tj" | "TJ" | "'" | "\"" => {
+                    let Some((base, wide)) = &font else { continue };
+                    let mut strings = Vec::new();
+                    for o in &op.operands {
+                        match o {
+                            Object::String(s, _) => strings.push(s.clone()),
+                            Object::Array(a) => strings.extend(a.iter().filter_map(|x| x.as_str().ok().map(|s| s.to_vec()))),
+                            _ => {}
+                        }
+                    }
+                    for s in strings {
+                        let codes: Vec<u32> = if *wide { s.chunks(2).map(|c| (c[0] as u32) << 8 | *c.get(1).unwrap_or(&0) as u32).collect() } else { s.iter().map(|b| *b as u32).collect() };
+                        // Glyph 0 (.notdef) stands for nothing.
+                        for c in codes.into_iter().filter(|c| !(*wide && *c == 0)) {
+                            used.insert((base.clone(), c));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut cov = TextCoverage { used: 0, unmapped: Vec::new() };
+    for (base, code) in used {
+        let Some(Some(codes)) = mapped.get(&base) else { continue };
+        cov.used += 1;
+        if !codes.contains(&code) {
+            cov.unmapped.push(format!("{base}: {code:04X}"));
+        }
+    }
+    cov
+}
+
 pub struct Diff {
     /// Mean absolute difference of the smoothed pages, 0–255.
     pub mean: f64,

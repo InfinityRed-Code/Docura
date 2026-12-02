@@ -39,6 +39,7 @@ fn jobs() -> Vec<(&'static str, Vec<u8>)> {
         ("type3", include_bytes!("corpus/type3.ps").to_vec()),
         ("images", synth::images_job()),
         ("truetype", synth::fonts_job(&font)),
+        ("ligatures", synth::ligatures_job(&font)),
     ]
 }
 
@@ -143,11 +144,37 @@ fn a_font_that_only_shares_the_name_is_not_used() {
     // no Unicode.
     let font = synth::test_font();
     let mut other = font.file.clone();
-    let n = other.len();
-    other[n - 40] ^= 0x55;
+    // A coordinate of the outline of A, which the job uses.
+    let a = &font.glyphs[1];
+    let at = other.windows(a.len()).position(|w| w == &a[..]).expect("glyph A in the file");
+    other[at + a.len() - 2] ^= 0x55;
     let opts = pdf_ps::Options { fonts: Some(Arc::new(OneFont(other))), ..Default::default() };
     let out = pdf_ps::convert(&synth::fonts_job(&font), &opts).unwrap();
     assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
+}
+
+#[test]
+fn glyphs_only_layout_makes_have_text() {
+    // A ligature and an alternate glyph: the installed original has no
+    // cmap entry for them, only GSUB substitutions that lead to them.
+    let font = synth::test_font();
+    let out = pdf_ps::convert(&synth::ligatures_job(&font), &options()).unwrap();
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    let cov = common::text_coverage(&out.pdf);
+    assert_eq!(cov.used, 4);
+    assert!(cov.unmapped.is_empty(), "{:?}", cov.unmapped);
+    let e = common::engine();
+    let info = common::inspect(&e, &out.pdf, 600.0);
+    assert_eq!(common::squash(&info.text[0]), "ABCA", "{:?}", info.text[0]);
+}
+
+#[test]
+fn every_used_glyph_of_an_installed_font_has_text() {
+    for (name, ps) in jobs() {
+        let out = pdf_ps::convert(&ps, &options()).unwrap();
+        let cov = common::text_coverage(&out.pdf);
+        assert!(cov.unmapped.is_empty(), "{name}: glyphs without text: {:?}", cov.unmapped);
+    }
 }
 
 #[test]

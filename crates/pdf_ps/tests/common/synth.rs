@@ -204,11 +204,47 @@ fn glyphs() -> Vec<Glyph> {
         Glyph { advance: 700, points: vec![(350, 0), (650, 350), (350, 700), (50, 350)] },
         Glyph { advance: 600, points: vec![(60, 0), (540, 0), (540, 200), (260, 200), (260, 700), (60, 700)] },
         Glyph { advance: 300, points: vec![] },
+        // Only layout makes these (no cmap entry): the ligature of A and B,
+        // a wide house shape, and an alternate C, a small diamond.
+        Glyph { advance: 1100, points: vec![(50, 0), (1050, 0), (1050, 500), (550, 750), (50, 500)] },
+        Glyph { advance: 500, points: vec![(250, 0), (450, 250), (250, 500), (50, 250)] },
     ]
 }
 
 /// Characters of the glyphs, by glyph index (0: none).
-pub const FONT_CHARS: [char; 6] = ['\0', 'A', 'B', 'C', 'D', ' '];
+pub const FONT_CHARS: [char; 8] = ['\0', 'A', 'B', 'C', 'D', ' ', '\0', '\0'];
+
+/// A `GSUB` table: the ligature A B → glyph 6 and the single substitution
+/// C → glyph 7, as `liga` and a stylistic set would have them.
+fn gsub() -> Vec<u8> {
+    fn words(v: &[u16]) -> Vec<u8> {
+        v.iter().flat_map(|x| x.to_be_bytes()).collect()
+    }
+    // Ligature subtable: format 1, coverage at 8, one set at 14;
+    // coverage [A]; the set has one ligature at 4: glyph 6 = A B.
+    let mut liga = words(&[1, 8, 1, 14]);
+    liga.extend(words(&[1, 1, 1])); // coverage at 8
+    liga.extend(words(&[1, 4])); // set at 14
+    liga.extend(words(&[6, 2, 2])); // ligature
+    // Single subtable, format 2: coverage at 8 ([C]), C → 7.
+    let mut single = words(&[2, 8, 1, 7]);
+    single.extend(words(&[1, 1, 3]));
+    // Lookup: type, flags, one subtable at 8 (after a padding word).
+    let lookup = |kind: u16, sub: Vec<u8>| -> Vec<u8> {
+        let mut l = words(&[kind, 0, 1, 8, 0]);
+        l.truncate(8);
+        l.extend(sub);
+        l
+    };
+    let (l1, l2) = (lookup(4, liga), lookup(1, single));
+    let mut list = words(&[2, 6, 6 + l1.len() as u16]);
+    list.extend(l1);
+    list.extend(l2);
+    // Header (version 1.0), empty script and feature lists, the lookup list.
+    let mut t = words(&[1, 0, 10, 12, 14, 0, 0]);
+    t.extend(list);
+    t
+}
 
 fn glyph_data(g: &Glyph) -> Vec<u8> {
     if g.points.is_empty() {
@@ -321,7 +357,7 @@ pub fn test_font() -> TestFont {
     }
     loca.extend_from_slice(&(glyf.len() as u32).to_be_bytes());
     // cmap, format 4: one segment per character, sorted by code.
-    let mut chars: Vec<(u16, u16)> = FONT_CHARS.iter().enumerate().skip(1).map(|(g, c)| (*c as u16, g as u16)).collect();
+    let mut chars: Vec<(u16, u16)> = FONT_CHARS.iter().enumerate().filter(|(_, c)| **c != '\0').map(|(g, c)| (*c as u16, g as u16)).collect();
     chars.sort();
     let seg = chars.len() as u16 + 1;
     let mut sub = Vec::new();
@@ -348,7 +384,7 @@ pub fn test_font() -> TestFont {
     }
     cmap.extend_from_slice(&12u32.to_be_bytes());
     cmap.extend_from_slice(&sub);
-    let file = sfnt(&[(b"head", head.clone()), (b"hhea", hhea.clone()), (b"maxp", maxp.clone()), (b"hmtx", hmtx.clone()), (b"glyf", glyf), (b"loca", loca), (b"cmap", cmap)]);
+    let file = sfnt(&[(b"head", head.clone()), (b"hhea", hhea.clone()), (b"maxp", maxp.clone()), (b"hmtx", hmtx.clone()), (b"glyf", glyf), (b"loca", loca), (b"cmap", cmap), (b"GSUB", gsub())]);
     let stripped = sfnt(&[(b"head", head), (b"hhea", hhea), (b"maxp", maxp), (b"hmtx", hmtx), (b"gdir", Vec::new())]);
     TestFont { file, stripped, glyphs: data }
 }
@@ -401,6 +437,27 @@ pub fn fonts_job(font: &TestFont) -> Vec<u8> {
     s.push_str("50 300 moveto <00040003> true charpath 2 setlinewidth stroke\n");
     // Mirrored coordinate system, as the driver sets it up for a page.
     s.push_str("gsave [1 0 0 -1 0 842] concat 300 600 moveto 1 -1 scale <000100020003> show grestore\n");
+    s.push_str("showpage\n%%EOF\n");
+    s.into_bytes()
+}
+
+/// Text with glyphs only layout produces, in a CID-keyed font the way the
+/// driver sends it: the ligature of A and B, a space, the alternate C, A.
+/// The installed original has them in its `GSUB` table only.
+pub fn ligatures_job(font: &TestFont) -> Vec<u8> {
+    let mut s = String::from("%!PS-Adobe-3.0\n%%Title: ligatures\n<< /PageSize [595 842] >> setpagedevice\n");
+    s.push_str("%Creating CID Keyed Font: F0 => Docura Test Shapes\n/CIDInit /ProcSet findresource begin\n10 dict begin\n/CIDFontType 2 def\n/CIDFontName /F0_CIDFont def\n");
+    s.push_str("/CIDSystemInfo 3 dict dup begin /Registry (Docura) def /Ordering (Test) def /Supplement 1 def end def\n");
+    s.push_str("/FontBBox [0 -200 1100 800] def\n/FontMatrix [1 0 0 1 0 0] def\n/FontType 42 def\n/Encoding StandardEncoding def\n/CharStrings 1 dict dup begin /.notdef 0 def end readonly def\n/CIDCount 8 def\n/GDBytes 2 def\n/CIDMap 0 def\n");
+    s.push_str("/GlyphDirectory 8 dict dup begin\n");
+    for g in [0usize, 1, 5, 6, 7] {
+        let _ = writeln!(s, "{} <{}> def", g, hex(&font.glyphs[g]));
+    }
+    s.push_str("end def\n");
+    let _ = writeln!(s, "/sfnts {} def", sfnts(&font.stripped));
+    s.push_str("CIDFontName currentdict end /CIDFont defineresource pop\n10 dict begin\nbegincmap\n/CMapType 1 def\n/CMapName /F0_CMap def\n");
+    s.push_str("/CIDSystemInfo 3 dict dup begin /Registry (Docura) def /Ordering (Test) def /Supplement 1 def end def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n0 usefont\n1 begincidrange\n<0000> <FFFF> 0\nendcidrange\nendcmap\nCMapName currentdict end /CMap defineresource pop\n/F0 /F0_CMap [/F0_CIDFont] composefont pop\nend\n");
+    s.push_str("0 setgray /F0 findfont 40 scalefont setfont\n50 700 moveto <0006000500070001> show\n");
     s.push_str("showpage\n%%EOF\n");
     s.into_bytes()
 }

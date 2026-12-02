@@ -7,6 +7,10 @@
 //! Next to `name.ps` there may be `name.expect.txt`: every line of it must
 //! occur in the text extracted from our PDF (white space ignored). That is
 //! how searchable text is checked for documents whose content is known.
+//!
+//! Every glyph the text uses from a font whose original was found (the font
+//! has `ToUnicode`) must have text: a ligature, alternate or figure style
+//! without an entry fails the file.
 
 mod common;
 
@@ -28,6 +32,7 @@ fn real_spool_files_match_ghostscript() {
     files.sort();
     assert!(!files.is_empty(), "no .ps files in the corpus directory");
     let mut failed = Vec::new();
+    let (mut used, mut unmapped) = (0, 0);
     for f in files {
         let name = f.file_stem().unwrap().to_string_lossy().to_string();
         let ps = std::fs::read(&f).unwrap();
@@ -44,7 +49,19 @@ fn real_spool_files_match_ghostscript() {
                 }
             }
         }
-        println!("{:<24} pages {:>2}  mean {:>5.2}  bad {:>6.3} %  expected text {}/{}  {}", v.name, v.pages, v.worst_mean, v.worst_bad * 100.0, phrases.0, phrases.1, if v.problems.is_empty() { "ok" } else { "FAIL" });
+        let mut glyphs = (0, 0);
+        if let Ok(pdf) = std::fs::read(common::out_dir("ours").join(format!("{name}.pdf"))) {
+            if infos.is_some() {
+                let cov = common::text_coverage(&pdf);
+                glyphs = (cov.used - cov.unmapped.len(), cov.used);
+                used += cov.used;
+                unmapped += cov.unmapped.len();
+                if !cov.unmapped.is_empty() {
+                    v.problems.push(format!("{} used glyphs of installed fonts without text: {:?}", cov.unmapped.len(), cov.unmapped.iter().take(12).collect::<Vec<_>>()));
+                }
+            }
+        }
+        println!("{:<34} pages {:>2}  mean {:>5.2}  bad {:>6.3} %  expected text {}/{}  glyphs with text {}/{}  {}", v.name, v.pages, v.worst_mean, v.worst_bad * 100.0, phrases.0, phrases.1, glyphs.0, glyphs.1, if v.problems.is_empty() { "ok" } else { "FAIL" });
         for p in &v.problems {
             println!("    {p}");
         }
@@ -52,5 +69,6 @@ fn real_spool_files_match_ghostscript() {
             failed.push(v.name);
         }
     }
+    println!("used glyphs of installed fonts: {used}, without text: {unmapped}");
     assert!(failed.is_empty(), "differences: {failed:?}");
 }

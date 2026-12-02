@@ -27,6 +27,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub use fontsrc::{DirFonts, FontFile, FontSource};
+pub use ttf::{gsub_rules, text_by_glyph};
 
 /// Upper bounds that turn a hostile or broken job into an error instead of
 /// a hang or an out-of-memory abort.

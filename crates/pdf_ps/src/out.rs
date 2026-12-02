@@ -162,33 +162,35 @@ impl Writer<'_> {
         let ps_name = rec.ps_name.clone();
         let glyph_names = rec.glyph_names.clone();
 
-        // Text of the glyphs.
+        // Text of the glyphs: from the installed original when the glyphs
+        // prove it is the font, else from the font's own cmap, else from
+        // glyph names; each source fills what the ones before left open.
         let mut uni: BTreeMap<u32, String> = BTreeMap::new();
         if let (Some(real), Some(g)) = (&real_name, &glyphs) {
             for cand in self.candidates(real) {
                 if crate::ttf::is_original(&cand, upem, num_glyphs, g) {
-                    let by_glyph = crate::ttf::unicode_by_glyph(&cand);
+                    let by_glyph = crate::ttf::text_by_glyph(&cand);
                     for gid in &used {
-                        if let Some(c) = by_glyph.get(gid) {
-                            uni.insert(*gid, c.to_string());
+                        if let Some(t) = by_glyph.get(gid) {
+                            uni.insert(*gid, t.clone());
                         }
                     }
                     break;
                 }
             }
         }
-        if uni.is_empty() && t_has_cmap(&file) {
-            let own = crate::ttf::unicode_by_glyph(&FontFile { data: std::sync::Arc::new(file.clone()), index: 0 });
+        if uni.len() < used.len() && t_has_cmap(&file) {
+            let own = crate::ttf::text_by_glyph(&FontFile { data: std::sync::Arc::new(file.clone()), index: 0 });
             for gid in &used {
-                if let Some(c) = own.get(gid) {
-                    uni.insert(*gid, c.to_string());
+                if let Some(t) = own.get(gid) {
+                    uni.entry(*gid).or_insert_with(|| t.clone());
                 }
             }
         }
-        if uni.is_empty() {
+        if uni.len() < used.len() {
             for gid in &used {
                 if let Some(u) = glyph_names.get(gid).and_then(|n| glyph_unicode(n)) {
-                    uni.insert(*gid, u);
+                    uni.entry(*gid).or_insert(u);
                 }
             }
         }
