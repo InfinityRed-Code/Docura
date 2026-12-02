@@ -196,19 +196,65 @@ Originalschrift**, und der Treiber schreibt deren Namen dazu
 2. Den richtigen Schnitt **beweisen**, nicht raten: Einheiten je Geviert und
    Glyphenzahl müssen stimmen, und jede gelieferte Glyphe muss byteweise die
    Glyphe mit derselben Nummer in der Datei sein.
-3. `cmap` der Datei umkehren (Glyph-ID → Zeichen; bei mehreren Zeichen je
-   Glyphe das gewöhnlichste) und als `ToUnicode` schreiben.
+3. Text je Glyphe aus der Datei (`ttf::text_by_glyph`) und als `ToUnicode`
+   schreiben:
+   - aus der `cmap` (Glyph-ID → Zeichen; bei mehreren Zeichen je Glyphe das
+     gewöhnlichste);
+   - für Glyphen, die nur die Satzsteuerung erzeugt, aus den
+     `GSUB`-Ersetzungen, die zu ihnen führen (`ttf::gsub_rules`): eine
+     Ligatur bekommt die Buchstaben, aus denen sie entsteht (Calibri setzt
+     „ti“ als eine Glyphe, Times „Th“, viele Schriften „fi“, „ffl“), eine
+     Alternative (kontextuell, stilistisch, Kapitälchen, Mediävalziffern)
+     den Text ihrer Grundglyphe. Alle Nachschlagetabellen zählen, nicht nur
+     bestimmte Features: Kontext-Lookups verweisen auf andere Lookups der
+     Liste, die Liste deckt also alles ab, was die Satzsteuerung erzeugen
+     kann. Mehrere Runden, damit z. B. eine Ligatur aus Alternativen Text
+     bekommt;
+   - sonst aus dem Glyphnamen der `post`-Tabelle (`f_i`, `one.osf`);
+   - ein Ligaturzeichen aus der `cmap` („ﬁ“, U+FB01) wird zu seinen
+     Buchstaben („fi“), damit die Suche nach „fi“ es findet.
+   Ligaturen stehen damit als mehrere Zeichen in `ToUnicode` (`<019F>
+   <00740069>`).
 4. Ohne Treffer bleibt der Text sichtbar und korrekt, aber nicht
    durchsuchbar, wie bisher mit Ghostscript; `Output.warnings` nennt die
    Schriften.
 
-Grenzen: Für Type 1 (so kommen OpenType-CFF-Schriften an) gibt es keine
-Glyph-IDs, nur laufende Nummern: nicht durchsuchbar. Kontextuelle Formen und
-Ligaturen (Arabisch, indische Schriften, `ffi`) haben oft kein eigenes
-Zeichen in der `cmap`: Solche Glyphen fehlen in der Extraktion oder
-erscheinen als verwandtes Zeichen. Schriften, die nicht installiert sind
-(Druck eines PDFs mit eingebetteten Schriften, Auftrag von einem anderen
-Rechner über eine Freigabe): nicht durchsuchbar.
+Gemessen an 17 echten Spool-Dateien (13 aus §3.1, dazu zwei Word-Dokumente
+mit Ligaturwörtern in Calibri, Cambria, Aptos, Segoe UI, Times New Roman,
+Arial, Candara, Constantia, Corbel und Georgia, einmal mit Words
+Standardeinstellung, einmal mit allen Ligaturen, Mediävalziffern,
+kontextuellen Alternativen und Stilsatz 1, und zwei Drucke aus Acrobat):
+**2 209 benutzte Glyphen installierter Schriften, 0 ohne Text** (vorher 83,
+darunter Calibris „ti“). Der Korpustest schlägt fehl, sobald eine benutzte
+Glyphe einer gefundenen Schrift keinen Text hat.
+
+Zusammengesetzte Akzente: Word druckt in Cambria „ö“ als „o“ und ein
+kombinierendes Trema (U+0308). Der Text ist dann „o\u0308“, gleichwertiges
+Unicode (NFD), aber eine Suche nach „ö“ vergleicht Zeichen. Docuras Suche
+setzt solche Paare deshalb zusammen und normalisiert den Suchbegriff (NFC);
+beim Kopieren in andere Programme kommt die zerlegte Form an, die dort
+meist als „ö“ erscheint.
+
+Nicht durchsuchbar:
+
+- **Type 1** (so kommen OpenType-CFF-Schriften an, meist `.otf`): keine
+  Glyph-IDs, nur laufende Nummern.
+- **Schriften, die nicht installiert sind** (Auftrag von einem anderen
+  Rechner über eine Freigabe, Druck eines PDFs mit eingebetteten
+  Schriften, die es hier nicht gibt).
+- **Aus Acrobat gedruckte PDFs**, auch mit installierten Schriften. Acrobat
+  installiert die eingebetteten Schriften als temporäre Schriften
+  (`Z@RA5D8.tmp`, „no english name“) und baut sie dabei um: eigene
+  TrueType-Schriften mit 1000 statt 2048 Einheiten je Geviert, neu
+  nummerierte Glyphen, gerundete Koordinaten. Text aus Word-PDFs gibt
+  Acrobat zum größten Teil gar nicht als Schrift aus, sondern als
+  Umrisspfade (gemessen: 1 595 gefüllte Pfade, 12 einzelne Glyphen). Eine
+  Zuordnung über die Glyphdaten (Byte für Byte, wie oben) findet deshalb
+  nichts (0 von 58 Glyphen, auch ohne Hinting-Instruktionen verglichen);
+  sie bräuchte einen maßstabsunabhängigen Vergleich der Umrisse über alle
+  installierten Schriften. Das ist nicht billig und hilft beim häufigsten
+  Fall (Pfade) nicht: nicht umgesetzt. Abhilfe für Anwender: das PDF direkt
+  in Docura öffnen statt es auf „Docura PDF“ zu drucken.
 
 ### 3.4 Robustheit
 
@@ -257,7 +303,11 @@ Hänger.
   „Ghostscript“ gewählt und installiert → Ghostscript; gewählt, aber nicht
   mehr installiert → `pdf_ps`.
 - **Nachbearbeitung:** `pdf_pdfa::reduce` setzt `Producer`, `Creator` und den
-  Titel (Jobname ohne das Präfix der Anwendung wie „Microsoft Word - “);
+  Titel: der Jobname ohne das Präfix der Anwendung wie „Microsoft Word - “
+  und ohne die Endung des Dokuments („Rechnung 4711“, nicht
+  „Rechnung 4711.docx“); ohne Jobnamen der `%%Title` des Auftrags, außer dem
+  Platzhalter `MSxpsPS` des Treibers; sonst der Dateiname
+  („Docura PDF 2026-12-02 15.14.45“);
   danach bei eingestellter Standardstufe PDF/A mit dem integrierten
   PDF/A-Konverter (schlägt er fehl, wird das normale PDF geliefert).
 - **Dateiname** aus dem Titel: in Windows unzulässige Zeichen werden zu `_`,
@@ -265,7 +315,13 @@ Hänger.
   120 Zeichen; existiert die Datei, folgt ` (2)`, ` (3)` …; ohne brauchbaren
   Jobnamen `Docura PDF 2026-11-29 08.05.09.pdf`.
 - Abgebrochene Aufträge (leere Datei) werden still entfernt, nicht
-  umwandelbare als `failed-job-….ps` im Spool-Ordner aufbewahrt und gemeldet.
+  umwandelbare als `failed-job-….ps` im Spool-Ordner aufbewahrt und gemeldet:
+  Das Backend schickt den Grund als Code (nicht lesbar, integriert ohne
+  Ghostscript, beide gescheitert, Ghostscript gescheitert, nicht gespeichert)
+  und den Pfad der aufbewahrten Datei, die technische Ursache steht im Log.
+  Die Oberfläche formuliert die Meldung auf Deutsch oder Englisch und zeigt
+  sie vollständig in einem Dialog; die Statuszeile sagt nur, dass ein
+  Auftrag nicht umgewandelt werden konnte.
 - **Einstellungen › Virtueller Drucker › PostScript-Umwandlung:**
   „Integriert“ oder „Ghostscript“ (gesperrt, solange Ghostscript fehlt).
   Steht ein Drucker nicht auf unserem Treiber und Anschluss, heißt der Knopf
@@ -379,14 +435,18 @@ Ghostscript als JPEG zu speichern (kleiner, aber nicht mehr verlustfrei).
    Klassentreibers (`prnms005.inf` → `MSxpsPS.ppd`) nennt genau diese zwei
    Formate und kein `*CustomPageSize`; eine Warteschlange kann keine eigene
    PPD mitbringen. Größere Seiten kommen verkleinert oder abgeschnitten an,
-   je nach Programm. Abhilfe: eigenes v4-Treiberpaket mit unserer PPD
+   je nach Programm: Word legt eine A3-Seite ohne Skalierung mittig auf
+   **Letter** (nicht A4), abgeschnitten wird links/oben **und**
+   rechts/unten; Ghostscript liefert aus demselben Auftrag dasselbe. Abhilfe: eigenes v4-Treiberpaket mit unserer PPD
    (Issue #31; braucht ein Code-Signing-Zertifikat) oder später ein
    virtueller IPP-Drucker.
 2. **Unbedruckbarer Rand** von 0,5″ des Treibers: unverändert.
 3. **Verlustfrei gelieferte Fotos** bleiben verlustfrei und sind dadurch
    größer als bei Ghostscript (§6).
-4. **Text in Type-1-Schriften** (so kommen OpenType-CFF-Schriften an) und in
-   nicht installierten Schriften ist nicht durchsuchbar: wie bisher.
+4. **Text in Type-1-Schriften** (so kommen OpenType-CFF-Schriften an), in
+   nicht installierten Schriften und in aus Acrobat gedruckten PDFs ist
+   nicht durchsuchbar (§3.3); mit Ghostscript war gar kein Text
+   durchsuchbar.
 5. **Nicht unterstütztes PostScript** (§3.1) gibt es bei diesem Treiber nach
    seinen Vorlagen nicht in der Standardkonfiguration, bei anderen Erzeugern
    schon: Dann greift Ghostscript, falls installiert, sonst kommt die
@@ -437,12 +497,17 @@ Unter dem „Windows Protected Print Mode“ wird Windows denselben Weg gehen
 
 ## 10. Tests
 
-- `cargo test -p pdf_ps` (40 Tests): 21 Unit-Tests (Scanner, Filter,
-  Schriftdateien, Kodierungen, `fill16Incr`, PNG-Prädiktor, eexec, ToUnicode),
-  `synthetic` (8: Umwandlung, Vergleich mit Ghostscript, Seitengrößen,
-  Sprachprüfungen, Textextraktion, Hinweis ohne Originalschrift, keine
+- `cargo test -p pdf_ps` (44 Tests): 23 Unit-Tests (Scanner, Filter,
+  Schriftdateien, Kodierungen, `fill16Incr`, PNG-Prädiktor, eexec, ToUnicode,
+  GSUB-Rückabbildung an einer gebauten Tabelle mit Ligatur, Single 1/2,
+  Extension, Alternate und Multiple), `synthetic` (10: Umwandlung, Vergleich
+  mit Ghostscript, Seitengrößen, Sprachprüfungen, Textextraktion, Ligatur-
+  und Alternativglyphe nur über `GSUB`, jede benutzte Glyphe einer
+  gefundenen Schrift hat Text, Hinweis ohne Originalschrift, keine
   Verwechslung bei gleichem Namen, Bilder nur einmal), `robust` (10),
-  `real_corpus` (1, lokal). Ohne Ghostscript entfällt nur der Vergleich.
+  `real_corpus` (1, lokal: Vergleich mit Ghostscript, erwarteter Text,
+  Text für jede benutzte Glyphe). Ohne Ghostscript entfällt nur der
+  Vergleich.
 - `cargo test -p desktop-tauri --lib vprinter jobnames`: Abgleich
   Skript/Installer/App, Abholen (belegt/frei/nächster Auftrag), Umwandlung mit
   beiden Konvertern und Rückfall (auch „Ghostscript gewählt, aber nicht
@@ -454,8 +519,11 @@ Unter dem „Windows Protected Print Mode“ wird Windows denselben Weg gehen
   Fenster über GDI+, stellen den Standarddrucker nach jedem Druck wieder her;
   laufen nur mit `DOCURA_PRINTER_E2E=1`): `e2e_print_to_a_test_queue`,
   `e2e_setup_script_installs_repairs_and_migrates`.
-- UI: `tsc --noEmit`, `pnpm test` (35 Tests; `vpview.test.mjs` prüft auch,
-  dass nichts vom Print-To-PDF-Weg in der Oberfläche übrig ist).
+- UI: `tsc --noEmit`, `pnpm test` (`vpview.test.mjs` prüft auch, dass
+  nichts vom Print-To-PDF-Weg in der Oberfläche übrig ist und dass jeder
+  Fehlergrund des Backends einen deutschen und englischen Text hat).
+- `cargo test -p pdf_pdfium`: Suche setzt Buchstabe und kombinierendes
+  Zeichen zusammen.
 
 ## 11. Manuelle Prüfliste (braucht den Owner an der UAC-Abfrage)
 
@@ -487,6 +555,9 @@ anderen Rechner braucht:
 
 - Issue #31: Treiberpaket für Formate über A4.
 - Unicode für Type-1-Schriften (Umrissvergleich mit der CFF-Originaldatei).
+- Aus Acrobat gedruckte PDFs (§3.3): Zuordnung umgebauter Schriften über
+  einen maßstabsunabhängigen Umrissvergleich; Text als Pfade bleibt
+  ohnehin ohne Text.
 - Verläufe (`shfill`), `eexec`-Schriften, binäres CFF: für andere Erzeuger
   (Linux/macOS), nach echten Spool-Dateien.
 - Rechner mit mehreren angemeldeten Benutzern (§8 Punkt 10).
