@@ -50,9 +50,11 @@ pub fn inspect(e: &pdf_pdfium::PdfiumEngine, pdf: &[u8], long_px: f32) -> PdfInf
 }
 
 /// A text without white space, for comparisons that ignore how an extractor
-/// places spaces and line breaks.
+/// places spaces and line breaks; composed (NFC) as Docura's search
+/// compares it, so that "o" + U+0308 (Cambria draws "ö" so) is "ö".
 pub fn squash(s: &str) -> String {
-    s.chars().filter(|c| !c.is_whitespace()).collect()
+    use unicode_normalization::UnicodeNormalization;
+    s.chars().filter(|c| !c.is_whitespace()).nfc().collect()
 }
 
 /// Glyph codes the text uses, per font, and which of them the font's

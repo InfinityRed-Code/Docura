@@ -17,3 +17,4 @@ pdf_core = { workspace = true }
 pdf_types = { workspace = true }
 image = { workspace = true }
 weezl = "0.1"
+unicode-normalization = "0.1"

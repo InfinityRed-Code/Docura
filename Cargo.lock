@@ -3472,6 +3472,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "ttf-parser",
+ "unicode-normalization",
  "windows 0.58.0",
 ]
 
@@ -3486,6 +3487,7 @@ dependencies = [
  "pdf_pdfium",
  "pdf_types",
  "ttf-parser",
+ "unicode-normalization",
  "weezl",
 ]
 
