@@ -114,7 +114,37 @@ struct PrintJobReady {
 
 #[derive(Clone, Serialize)]
 struct PrintJobFailed {
-    message: String,
+    /// Why there is no PDF; the UI words it in its language.
+    reason: Failure,
+    /// Where the job file was kept, for a second try or a bug report.
+    kept: Option<String>,
+}
+
+/// Why a print job gave no PDF.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Failure {
+    /// The job file could not be read.
+    Unreadable,
+    /// The built-in converter cannot process it, and Ghostscript is not
+    /// installed.
+    BuiltinWithoutGhostscript,
+    /// Neither the built-in converter nor Ghostscript could.
+    Both,
+    /// Ghostscript, the chosen converter, could not.
+    Ghostscript,
+    /// The PDF could not be written to the output folder.
+    NotWritten,
+}
+
+/// A print job that gave no PDF.
+#[derive(Debug)]
+struct Failed {
+    reason: Failure,
+    /// What went wrong, in technical terms, for the log.
+    detail: String,
+    /// The job file, kept under a `failed-` name.
+    kept: Option<PathBuf>,
 }
 
 pub fn start_spool_watcher(app: AppHandle) {
@@ -231,8 +261,9 @@ fn claim_job(port: &Path, spool: &Path) -> Claim {
 /// name a print job.
 const JOB_NAME_PREFIXES: [&str; 5] = ["Microsoft Word - ", "Microsoft Excel - ", "Microsoft PowerPoint - ", "Microsoft Outlook - ", "Microsoft Visio - "];
 
-/// Job names that say nothing about the document.
-const EMPTY_JOB_NAMES: [&str; 5] = ["Print Document", "Document", "Dokument", "Untitled", "Unbenannt"];
+/// Job names that say nothing about the document. "MSxpsPS" is what the
+/// driver writes as `%%Title` of every job.
+const EMPTY_JOB_NAMES: [&str; 6] = ["Print Document", "Document", "Dokument", "Untitled", "Unbenannt", "MSxpsPS"];
 
 /// Document title from the name of a print job (the driver stores the job
 /// name as the title). `None`: the name says nothing.
@@ -258,6 +289,33 @@ const DOCUMENT_EXTENSIONS: [&str; 32] = [
     "xml", "vsd", "vsdx", "dwg", "dxf", "png", "jpg", "jpeg", "tif", "tiff",
 ];
 
+/// `name` without the extension of a document file ("Rechnung.docx" →
+/// "Rechnung"); other dots stay ("Plan Rev. 3", "Bericht.v2").
+fn without_document_extension(name: &str) -> &str {
+    match name.rsplit_once('.') {
+        Some((front, ext)) if DOCUMENT_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()) && !front.trim().is_empty() => front.trim_end(),
+        _ => name,
+    }
+}
+
+/// Title of the PDF for a job of this name: the job name without what the
+/// application put in front and without the file extension.
+fn document_title(job: &str) -> Option<String> {
+    title_from_job_name(job).map(|t| without_document_extension(&t).to_string())
+}
+
+/// `%%Title` of a PostScript job, from its header.
+fn ps_title(ps: &[u8]) -> Option<String> {
+    let head = &ps[..ps.len().min(64 << 10)];
+    let at = head.windows(8).position(|w| w == b"%%Title:")? + 8;
+    let line = head[at..].split(|c| matches!(c, b'\r' | b'\n')).next()?;
+    let t = String::from_utf8_lossy(line);
+    let t = t.trim();
+    // DSC allows the title as a PostScript string.
+    let t = t.strip_prefix('(').and_then(|t| t.strip_suffix(')')).unwrap_or(t).trim();
+    (!t.is_empty()).then(|| t.to_string())
+}
+
 /// Names Windows keeps for devices; no file may be called that.
 fn is_reserved_name(stem: &str) -> bool {
     let base = stem.split('.').next().unwrap_or("").trim().to_ascii_uppercase();
@@ -270,13 +328,8 @@ fn is_reserved_name(stem: &str) -> bool {
 /// dropped. `None` when nothing usable is left.
 fn file_stem_from_title(title: &str) -> Option<String> {
     let clean: String = title.chars().map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c }).collect();
-    let mut stem = clean.split_whitespace().collect::<Vec<_>>().join(" ");
-    if let Some((front, ext)) = stem.rsplit_once('.') {
-        if DOCUMENT_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()) && !front.trim().is_empty() {
-            stem = front.to_string();
-        }
-    }
-    let mut stem: String = stem.chars().take(MAX_STEM_CHARS).collect();
+    let stem = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut stem: String = without_document_extension(&stem).chars().take(MAX_STEM_CHARS).collect();
     // Windows drops dots and blanks at the end of a name.
     while stem.ends_with(['.', ' ']) {
         stem.pop();
@@ -413,9 +466,14 @@ fn ghostscript_to_pdf(gs: &str, ps: &Path, out_pdf: &Path, pdfa: Option<&str>) -
 /// With the built-in converter chosen, a job it cannot process goes to
 /// Ghostscript when that is installed; otherwise the error says so. With
 /// Ghostscript chosen but not installed, the built-in converter does it.
-fn convert_job(work: &Path, job_name: Option<&str>, how: &Conversion, convert_pdfa: impl Fn(&[u8], &str) -> Result<Vec<u8>, String>) -> Result<PdfJob, String> {
-    let ps = std::fs::read(work).map_err(|e| e.to_string())?;
-    let title = job_name.and_then(title_from_job_name);
+///
+/// The title of the PDF is the job name, else the job's own `%%Title`,
+/// else `fallback` (the name of the file), each without the extension of
+/// the document file.
+fn convert_job(work: &Path, job_name: Option<&str>, fallback: &str, how: &Conversion, convert_pdfa: impl Fn(&[u8], &str) -> Result<Vec<u8>, String>) -> Result<PdfJob, (Failure, String)> {
+    let ps = std::fs::read(work).map_err(|e| (Failure::Unreadable, e.to_string()))?;
+    let title = job_name.and_then(document_title);
+    let pdf_title = title.clone().or_else(|| ps_title(&ps).as_deref().and_then(document_title)).unwrap_or_else(|| fallback.to_string());
     let by_ghostscript = |gs: &str| -> Result<(Vec<u8>, bool), String> {
         let out = work.with_extension("gs.pdf");
         let r = ghostscript_to_pdf(gs, work, &out, how.pdfa.and(how.gs_pdfa)).and_then(|_| std::fs::read(&out).map_err(|e| e.to_string()));
@@ -429,7 +487,7 @@ fn convert_job(work: &Path, job_name: Option<&str>, how: &Conversion, convert_pd
     let (mut fell_back, mut warnings) = (None, Vec::new());
     let (raw, by, is_pdfa) = match (how.converter, how.ghostscript) {
         (Converter::Ghostscript, Some(gs)) => {
-            let (bytes, is_pdfa) = by_ghostscript(gs)?;
+            let (bytes, is_pdfa) = by_ghostscript(gs).map_err(|g| (Failure::Ghostscript, g))?;
             (bytes, Converter::Ghostscript, is_pdfa)
         }
         (_, gs) => match builtin() {
@@ -439,11 +497,11 @@ fn convert_job(work: &Path, job_name: Option<&str>, how: &Conversion, convert_pd
             }
             Err(e) => match gs {
                 Some(gs) => {
-                    let (bytes, is_pdfa) = by_ghostscript(gs).map_err(|g| format!("The built-in converter could not process this print job ({e}), and neither could Ghostscript: {g}"))?;
+                    let (bytes, is_pdfa) = by_ghostscript(gs).map_err(|g| (Failure::Both, format!("The built-in converter could not process this print job ({e}), and neither could Ghostscript: {g}")))?;
                     fell_back = Some(e.to_string());
                     (bytes, Converter::Ghostscript, is_pdfa)
                 }
-                None => return Err(format!("The built-in converter could not process this print job ({e}). Ghostscript, the other converter, is not installed.")),
+                None => return Err((Failure::BuiltinWithoutGhostscript, format!("The built-in converter could not process this print job ({e}). Ghostscript, the other converter, is not installed."))),
             },
         },
     };
@@ -452,7 +510,7 @@ fn convert_job(work: &Path, job_name: Option<&str>, how: &Conversion, convert_pd
         // Ghostscript wrote PDF/A: leave the file as it is.
         return Ok(job);
     }
-    let info = pdf_pdfa::ReduceOptions { producer: Some(PRODUCER.into()), creator: Some(CREATOR.into()), title, retitle: Some(title_from_job_name) };
+    let info = pdf_pdfa::ReduceOptions { producer: Some(PRODUCER.into()), creator: Some(CREATOR.into()), title: Some(pdf_title), retitle: None };
     match pdf_pdfa::reduce(&job.bytes, &info) {
         Ok(reduced) => job.bytes = reduced.bytes,
         // The converter's PDF is still good; it only lacks our information.
@@ -471,25 +529,25 @@ fn convert_job(work: &Path, job_name: Option<&str>, how: &Conversion, convert_pd
 /// Convert the claimed job file `work` and write the result into `out_dir`,
 /// named after the job (see `output_stem`). Returns the job and the file
 /// written. On failure the job file stays in the spool directory under a
-/// `failed-` name; an empty error means there was no job at all.
-fn finish_job(work: &Path, out_dir: &Path, job_name: Option<&str>, how: &Conversion, convert_pdfa: impl Fn(&[u8], &str) -> Result<Vec<u8>, String>, now: DateTime) -> Result<(PdfJob, PathBuf), String> {
-    let keep_failed = |why: String| {
+/// `failed-` name; `Err(None)` means there was no job at all.
+fn finish_job(work: &Path, out_dir: &Path, job_name: Option<&str>, how: &Conversion, convert_pdfa: impl Fn(&[u8], &str) -> Result<Vec<u8>, String>, now: DateTime) -> Result<(PdfJob, PathBuf), Option<Failed>> {
+    let keep_failed = |(reason, detail): (Failure, String)| {
         let name = work.file_name().and_then(|n| n.to_str()).unwrap_or("job.ps.work");
         let dead = work.with_file_name(format!("failed-{}", name.trim_end_matches(".work")));
-        let _ = std::fs::rename(work, dead);
-        why
+        let kept = std::fs::rename(work, &dead).is_ok().then_some(dead);
+        Some(Failed { reason, detail, kept })
     };
-    let len = std::fs::metadata(work).map_err(|e| keep_failed(e.to_string()))?.len();
+    let len = std::fs::metadata(work).map_err(|e| keep_failed((Failure::Unreadable, e.to_string())))?.len();
     if len == 0 {
         // A cancelled job leaves an empty port file: nothing to report.
         let _ = std::fs::remove_file(work);
-        return Err(String::new());
+        return Err(None);
     }
-    let job = convert_job(work, job_name, how, convert_pdfa).map_err(keep_failed)?;
-    let out_pdf = create_output(out_dir, &output_stem(job.title.as_deref(), now)).map_err(|e| keep_failed(format!("{}: {e}", out_dir.display())))?;
+    let job = convert_job(work, job_name, &fallback_stem(now), how, convert_pdfa).map_err(keep_failed)?;
+    let out_pdf = create_output(out_dir, &output_stem(job.title.as_deref(), now)).map_err(|e| keep_failed((Failure::NotWritten, format!("{}: {e}", out_dir.display()))))?;
     if let Err(e) = std::fs::write(&out_pdf, &job.bytes) {
         let _ = std::fs::remove_file(&out_pdf);
-        return Err(keep_failed(format!("{}: {e}", out_pdf.display())));
+        return Err(keep_failed((Failure::NotWritten, format!("{}: {e}", out_pdf.display()))));
     }
     let _ = std::fs::remove_file(work);
     Ok((job, out_pdf))
@@ -523,11 +581,11 @@ fn process_job(app: &AppHandle, work: &Path, job_name: Option<String>) {
             tracing::info!("vprinter: job {:?} → {} by {} in {:?}", job.title, out_pdf.display(), job.by.id(), t.elapsed());
             let _ = app.emit("print-job-ready", PrintJobReady { path: out_pdf.to_string_lossy().to_string() });
         }
-        Err(e) if e.is_empty() => {}
-        Err(e) => {
-            let msg = format!("Print job could not be processed: {e}");
-            tracing::warn!("{msg}");
-            let _ = app.emit("print-job-failed", PrintJobFailed { message: msg });
+        Err(None) => {}
+        Err(Some(f)) => {
+            let kept = f.kept.as_ref().map(|p| p.display().to_string());
+            tracing::warn!("vprinter: print job could not be processed ({:?}): {}; job file kept: {}", f.reason, f.detail, kept.as_deref().unwrap_or("no"));
+            let _ = app.emit("print-job-failed", PrintJobFailed { reason: f.reason, kept });
         }
     }
 }
@@ -841,9 +899,23 @@ mod tests {
         assert_eq!(title_from_job_name("Angebot – Müller GmbH").as_deref(), Some("Angebot – Müller GmbH"));
         // Only the first prefix goes, and only at the start.
         assert_eq!(title_from_job_name("Brief Microsoft Word - x").as_deref(), Some("Brief Microsoft Word - x"));
-        for nothing in ["", "   ", "Print Document", "Microsoft Word - ", "Microsoft Word - Dokument", "Unbenannt"] {
+        for nothing in ["", "   ", "Print Document", "Microsoft Word - ", "Microsoft Word - Dokument", "Unbenannt", "MSxpsPS"] {
             assert_eq!(title_from_job_name(nothing), None, "{nothing:?}");
+            assert_eq!(document_title(nothing), None, "{nothing:?}");
         }
+        // The title of the PDF has no file extension; other dots stay.
+        assert_eq!(document_title("Microsoft Word - Rechnung 4711.docx").as_deref(), Some("Rechnung 4711"));
+        assert_eq!(document_title("Microsoft Excel - Umsatz.XLSX").as_deref(), Some("Umsatz"));
+        assert_eq!(document_title("Handbuch.pdf").as_deref(), Some("Handbuch"));
+        assert_eq!(document_title("Plan Rev. 3").as_deref(), Some("Plan Rev. 3"));
+        assert_eq!(document_title("Bericht.v2.docx").as_deref(), Some("Bericht.v2"));
+        assert_eq!(document_title(".docx").as_deref(), Some(".docx"));
+        assert_eq!(document_title("Angebot: 12/2026.docx").as_deref(), Some("Angebot: 12/2026"), "the title keeps what file names cannot");
+        // The %%Title of a job.
+        assert_eq!(ps_title(b"%!PS-Adobe-3.0\r\n%%Title: MSxpsPS\r\n%%Creator: x\r\n").as_deref(), Some("MSxpsPS"));
+        assert_eq!(ps_title(b"%!PS\n%%Title: (Angebot 7)\n").as_deref(), Some("Angebot 7"));
+        assert_eq!(ps_title(b"%!PS\n%%Title:   \n"), None);
+        assert_eq!(ps_title(b"%!PS\nshowpage\n"), None);
     }
 
     #[test]
@@ -895,45 +967,56 @@ mod tests {
         std::fs::write(&work, JOB).unwrap();
         // Chosen; and chosen Ghostscript that is not installed.
         for h in [how(Converter::Builtin, None), how(Converter::Ghostscript, None)] {
-            let job = convert_job(&work, Some("Microsoft Word - Rechnung 4711.docx"), &h, no_pdfa).unwrap();
+            let job = convert_job(&work, Some("Microsoft Word - Rechnung 4711.docx"), "Docura PDF 2026-11-29 08.05.09", &h, no_pdfa).unwrap();
             assert_eq!((job.by, job.fell_back.as_deref(), job.pdfa_error.as_deref()), (Converter::Builtin, None, None));
             assert_eq!(pages(&job.bytes), 1);
-            assert_eq!(job.title.as_deref(), Some("Rechnung 4711.docx"));
-            assert_eq!(info_text(&job.bytes, b"Title").as_deref(), Some("Rechnung 4711.docx"));
+            assert_eq!(job.title.as_deref(), Some("Rechnung 4711"));
+            assert_eq!(info_text(&job.bytes, b"Title").as_deref(), Some("Rechnung 4711"), "no file extension in the title");
             assert_eq!(info_text(&job.bytes, b"Producer").as_deref(), Some(PRODUCER));
             assert_eq!(info_text(&job.bytes, b"Creator").as_deref(), Some(CREATOR));
         }
         // Without a job name from the spooler the title of the job counts.
-        let job = convert_job(&work, None, &how(Converter::Builtin, None), no_pdfa).unwrap();
+        let job = convert_job(&work, None, "Docura PDF 2026-11-29 08.05.09", &how(Converter::Builtin, None), no_pdfa).unwrap();
         assert_eq!(job.title, None);
         assert_eq!(info_text(&job.bytes, b"Title").as_deref(), Some("from the job"));
         // A job name that says nothing is no title.
-        let job = convert_job(&work, Some("Print Document"), &how(Converter::Builtin, None), no_pdfa).unwrap();
+        let job = convert_job(&work, Some("Print Document"), "Docura PDF 2026-11-29 08.05.09", &how(Converter::Builtin, None), no_pdfa).unwrap();
         assert_eq!(job.title, None);
+        // The driver's %%Title says nothing: the title is the name of the file.
+        let driver_job = String::from_utf8_lossy(JOB).replace("%%Title: from the job", "%%Title: MSxpsPS");
+        std::fs::write(&work, driver_job).unwrap();
+        let job = convert_job(&work, None, "Docura PDF 2026-11-29 08.05.09", &how(Converter::Builtin, None), no_pdfa).unwrap();
+        assert_eq!(info_text(&job.bytes, b"Title").as_deref(), Some("Docura PDF 2026-11-29 08.05.09"));
+        std::fs::write(&work, JOB).unwrap();
 
         // PDF/A with the built-in PDF/A converter.
         let convert = |bytes: &[u8], level: &str| crate::pdfa::convert_builtin(bytes, level, None).map(|(b, _)| b);
         let mut h = how(Converter::Builtin, None);
         h.pdfa = Some("2b");
-        let job = convert_job(&work, Some("Angebot"), &h, convert).unwrap();
+        let job = convert_job(&work, Some("Angebot"), "Docura PDF 2026-11-29 08.05.09", &h, convert).unwrap();
         let text = String::from_utf8_lossy(&job.bytes).to_string();
         assert!(job.pdfa_error.is_none() && text.contains("<pdfaid:part>2</pdfaid:part>") && text.contains("Angebot"));
         // A failed PDF/A conversion still delivers the plain PDF.
-        let job = convert_job(&work, None, &h, |_, _| Err("no".into())).unwrap();
+        let job = convert_job(&work, None, "Docura PDF 2026-11-29 08.05.09", &h, |_, _| Err("no".into())).unwrap();
         assert_eq!(job.pdfa_error.as_deref(), Some("no"));
         assert!(!String::from_utf8_lossy(&job.bytes).contains("pdfaid"));
 
         // What the built-in converter cannot do, without Ghostscript: a
         // clear error.
         std::fs::write(&work, UNSUPPORTED_JOB).unwrap();
-        let e = convert_job(&work, None, &how(Converter::Builtin, None), no_pdfa).unwrap_err();
+        let (why, e) = convert_job(&work, None, "Docura PDF 2026-11-29 08.05.09", &how(Converter::Builtin, None), no_pdfa).unwrap_err();
         assert!(e.contains("shfill") && e.contains("Ghostscript, the other converter, is not installed"), "{e}");
+        assert_eq!(why, Failure::BuiltinWithoutGhostscript);
         // Ghostscript named but not runnable: both reasons.
-        let e = convert_job(&work, None, &how(Converter::Builtin, Some("no-such-ghostscript.exe")), no_pdfa).unwrap_err();
+        let (why, e) = convert_job(&work, None, "Docura PDF 2026-11-29 08.05.09", &how(Converter::Builtin, Some("no-such-ghostscript.exe")), no_pdfa).unwrap_err();
         assert!(e.contains("shfill") && e.contains("neither could Ghostscript") && e.contains("could not be started"), "{e}");
+        assert_eq!(why, Failure::Both);
+        // Ghostscript chosen and not runnable.
+        let (why, _) = convert_job(&work, None, "Docura PDF 2026-11-29 08.05.09", &how(Converter::Ghostscript, Some("no-such-ghostscript.exe")), no_pdfa).unwrap_err();
+        assert_eq!(why, Failure::Ghostscript);
         // Not PostScript at all.
         std::fs::write(&work, b"\x00\x01\x02 junk").unwrap();
-        assert!(convert_job(&work, None, &how(Converter::Builtin, None), no_pdfa).is_err());
+        assert!(convert_job(&work, None, "Docura PDF 2026-11-29 08.05.09", &how(Converter::Builtin, None), no_pdfa).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -948,17 +1031,17 @@ mod tests {
         let work = dir.join("job-1.ps.work");
         std::fs::write(&work, JOB).unwrap();
         // Chosen.
-        let job = convert_job(&work, Some("Angebot"), &how(Converter::Ghostscript, Some(&gs)), no_pdfa).unwrap();
+        let job = convert_job(&work, Some("Angebot"), "Docura PDF 2026-11-29 08.05.09", &how(Converter::Ghostscript, Some(&gs)), no_pdfa).unwrap();
         assert_eq!((job.by, job.fell_back.as_deref()), (Converter::Ghostscript, None));
         assert_eq!(pages(&job.bytes), 1);
         assert_eq!(info_text(&job.bytes, b"Title").as_deref(), Some("Angebot"));
         assert_eq!(info_text(&job.bytes, b"Producer").as_deref(), Some(PRODUCER));
         // The built-in converter chosen: Ghostscript is not touched.
-        let job = convert_job(&work, None, &how(Converter::Builtin, Some(&gs)), no_pdfa).unwrap();
+        let job = convert_job(&work, None, "Docura PDF 2026-11-29 08.05.09", &how(Converter::Builtin, Some(&gs)), no_pdfa).unwrap();
         assert_eq!((job.by, job.fell_back.as_deref()), (Converter::Builtin, None));
         // … unless the job is beyond it: then Ghostscript converts it.
         std::fs::write(&work, UNSUPPORTED_JOB).unwrap();
-        let job = convert_job(&work, Some("Verlauf"), &how(Converter::Builtin, Some(&gs)), no_pdfa).unwrap();
+        let job = convert_job(&work, Some("Verlauf"), "Docura PDF 2026-11-29 08.05.09", &how(Converter::Builtin, Some(&gs)), no_pdfa).unwrap();
         assert_eq!(job.by, Converter::Ghostscript);
         assert!(job.fell_back.as_deref().is_some_and(|w| w.contains("shfill")), "{:?}", job.fell_back);
         assert_eq!(pages(&job.bytes), 1);
@@ -967,12 +1050,12 @@ mod tests {
         std::fs::write(&work, JOB).unwrap();
         let mut h = how(Converter::Ghostscript, Some(&gs));
         (h.pdfa, h.gs_pdfa) = (Some("2b"), Some("2"));
-        let job = convert_job(&work, None, &h, no_pdfa).unwrap();
+        let job = convert_job(&work, None, "Docura PDF 2026-11-29 08.05.09", &h, no_pdfa).unwrap();
         assert!(String::from_utf8_lossy(&job.bytes).contains("pdfaid:part"));
         // A job neither can read is an error, not a broken PDF.
         std::fs::write(&work, b"%!PS\n(unbalanced").unwrap();
         for c in [Converter::Builtin, Converter::Ghostscript] {
-            assert!(convert_job(&work, None, &how(c, Some(&gs)), no_pdfa).is_err(), "{c:?}");
+            assert!(convert_job(&work, None, "Docura PDF 2026-11-29 08.05.09", &how(c, Some(&gs)), no_pdfa).is_err(), "{c:?}");
         }
         assert!(!work.with_extension("gs.pdf").exists(), "no temporary file stays");
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1010,23 +1093,30 @@ mod tests {
         let before = files();
         let work = spool.join("job-2.ps.work");
         std::fs::write(&work, b"").unwrap();
-        assert_eq!(finish_job(&work, &out_dir, None, &h, no_pdfa, NOW).unwrap_err(), "");
+        assert!(finish_job(&work, &out_dir, None, &h, no_pdfa, NOW).unwrap_err().is_none());
         assert!(!work.exists());
         // A job that cannot be converted: kept for a look, nothing in the
         // output folder.
         let work = spool.join("job-3.ps.work");
         std::fs::write(&work, UNSUPPORTED_JOB).unwrap();
-        let e = finish_job(&work, &out_dir, None, &h, no_pdfa, NOW).unwrap_err();
-        assert!(e.contains("shfill"), "{e}");
+        let e = finish_job(&work, &out_dir, None, &h, no_pdfa, NOW).unwrap_err().unwrap();
+        assert!(e.detail.contains("shfill"), "{e:?}");
+        assert_eq!(e.reason, Failure::BuiltinWithoutGhostscript);
+        assert_eq!(e.kept.as_deref(), Some(spool.join("failed-job-3.ps").as_path()), "the message can say where the job is");
         assert!(!work.exists() && spool.join("failed-job-3.ps").exists());
         assert_eq!(std::fs::read(spool.join("failed-job-3.ps")).unwrap(), UNSUPPORTED_JOB);
         // No job file at all.
-        assert!(!finish_job(&spool.join("job-4.ps.work"), &out_dir, None, &h, no_pdfa, NOW).unwrap_err().is_empty());
+        let e = finish_job(&spool.join("job-4.ps.work"), &out_dir, None, &h, no_pdfa, NOW).unwrap_err().unwrap();
+        assert_eq!((e.reason, e.kept), (Failure::Unreadable, None));
         assert_eq!(files(), before, "failed jobs leave nothing in the output folder");
         // The output folder cannot be created (a file is in the way).
         std::fs::write(spool.join("blocked"), b"").unwrap();
         std::fs::write(&work, JOB).unwrap();
-        assert!(finish_job(&work, &spool.join("blocked"), None, &h, no_pdfa, NOW).is_err());
+        let e = finish_job(&work, &spool.join("blocked"), None, &h, no_pdfa, NOW).unwrap_err().unwrap();
+        assert_eq!(e.reason, Failure::NotWritten);
+        // The payload for the UI: the reason as a word, and the path.
+        let json = serde_json::to_string(&PrintJobFailed { reason: e.reason, kept: e.kept.map(|p| p.display().to_string()) }).unwrap();
+        assert!(json.starts_with(r#"{"reason":"not_written","kept":""#), "{json}");
         assert!(spool.join("failed-job-3.ps").exists());
         std::fs::remove_dir_all(&spool).unwrap();
     }
@@ -1287,7 +1377,7 @@ mod tests {
         std::fs::copy(&keep, &work).unwrap();
         let convert = |bytes: &[u8], level: &str| crate::pdfa::convert_builtin(bytes, level, None).map(|(b, _)| b);
         let pdfa = Conversion { converter: Converter::Builtin, ghostscript: None, fonts: Some(system_fonts()), pdfa: Some("2b"), gs_pdfa: None };
-        let job = convert_job(&work, name.as_deref(), &pdfa, convert).unwrap();
+        let job = convert_job(&work, name.as_deref(), "Docura PDF 2026-11-29 08.05.09", &pdfa, convert).unwrap();
         assert_eq!(job.pdfa_error, None);
         assert!(String::from_utf8_lossy(&job.bytes).contains("<pdfaid:part>2</pdfaid:part>"));
         assert!(lopdf::Document::load_mem(&job.bytes).unwrap().extract_text(&[1]).unwrap().contains("Größe"));
@@ -1295,7 +1385,7 @@ mod tests {
         // The same job with Ghostscript, when installed: same pages.
         if let Some(gs) = crate::find_ghostscript() {
             let with_gs = Conversion { converter: Converter::Ghostscript, ghostscript: Some(&gs), fonts: None, pdfa: None, gs_pdfa: None };
-            let job = convert_job(&work, name.as_deref(), &with_gs, no_pdfa).unwrap();
+            let job = convert_job(&work, name.as_deref(), "Docura PDF 2026-11-29 08.05.09", &with_gs, no_pdfa).unwrap();
             assert_eq!(job.by, Converter::Ghostscript);
             assert_eq!(page_sizes_mm(&job.bytes), page_sizes_mm(&pdf));
         }
@@ -1412,7 +1502,7 @@ mod tests {
         queue.print("Nach der Migration", 1);
         let (work, _) = queue.claim(1).remove(0);
         assert!(std::fs::read(&work).unwrap().windows(4).any(|w| w == b"%!PS"));
-        let job = convert_job(&work, Some("Nach der Migration"), &how(Converter::Builtin, None), no_pdfa).unwrap();
+        let job = convert_job(&work, Some("Nach der Migration"), "Docura PDF 2026-11-29 08.05.09", &how(Converter::Builtin, None), no_pdfa).unwrap();
         assert_eq!(pages(&job.bytes), 1);
         // Once more: nothing left to migrate.
         let (code, log) = run(&["-Action", "Install"]);

@@ -20,6 +20,32 @@ export type VirtualPrinterView = {
   showGhostscriptHint: boolean;
 };
 
+/** Why a print job gave no PDF (`Failure` in vprinter.rs). */
+export type PrintJobFailure = "unreadable" | "builtin_without_ghostscript" | "both" | "ghostscript" | "not_written";
+
+/** The event "print-job-failed": why, and where the job file was kept. */
+export type PrintJobFailed = { reason: PrintJobFailure; kept: string | null };
+
+/**
+ * The message for a failed print job, as i18n keys with their parameters:
+ * that there is no PDF, why, and where the job file is. The technical
+ * cause stays in the log; the message is in the language of the interface.
+ */
+export function printJobFailedMessage(f: PrintJobFailed): Array<{ key: string; params?: Record<string, string> }> {
+  const reasons: Record<PrintJobFailure, string> = {
+    unreadable: "vp.fail.unreadable",
+    builtin_without_ghostscript: "vp.fail.builtinWithoutGs",
+    both: "vp.fail.both",
+    ghostscript: "vp.fail.ghostscript",
+    not_written: "vp.fail.notWritten",
+  };
+  return [
+    { key: "vp.fail.intro" },
+    { key: reasons[f.reason] ?? "vp.fail.unknown" },
+    f.kept ? { key: "vp.fail.kept", params: { path: f.kept } } : { key: "vp.fail.notKept" },
+  ];
+}
+
 export function virtualPrinterView(info: VirtualPrinterInfo): VirtualPrinterView {
   if (!info.supported) {
     return {

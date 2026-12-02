@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { PDFA_LEVELS, isBuiltin, pdfaErrorText, pdfaLang, pdfaNotesText, syncLevelSelect, type PdfaSaved } from "./pdfa";
 import { listen } from "@tauri-apps/api/event";
-import { save } from "@tauri-apps/plugin-dialog";
+import { message, save } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { enable as enableAutostart, disable as disableAutostart, isEnabled } from "@tauri-apps/plugin-autostart";
 import type {
@@ -9,7 +9,7 @@ import type {
 } from "./types";
 import { state } from "./state";
 import { ghostscriptView } from "./gsview";
-import { virtualPrinterView } from "./vpview";
+import { printJobFailedMessage, virtualPrinterView, type PrintJobFailed } from "./vpview";
 import { getLang, setLang, t, type Lang } from "./i18n";
 import { refreshIcons } from "./icons";
 import { dom, setStatus } from "./dom";
@@ -679,8 +679,12 @@ export function initChrome() {
     setStatus(t("vp.jobReady", { path }));
     await openByPath(path);
   });
-  void listen<{ message: string }>("print-job-failed", (ev) => {
-    setStatus(t("vp.jobFailed", { e: ev.payload.message }));
+  // A job that gave no PDF: the status bar says so, a dialog says why and
+  // where the job file is (the status bar would cut the path off).
+  void listen<PrintJobFailed>("print-job-failed", (ev) => {
+    setStatus(t("vp.jobFailed"));
+    const text = printJobFailedMessage(ev.payload).map((p) => t(p.key, p.params)).join("\n\n");
+    void message(text, { title: t("vp.jobFailedTitle"), kind: "error" }).catch(() => setStatus(text.replace(/\s+/g, " ")));
   });
 
   // Every dialog closes on a click on its dimmed backdrop.
