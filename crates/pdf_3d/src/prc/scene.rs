@@ -139,8 +139,20 @@ fn uuid(u: &UniqueId) -> [u32; 4] {
     [u.unique_id0.value, u.unique_id1.value, u.unique_id2.value, u.unique_id3.value]
 }
 
-fn entity_name(base: &PRC_TYPE_ROOT_PRCBaseWithGraphics) -> &str {
-    base.base.base.entity_name.name.as_ref().map(|s| s.value.trim()).unwrap_or("")
+fn entity_name(base: &PRC_TYPE_ROOT_PRCBaseWithGraphics) -> String {
+    base.base.base.entity_name.name.as_ref().map(|s| utf8_name(s.value.trim())).unwrap_or_default()
+}
+
+/// The parser turns every byte of a PRC string into one `char` (some
+/// writers store Latin-1). CAD exporters write UTF-8, which then shows as
+/// "VolumenkÃ¶rper": the bytes are put back together when they are valid
+/// UTF-8, other names stay as read.
+fn utf8_name(s: &str) -> String {
+    if s.is_ascii() {
+        return s.to_string();
+    }
+    let bytes: Option<Vec<u8>> = s.chars().map(|c| u8::try_from(u32::from(c)).ok()).collect();
+    bytes.and_then(|b| String::from_utf8(b).ok()).unwrap_or_else(|| s.to_string())
 }
 
 /// (style index, behavior bits) of an entity with graphics.
@@ -386,7 +398,7 @@ impl<'a> Builder<'a> {
 
         // The occurrence itself, then its prototype / external data chain:
         // what the occurrence does not define comes from there.
-        let mut name = entity_name(&po.base).to_string();
+        let mut name = entity_name(&po.base);
         let mut location: Option<M4> = None;
         let mut part: Option<(usize, usize)> = None;
         let mut children: Vec<(usize, usize)> = Vec::new();
@@ -394,7 +406,7 @@ impl<'a> Builder<'a> {
         for hop in 0..16 {
             if hop > 0 {
                 if name.is_empty() {
-                    name = entity_name(&cur.base).to_string();
+                    name = entity_name(&cur.base);
                 }
                 if let Some(s) = self.inherit(&state, cur_fs, &cur.base.graphics_content) {
                     // Only what the occurrence left open: its own color wins.
@@ -438,7 +450,7 @@ impl<'a> Builder<'a> {
         let part_def = part.and_then(|(pfs, pi)| Some((pfs, self.fs(pfs)?.tree.parts.get(pi)?)));
         if name.is_empty() {
             if let Some((_, p)) = part_def {
-                name = entity_name(&p.base).to_string();
+                name = entity_name(&p.base);
             }
         }
         let name = self.unique(&name, if children.is_empty() { "Part" } else { "Assembly" });
@@ -512,7 +524,7 @@ impl<'a> Builder<'a> {
         let wanted = entity_name(&content.base);
 
         if let Ri::s(set) = &item.data_concrete {
-            let name = self.unique(wanted, "Set");
+            let name = self.unique(&wanted, "Set");
             self.out.tree.push(TreeNode { name: name.clone(), kind: "group", parents: vec![parent.to_string()] });
             let mut path = path.to_vec();
             path.push(name.clone());
@@ -539,7 +551,7 @@ impl<'a> Builder<'a> {
         if !state.shown {
             return; // hidden in the file
         }
-        let name = self.unique(wanted, "Body");
+        let name = self.unique(&wanted, "Body");
         self.out.tree.push(TreeNode { name: name.clone(), kind: "model", parents: vec![parent.to_string()] });
         let mut path = path.to_vec();
         path.push(name.clone());
@@ -621,4 +633,20 @@ pub(super) fn build(prc: &ParsedPrc, options: &LoadOptions) -> Result<Model, Prc
     b.out.bounds = b.bounds;
     b.out.warnings = b.notes;
     Ok(Model { scene: b.out, summary: b.summary })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::utf8_name;
+
+    #[test]
+    fn names_stored_as_utf8_are_decoded() {
+        // "Volumenkörper1" as the parser hands it over: one char per byte.
+        let read: String = "Volumenkörper1".bytes().map(char::from).collect();
+        assert_eq!(utf8_name(&read), "Volumenkörper1");
+        assert_eq!(utf8_name("Part 1"), "Part 1");
+        // Latin-1 (not valid UTF-8) stays as read.
+        let latin1: String = [b'K', 0xF6, b'r', b'p', b'e', b'r'].iter().map(|&b| char::from(b)).collect();
+        assert_eq!(utf8_name(&latin1), "Körper");
+    }
 }
