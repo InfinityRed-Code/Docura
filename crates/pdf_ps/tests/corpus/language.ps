@@ -1,0 +1,100 @@
+%!PS-Adobe-3.0
+%%Title: language
+<< /PageSize [595 842] >> setpagedevice
+% Each test paints a green bar on the left when the interpreter computes
+% the expected value and a black one on the right otherwise: a converter
+% that gets the language wrong shows it on the page. The test looks at the
+% right half.
+/row 820 def
+/check { % bool
+  { 0 0.6 0 setrgbcolor 40 } { 0 setgray 340 } ifelse
+  row 200 6 rectfill /row row 10 sub def
+} bind def
+% stack
+1 2 3 3 -1 roll 1 eq exch 3 eq and exch 2 eq and check
+1 2 3 4 4 2 roll 2 eq exch 1 eq and exch 4 eq and exch 3 eq and check
+mark 1 2 3 counttomark 3 eq { cleartomark true } { cleartomark false } ifelse check
+5 6 2 copy add 11 eq 3 1 roll pop pop check
+7 8 9 2 index 7 eq 4 1 roll pop pop pop check
+count 0 eq check
+% arithmetic
+7 2 idiv 3 eq 7 2 mod 1 eq and -7 2 idiv -3 eq and check
+1 3 div 3 mul 1 sub abs 1e-6 lt check
+2 10 exp 1024 eq 16 sqrt 4 eq and check
+3.7 floor 3 eq 3.2 ceiling 4 eq and 3.5 round 4 eq and -3.7 truncate -3 eq and check
+0 1 atan 0 eq 1 0 atan 90 eq and 90 sin 1 eq and 180 cos -1 eq and check
+100 log 2 eq 1 ln 0 eq and check
+5 -3 bitshift 0 eq 1 4 bitshift 16 eq and 12 10 and 8 eq and 12 10 or 14 eq and 12 10 xor 6 eq and check
+16#FF 255 eq 2#101 5 eq and 1e2 100 eq and check
+3 4 lt 4 4 le and (abc) (abd) lt and 2 2.0 eq and check
+true false or true false and not and true not false eq and check
+% control
+0 1 1 10 { add } for 55 eq check
+0 10 -2 0 { add } for 30 eq check
+0 5 { 1 add } repeat 5 eq check
+0 { 1 add dup 7 ge { exit } if } loop 7 eq check
+mark { 1 0 div } stopped { cleartomark true } { cleartomark false } ifelse check
+{ nosuchoperator } stopped check
+{ 3 { stop } repeat } stopped check
+0 [1 2 3 4] { add } forall 10 eq check
+0 (ab) { add } forall 195 eq check
+0 << /a 1 /b 2 >> { exch pop add } forall 3 eq check
+true { 2 } { 3 } ifelse 2 eq check
+/p { 2 mul } def 21 p 42 eq check
+/q { p p } bind def 1 q 4 eq check
+% strings
+(abc) length 3 eq (a\(b\)c) length 5 eq and (a\101c) 1 get 65 eq and check
+<414243> (ABC) eq <~87cURD]~> (Hello) eq and check
+(hello world) (o w) search { pop pop pop true } { pop false } ifelse check
+(hello) (he) anchorsearch { pop (llo) eq } { pop false } ifelse check
+(abcdef) 2 3 getinterval (cde) eq check
+6 string dup 0 (xyz) putinterval 0 3 getinterval (xyz) eq check
+42 10 string cvs (42) eq 255 16 10 string cvrs (FF) eq and check
+(123) cvi 123 eq (1.5) cvr 1.5 eq and 3.9 cvi 3 eq and check
+/name 10 string cvs (name) eq (name) cvn /name eq and check
+(12 /x {add}) token { exch pop 12 eq } { false } ifelse check
+% arrays and dictionaries
+[1 2 3] length 3 eq [1 [2 3] 4] 1 get 1 get 3 eq and check
+3 array dup 1 42 put 1 get 42 eq check
+[1 2 3] aload pop add add 6 eq check
+1 2 3 3 array astore 2 get 3 eq check
+[1 2 3 4 5] 1 3 getinterval aload pop add add 9 eq check
+5 dict begin /a 7 def a end 7 eq check
+/d 4 dict def d /k 9 put d /k get 9 eq d /k known and d /z known not and check
+d begin /k 10 store end d /k get 10 eq check
+/k where { pop false } { true } ifelse check
+/d where { /d get d eq } { false } ifelse check
+<< /x 1 /y 2 >> length 2 eq check
+d length 1 eq d maxlength 1 ge and check
+currentdict /d known check
+% types and attributes
+1 type /integertype eq 1.0 type /realtype eq and (s) type /stringtype eq and /n type /nametype eq and
+[] type /arraytype eq and {} type /arraytype eq and 1 dict type /dicttype eq and true type /booleantype eq and
+null type /nulltype eq and check
+{} xcheck [] xcheck not and /n cvx xcheck and (s) cvx cvlit xcheck not and check
+% save and restore bring the graphics state back
+0.5 setgray 3 setlinewidth /sv save def 5 setlinewidth 0.3 setgray sv restore currentlinewidth 3 eq currentgray 0.5 eq and 1 setlinewidth check
+gsave 3 3 scale 10 10 moveto grestore matrix currentmatrix 0 get matrix defaultmatrix 0 get eq check
+% matrices
+gsave 10 20 translate 0 0 transform grestore itransform 20 sub abs 1e-3 lt exch 10 sub abs 1e-3 lt and check
+[2 0 0 2 5 5] [1 0 0 1 1 1] matrix concatmatrix aload pop 6 eq exch 6 eq and 5 1 roll pop pop pop pop check
+1 0 [0 1 -1 0 0 0] dtransform 1 eq exch 0 eq and check
+[2 0 0 4 0 0] matrix invertmatrix 3 get 0.25 eq check
+% path queries
+newpath 10 20 moveto 30 40 lineto currentpoint 40 sub abs 1e-3 lt exch 30 sub abs 1e-3 lt and check
+newpath 10 20 moveto 30 40 lineto pathbbox 40 sub abs 1e-3 lt exch 30 sub abs 1e-3 lt and exch 20 sub abs 1e-3 lt and exch 10 sub abs 1e-3 lt and newpath check
+{ currentpoint } stopped check
+% the page device
+currentpagedevice /PageSize get aload pop 842 eq exch 595 eq and check
+% resources
+/CIDInit /ProcSet findresource type /dicttype eq check
+/Nope /ProcSet resourcestatus not check
+% files and filters
+currentfile 3 string readstring
+abc
+pop (abc) eq check
+currentfile 4 string readhexstring 41 42 43 44 pop (ABCD) eq check
+/f currentfile /ASCIIHexDecode filter def f 2 string readstring 4142 > pop (AB) eq check
+/f (87cURD]i,"Ebo80~>) /ASCII85Decode filter def f 12 string readstring pop (Hello World!) eq check
+showpage
+%%EOF

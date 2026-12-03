@@ -1,0 +1,1 @@
+crates/pdf_ps/tests/corpus/*.ps -text

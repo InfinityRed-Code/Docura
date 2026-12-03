@@ -1,0 +1,55 @@
+%!PS-Adobe-3.0
+%%Title: paths
+<< /PageSize [595 842] >> setpagedevice
+% Lines, curves, arcs, fill rules, line attributes, colours.
+2 setlinewidth
+50 780 moveto 250 780 lineto stroke
+0.8 0 0 setrgbcolor 6 setlinewidth 1 setlinecap
+50 760 moveto 250 760 lineto stroke
+0 0.5 0 setrgbcolor 2 setlinecap [12 6 2 6] 3 setdash
+50 740 moveto 250 740 lineto stroke
+[] 0 setdash 0 setlinecap
+0 0 0.8 setrgbcolor 8 setlinewidth
+0 setlinejoin 300 720 moveto 340 790 lineto 380 720 lineto stroke
+1 setlinejoin 400 720 moveto 440 790 lineto 480 720 lineto stroke
+2 setlinejoin 500 720 moveto 540 790 lineto 570 720 lineto stroke
+1 setlinewidth 0 setgray
+% Bezier curves and closepath
+newpath 50 600 moveto 100 700 200 700 250 600 curveto
+200 560 100 560 50 600 curveto closepath
+gsave 1 0.8 0.2 setrgbcolor fill grestore stroke
+% relative operators
+newpath 300 600 moveto 80 0 rlineto 0 60 rlineto -40 30 40 30 -80 -30 rcurveto closepath
+gsave 0.6 0.8 1 setrgbcolor fill grestore 2 setlinewidth stroke
+% arcs
+1 setlinewidth
+newpath 120 480 60 0 360 arc closepath 0.9 setgray fill
+0 setgray newpath 120 480 60 30 300 arc stroke
+newpath 300 480 60 300 30 arcn stroke
+newpath 420 440 moveto 480 440 480 520 30 arct 480 520 lineto stroke
+newpath 500 440 moveto 560 440 560 520 20 arcto 4 {pop} repeat 560 520 lineto stroke
+% non-zero winding against even-odd
+/star { newpath 0 50 moveto 4 { 144 rotate 0 50 lineto } repeat closepath } def
+gsave 120 330 translate star 0.2 0.4 0.8 setrgbcolor fill grestore
+gsave 300 330 translate star 0.2 0.4 0.8 setrgbcolor eofill grestore
+% other colour operators
+0 1 9 { /k exch def k 10 div 1 0.9 sethsbcolor 400 k 16 mul add 300 14 60 rectfill } for
+0 1 9 { /k exch def k 10 div setgray 400 k 16 mul add 370 14 20 rectfill } for
+0 1 9 { /k exch def k 10 div 0.2 0.5 0 setcmykcolor 400 k 16 mul add 395 14 20 rectfill } for
+/DeviceRGB setcolorspace 0.5 0.1 0.6 setcolor 400 420 156 10 rectfill
+/DeviceCMYK setcolorspace 0 0.8 0.9 0.1 setcolor 400 432 156 6 rectfill
+/DeviceGray setcolorspace 0.3 setcolor 400 440 156 4 rectfill
+% rectangles, rotation, uneven scale (the pen is an ellipse there)
+0 setgray
+50 180 100 60 rectstroke
+[170 180 40 60 220 180 40 60] rectfill
+gsave 330 210 translate 30 rotate -40 -25 80 50 rectstroke grestore
+gsave 470 210 translate 3 1 scale 4 setlinewidth newpath 0 0 20 0 360 arc stroke grestore
+gsave 50 80 translate 1 0.3 scale 10 setlinewidth [20 10] 0 setdash newpath 0 0 moveto 200 100 lineto stroke grestore
+% miter limit
+6 setlinewidth 1.5 setmiterlimit 0 setlinejoin
+newpath 320 60 moveto 360 140 lineto 400 60 lineto stroke
+10 setmiterlimit
+newpath 440 60 moveto 480 140 lineto 520 60 lineto stroke
+showpage
+%%EOF

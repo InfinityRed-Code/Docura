@@ -69,11 +69,18 @@ full inventory lives in [`docs/roadmap.md`](docs/roadmap.md).
   layer over the image, UI-driven language packs (`tessdata_fast`), image
   preprocessing (deskew / despeckle / contrast), batch OCR, and an auto-detect
   banner for text-less scans.
-- **Print to PDF.** Windows virtual printer (auto-installed PS class driver +
-  Ghostscript pipeline). Jobs dropped into a watched spool folder land back in
-  the reader automatically, as PDF/A when a default level is set. Optional
-  system-tray / autostart mode keeps the
-  spool watcher running in the background without an open window.
+- **Print to PDF, without Ghostscript.** The Windows virtual printer "Docura
+  PDF" delivers every print job as PostScript, and Docura converts it to PDF
+  with its own converter (`pdf_ps`, pure Rust): text stays searchable where
+  the font is installed on the computer, photographs keep their quality,
+  and nothing else has to be installed. The file is named after the print
+  job and opens right away, as PDF/A when a default level is set.
+  Ghostscript, if installed, can be chosen as converter instead and takes
+  over jobs the built-in one cannot process. The printer offers Letter and
+  A4 (larger formats need a driver package of our own, #31). Optional
+  system-tray / autostart mode keeps the spool watcher running in the
+  background without an open window. Scope, comparison with Ghostscript and
+  limits: `docs/replace-ghostscript.md`.
 - **3D PDFs.** 3D annotations with a U3D model (as written by Tekla, Allplan,
   MeshLab, LaTeX media9 and others) open in the page as an interactive view:
   orbit / pan / zoom, the file's saved views, render modes, lighting schemes,
@@ -108,6 +115,7 @@ crates/
   pdf_export         # PDF → Word/Excel/text/HTML export
   pdf_3d             # U3D (ECMA-363) decoder and writer for 3D annotations
   pdf_pdfa           # PDF → PDF/A (parts 1–4, all levels) without Ghostscript
+  pdf_ps             # PostScript → PDF for print jobs, without Ghostscript
 
 vendor/pdfium/       # Bundled PDFium binaries (per-target)
 docs/                # Architecture and roadmap
@@ -141,9 +149,9 @@ Full detail in [`docs/architecture.md`](docs/architecture.md).
 - Node.js LTS + pnpm
 - Git
 - Windows: MSVC C++ Build Tools + Windows SDK + WebView2 runtime
-- Ghostscript (optional — only the virtual printer needs it, to read print
-  jobs; PDF/A export is built in). The settings dialog detects it and links
-  to the installer.
+- Ghostscript (optional — nothing needs it. It is a second converter for the
+  virtual printer and the PDF/A export, offered in the settings while it is
+  installed, and the reference of the comparison tests in `crates/pdf_ps`).
 - veraPDF (optional — PDF/A conformance tests). `just pdfa-check` stages it
   with a portable Java runtime into `vendor/verapdf`.
 - Tesseract (OCR). The Windows installer bundles it (UB-Mannheim build with
@@ -212,7 +220,11 @@ saved signatures (`%APPDATA%\com.docura.pdf`), shortcuts, autostart and the
 virtual printer stay (the printer step only checks and repairs it). A running
 Docura PDF is closed after asking. The same version installs again in place
 (repair); an older version (downgrade) asks before it replaces a newer one.
-Ghostscript is only offered at the first installation.
+The "Docura PDF" printer keeps its driver ("Microsoft PS Class Driver"). A
+printer that a test build 1.4.90 switched to "Microsoft Print To PDF" is
+moved back by the setup, which notes that in
+`%ProgramData%\DocuraPDF\printer-setup.log`. The installer no longer asks
+for Ghostscript.
 
 Unattended: `"Docura PDF_<version>_x64-setup.exe" /S` updates or installs
 without any dialog and closes a running app without asking; add `/R` to start

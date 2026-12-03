@@ -13,8 +13,16 @@ export type PdfaEngineId = "builtin" | "ghostscript";
 export type PdfaNote = { code: string; detail: string };
 export type PdfaSaved = { label: string; engine: PdfaEngineId; notes: PdfaNote[] };
 
+/**
+ * The built-in converter is in use: always, unless Ghostscript was chosen
+ * as the fallback and is installed. Nothing depends on Ghostscript.
+ */
 export function isBuiltin(): boolean {
-  return state.pdfaEngine !== "ghostscript";
+  return effectiveEngine(state.pdfaEngine, state.gsInfo.available) === "builtin";
+}
+
+export function effectiveEngine(chosen: PdfaEngineId, ghostscriptAvailable: boolean): PdfaEngineId {
+  return chosen === "ghostscript" && ghostscriptAvailable ? "ghostscript" : "builtin";
 }
 
 /** <option> list for a level <select>; `off` adds the "plain PDF" entry. */

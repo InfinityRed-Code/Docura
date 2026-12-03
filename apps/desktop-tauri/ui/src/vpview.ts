@@ -1,0 +1,73 @@
+import type { VirtualPrinterInfo } from "./types";
+
+/** What Settings › Virtual printer shows for a printer status. */
+export type VirtualPrinterView = {
+  /** i18n key of the status line and whether it is good news. */
+  status: "vp.onlyWindows" | "vp.installed" | "vp.notInstalled" | "vp.needsRepair";
+  ok: boolean;
+  canInstall: boolean;
+  canUninstall: boolean;
+  /** Label of the install button: install, or repair a printer that is on another driver or port. */
+  installLabel: "btn.installPrinter" | "btn.repairPrinter";
+  /** i18n keys of the warnings to show. */
+  warnings: Array<"set.vpRepairHint" | "set.vpGsMissing">;
+  /**
+   * Ghostscript can be chosen as converter: while it is installed, or while
+   * it is what is chosen (so the select can show it).
+   */
+  ghostscriptSelectable: boolean;
+  /** Tell that Ghostscript is optional and where to get it. */
+  showGhostscriptHint: boolean;
+};
+
+/** Why a print job gave no PDF (`Failure` in vprinter.rs). */
+export type PrintJobFailure = "unreadable" | "builtin_without_ghostscript" | "both" | "ghostscript" | "not_written";
+
+/** The event "print-job-failed": why, and where the job file was kept. */
+export type PrintJobFailed = { reason: PrintJobFailure; kept: string | null };
+
+/**
+ * The message for a failed print job, as i18n keys with their parameters:
+ * that there is no PDF, why, and where the job file is. The technical
+ * cause stays in the log; the message is in the language of the interface.
+ */
+export function printJobFailedMessage(f: PrintJobFailed): Array<{ key: string; params?: Record<string, string> }> {
+  const reasons: Record<PrintJobFailure, string> = {
+    unreadable: "vp.fail.unreadable",
+    builtin_without_ghostscript: "vp.fail.builtinWithoutGs",
+    both: "vp.fail.both",
+    ghostscript: "vp.fail.ghostscript",
+    not_written: "vp.fail.notWritten",
+  };
+  return [
+    { key: "vp.fail.intro" },
+    { key: reasons[f.reason] ?? "vp.fail.unknown" },
+    f.kept ? { key: "vp.fail.kept", params: { path: f.kept } } : { key: "vp.fail.notKept" },
+  ];
+}
+
+export function virtualPrinterView(info: VirtualPrinterInfo): VirtualPrinterView {
+  if (!info.supported) {
+    return {
+      status: "vp.onlyWindows", ok: false, canInstall: false, canUninstall: false, installLabel: "btn.installPrinter", warnings: [],
+      ghostscriptSelectable: false, showGhostscriptHint: false,
+    };
+  }
+  // On another driver or port (a test build put it on "Microsoft Print To
+  // PDF"): installing again moves it back.
+  const repair = info.installed && info.needs_repair;
+  const warnings: VirtualPrinterView["warnings"] = [];
+  if (repair) warnings.push("set.vpRepairHint");
+  // Chosen but gone: the built-in converter does the work.
+  if (info.converter === "ghostscript" && !info.ghostscript_available) warnings.push("set.vpGsMissing");
+  return {
+    status: !info.installed ? "vp.notInstalled" : repair ? "vp.needsRepair" : "vp.installed",
+    ok: info.installed && !repair,
+    canInstall: !info.installed || repair,
+    canUninstall: info.installed,
+    installLabel: repair ? "btn.repairPrinter" : "btn.installPrinter",
+    warnings,
+    ghostscriptSelectable: info.ghostscript_available || info.converter === "ghostscript",
+    showGhostscriptHint: !info.ghostscript_available,
+  };
+}

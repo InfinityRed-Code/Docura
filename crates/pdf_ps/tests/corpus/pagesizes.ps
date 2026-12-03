@@ -1,0 +1,20 @@
+%!PS-Adobe-3.0
+%%Title: page sizes
+% One job, pages of different sizes: A4, A3, A0, a small custom size, A4
+% again, a page without a new setpagedevice, and a landscape sheet.
+/frame { % w h
+  /h exch def /w exch def
+  0.9 0.95 1 setrgbcolor 0 0 w h rectfill
+  0 0 0.6 setrgbcolor w 100 div setlinewidth
+  w 20 div dup w 10 div w exch sub h w 10 div sub rectstroke
+  0.8 0 0 setrgbcolor newpath 0 0 moveto w h lineto w 0 moveto 0 h lineto stroke
+  0 setgray w 4 div h 4 div w 8 div dup rectfill
+} def
+<< /PageSize [595 842] >> setpagedevice 595 842 frame showpage
+<< /PageSize [842 1191] >> setpagedevice 842 1191 frame showpage
+<< /PageSize [2384 3370] >> setpagedevice 2384 3370 frame showpage
+<< /PageSize [300.5 200.25] >> setpagedevice 300.5 200.25 frame showpage
+<< /PageSize [595 842] >> setpagedevice 595 842 frame showpage
+595 842 frame showpage
+<< /PageSize [1191 842] >> setpagedevice 1191 842 frame showpage
+%%EOF

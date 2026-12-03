@@ -43,6 +43,16 @@ pub fn set_engine(e: PdfaEngine) {
     *ENGINE.lock().unwrap() = e;
 }
 
+/// The converter to use for `chosen`: Ghostscript is a fallback that only
+/// counts while it is installed. Without it the built-in converter does
+/// the work, so that no export depends on Ghostscript.
+pub fn effective_engine(chosen: PdfaEngine, ghostscript_available: bool) -> PdfaEngine {
+    match chosen {
+        PdfaEngine::Ghostscript if ghostscript_available => PdfaEngine::Ghostscript,
+        _ => PdfaEngine::Builtin,
+    }
+}
+
 /// "Keep images lossless" (Settings › PDF/A export). Off by default: the
 /// built-in converter then stores photographs as JPEG.
 static IMAGES_LOSSLESS: AtomicBool = AtomicBool::new(false);
@@ -168,6 +178,11 @@ mod tests {
         assert_eq!(PdfaEngine::parse("builtin"), Some(PdfaEngine::Builtin));
         assert_eq!(PdfaEngine::parse("ghostscript").map(|e| e.id()), Some("ghostscript"));
         assert_eq!(PdfaEngine::parse("x"), None);
+        // Ghostscript only while it is installed.
+        assert_eq!(effective_engine(PdfaEngine::Ghostscript, true), PdfaEngine::Ghostscript);
+        assert_eq!(effective_engine(PdfaEngine::Ghostscript, false), PdfaEngine::Builtin);
+        assert_eq!(effective_engine(PdfaEngine::Builtin, true), PdfaEngine::Builtin);
+        assert_eq!(effective_engine(PdfaEngine::Builtin, false), PdfaEngine::Builtin);
         for l in &LEVEL_IDS[1..] {
             assert!(l.parse::<Level>().is_ok(), "{l}");
         }
