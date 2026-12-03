@@ -1,6 +1,8 @@
 # PRC-Modelle in 3D-PDFs interaktiv anzeigen (Issue #23)
 
-Stand: 2026-11-29, Basis `main` nach v1.4.0. Folgeauftrag zu #1 / PR #22
+Stand: 2026-12-03, Basis `main` nach PR #29 (`pdf_ps`). Abschnitt 1 ist die
+Machbarkeitsanalyse vom 2026-11-29, Abschnitt 2 der umgesetzte Stand (PR #32,
+Teil von #23). Folgeauftrag zu #1 / PR #22
 (U3D anzeigen, Modelle einfügen). Vorentscheidungen des Owners: **nur lesen
 und anzeigen**; eingefügte Modelle bleiben U3D. Hintergrund zu 3D in PDF und
 zur U3D-Pipeline: [`3d-pdf-plan.md`](3d-pdf-plan.md).
@@ -79,10 +81,15 @@ großem Stack, Fuzz-Test mit abgeschnittenen und verfälschten Dateien.
 
 | Herkunft | Inhalt | Im Repository? |
 |---|---|---|
-| Selbst erzeugt mit Asymptote (`.asy`-Quellen von uns) | Dreiecksnetze mit Farben, Baugruppe mit mehreren Teilen, Flächen als reine exakte Geometrie (für „Poster + Hinweis“) | ja, klein, mit Quelle |
-| Selbst erzeugt mit dem Writer von `prc` (Tests) | gezielte Fälle: Fächer/Streifen, Stile je Fläche, Instanzen, kaputte Indizes | ja |
-| `ralovich/prc-db`: 617 PRC-Streams aus öffentlich auffindbaren 3D-PDFs (PDF3D-, Tetra4D-, PROSTEP-, SimLab-Beispiele, wissenschaftliche Beilagen) | echte CAD-Exporte, alle Tessellierungsarten | **nein** (ohne Lizenzangabe); lokal unter `%LOCALAPPDATA%\docura-prc-samples\prc-db`, Tests laufen dagegen, wenn `DOCURA_PRC_SAMPLES` gesetzt ist |
-| Beispiel-PDFs der PDF Association / von Tech Soft 3D (öffentliche Downloads) | komplette 3D-PDFs für den Vergleich mit Acrobat | nein, nur lokal |
+| `ralovich/prc-db`: 617 PRC-Streams aus öffentlich auffindbaren 3D-PDFs (PDF3D-, Tetra4D-, PROSTEP-, SimLab-Beispiele, wissenschaftliche Beilagen) | echte CAD-Exporte, alle Tessellierungsarten | **nein** (ohne Lizenzangabe); lokal unter `%LOCALAPPDATA%\docura-prc-samples\prc-db\prcs`, Tests laufen dagegen, wenn `DOCURA_PRC_SAMPLES` gesetzt ist |
+| Test-PDFs aus diesen Streams: `cargo run -p pdf_mutate --example make_3d_samples -- <out> <datei.prc>…` packt jeden Stream unverändert in eine 3D-Annotation (ohne Ansichten, Aktivierung beim Öffnen der Seite, schlichtes Poster) | Gegenprüfung in der App und in Acrobat | nein, nur lokal (Inhalt wie oben ohne Lizenz) |
+
+Geplant waren außerdem eigene kleine PRC-Dateien im Repository (mit
+Asymptote oder dem Writer von `prc`). Darauf wurde verzichtet: Asymptote ist
+nicht installiert, `prc` schreibt keine vollständigen Dateien, und ein
+eigener Writer gehört nicht zum Auftrag (nur lesen). Die Tests ohne Korpus
+prüfen deshalb nur Fehlerfälle (kein PRC, zufällige Daten); die
+Referenzzahlen laufen mit `DOCURA_PRC_SAMPLES` gegen den lokalen Korpus.
 
 ### 1.6 Plan
 
@@ -124,7 +131,7 @@ großem Stack, Fuzz-Test mit abgeschnittenen und verfälschten Dateien.
   nicht gezahlter Gebühren erloschen. Bitte bei Bedarf selbst prüfen; der
   Dekompressor ist ein abgegrenztes Modul und ließe sich abschalten.
 
-## 2. Stand der Umsetzung (2026-12-01)
+## 2. Stand der Umsetzung (2026-12-03)
 
 ### 2.1 Normale Tessellierung
 
@@ -187,18 +194,100 @@ Toleranzen von der Ebene ab, keines mehr.
 
 ### 2.4 Wie viele Modelle interaktiv werden
 
-Zwei Varianten zur Wahl des Owners:
+**Entscheidung des Owners: Variante A.** Ein Modell wird ganz oder gar
+nicht angezeigt. Besteht ein komprimiertes Netz eines Modells die Prüfung
+nicht, bleibt das ganze Modell bei Poster + Hinweis mit Grund; es gibt keine
+Teilmodelle.
 
-- **A**: Besteht ein komprimiertes Netz eines Modells die Prüfung nicht,
-  bleibt das ganze Modell bei Poster + Hinweis.
-- **B**: Das Modell wird ohne die nicht bestandenen Körper angezeigt; ein
-  Hinweis nennt, wie viele Körper fehlen. Besteht kein Körper, bleibt es
-  bei Poster + Hinweis.
+Zum Vergleich gemessen wurde auch Variante **B** (Modell ohne die nicht
+bestandenen Körper, Hinweis „n Körper werden nicht angezeigt“). Der Weg
+dafür bleibt im Code, weil er nichts kostet (eine Bedingung in
+`pdf_3d::prc::scene`, `LoadOptions { partial }`, Konstante
+`PRC_PARTIAL = false` in `apps/desktop-tauri/src-tauri/src/threed.rs`,
+Entwicklerwerkzeug `prc_stats --partial`); ausgeliefert wird A.
 
-| | Dateien | A interaktiv | B interaktiv |
+| lokale Beispiel-Streams | Dateien | **A interaktiv (ausgeliefert)** | B interaktiv (nur gemessen) |
 |---|---|---|---|
+| nur normale Tessellierung | 404 | 404 | 404 |
 | mit komprimierter Tessellierung | 166 | 5 | 63 (5 vollständig, 58 mit fehlenden Körpern; Median 47 % der Körper fehlen) |
-| alle Beispiel-Streams | 617 | 409 | 467 |
+| nur exakte CAD-Geometrie | 43 | 0 | 0 |
+| leer | 4 | 0 | 0 |
+| **alle** | **617** | **409** | 467 |
 
-Die übrigen Dateien der 617: 43 nur exakte CAD-Geometrie, 4 leer (immer
-Poster + Hinweis).
+Nachgemessen am 2026-12-03 nach dem Merge von `main` mit
+`cargo run --release -p pdf_3d --example prc_stats -- <korpus>`: 409 `ok`,
+161 `compressed-unverified`, 43 `exact-geometry-only`, 4 `empty`.
+
+Die fünf komprimierten Modelle, die vollständig bestehen:
+`a3drtemplate_01.stream-26` (Würfel, 12 Dreiecke) und vier Streams aus
+`davidgbarnes-submitted-version` (10 bis 10 958 Dreiecke, teils gemischt mit
+normaler Tessellierung).
+
+### 2.5 Anzeige in der App
+
+- PRC wird wie U3D behandelt: Badge „3D“, Aktivierung per Klick oder beim
+  Öffnen der Seite (`/3DA /A /PO`, `/PV`), derselbe Viewer mit Modellbaum,
+  Ansichten aus `/VA`, Render-Modi, Beleuchtung, Projektion, Schnitt,
+  Vollbild und „3D-Daten speichern…“. Ohne `/VA` gilt die Standardkamera
+  des Viewers („Modellansicht“); PRC-interne Ansichten werden nicht gelesen.
+- Kann ein PRC-Modell nicht angezeigt werden, liefert `load_3d_scene` den
+  Fehler `prc-unavailable:<code>:<details>`. Das Poster bleibt, das Badge
+  heißt „3D · PRC“, Tooltip, Statuszeile und der Hinweis beim Klick nennen
+  den Grund und bieten „3D-Daten speichern…“ an:
+
+| Code | Deutsch | Englisch |
+|---|---|---|
+| `compressed-unverified` | seine hochkomprimierte Geometrie ließ sich nicht zuverlässig dekodieren | its highly compressed geometry could not be decoded reliably |
+| `exact-geometry-only` | es enthält nur exakte CAD-Geometrie, kein Dreiecksnetz | it contains only exact CAD geometry, no triangle mesh |
+| `empty` | das Modell enthält keine Flächen | the model contains no surfaces |
+| `damaged` | die Daten sind beschädigt | the data is damaged |
+| `too-large` | das Modell ist zu groß | the model is too large |
+| `not-prc` | die Daten sind kein PRC-Modell | the data is not a PRC model |
+
+  Satz drumherum (de): „Dieses PRC-3D-Modell kann nicht interaktiv angezeigt
+  werden: {Grund}. Das Vorschaubild bleibt sichtbar; die 3D-Daten lassen
+  sich speichern und in einem CAD-Viewer öffnen.“
+- Namen im Modellbaum: PRC-Writer speichern UTF-8, der Parser liefert ein
+  Zeichen je Byte. `scene::utf8_name` setzt gültiges UTF-8 wieder zusammen
+  („Volumenkörper1“ statt „VolumenkÃ¶rper1“, gefunden bei der Gegenprüfung);
+  anderes (z. B. Latin-1) bleibt, wie gelesen.
+
+### 2.6 Gegenprüfung
+
+In der Entwickler-App (per CDP gesteuert, Screenshots unter
+`C:\Users\localadmin\Documents\rustpdf-evidence\issue-23\docura\`) mit Test-PDFs
+aus `make_3d_samples`:
+
+| Fall | Datei | Ergebnis |
+|---|---|---|
+| normale Tessellierung | `KA1686-3D.stream-77` | angezeigt, 7 572 Dreiecke; Modellbaum: Baugruppe mit Unterbaugruppe und 5 Teilen mit je einem Körper; Standardkamera |
+| komprimiert, besteht | `davidgbarnes-submitted-version.stream-90`, `a3drtemplate_01.stream-26` | angezeigt, 10 958 bzw. 12 Dreiecke, keine zerrissene Geometrie |
+| komprimiert, besteht nicht | `3D-PDF-Sample-Gear-Box.stream-48` | Poster + Hinweis, Grund auf Deutsch und Englisch |
+| nur exakte Geometrie | `301-105-pro-i` | Poster + Hinweis, Grund auf Deutsch und Englisch |
+| U3D (Regression) | `orientation.pdf`, `building.pdf` (eigene Testdateien) | unverändert angezeigt (48 bzw. 7 680 Dreiecke) |
+
+Gegenprüfung in Adobe Acrobat: steht aus (siehe PR #32).
+
+### 2.7 Tests
+
+- `cargo test --workspace`: grün (2026-12-03, nach dem Merge von `main`).
+- `crates/pdf_3d`: Unit-Tests für Bitbreiten, Koordinatensystem, berechnete
+  Normalen, Aufteilung nach Stil und UTF-8-Namen; `tests/prc_samples.rs`:
+  beschädigte/zufällige Eingaben ohne Panik; mit `DOCURA_PRC_SAMPLES`
+  Referenzzahlen ausgewählter Dateien (Dreiecke/Instanzen bzw.
+  Fehlercode), Variante B, abgeschnittene und verfälschte Dateien; zusätzlich mit `DOCURA_PRC_SAMPLES_ALL` alle 617
+  (mindestens 400 laden, keine Panik).
+- UI: `tsc --noEmit`, `pnpm test` (36), `pnpm test:browser` (20, 3D-Viewer
+  gegen Acrobat-Referenzbilder, U3D) grün.
+
+### 2.8 Was offen bleibt (Issue #23 bleibt offen)
+
+- Der Rest der hochkomprimierten Tessellierung: 161 der 166 Dateien bleiben
+  bei Poster + Hinweis, solange ihre Netze die Prüfung nicht bestehen
+  (Ursache in 2.2). Keine weitere Dekodierer-Forschung in diesem PR.
+- Nur exakte CAD-Geometrie (B-Rep/NURBS) bräuchte einen eigenen
+  Tessellierer.
+- Nicht gelesen: PRC-interne Ansichten und Kameras, Drahtgeometrie
+  (`TESS_3D_Wire`), PMI/Markups, Texturen (Warnung „textures are not
+  shown“), Linienstile, Animation.
+- PRC schreiben ist nicht vorgesehen.

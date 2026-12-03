@@ -11,6 +11,31 @@ scope each tag landed.
 
 ## [Unreleased]
 
+### Added
+- **3D PDFs: PRC models are shown (part of #23).** A 3D annotation with a
+  PRC model (the format CAD exporters write) now opens in the same 3D view
+  as U3D: model tree with assemblies, parts and bodies, the file's saved
+  views, render modes, lighting schemes, projection, section plane,
+  fullscreen and "Save 3D data…". Read are the product structure,
+  transforms, visibility, colours and materials, plain tessellation
+  (triangles, fans, strips) and highly compressed tessellation where the
+  decoded mesh passes a strict check against what the file itself stores.
+  A model is shown completely or not at all: when one of its compressed
+  meshes fails that check, or the model holds only exact CAD geometry
+  (B-rep without a triangle mesh), is empty, damaged or too large, the
+  poster stays and the hint names the reason. Of 617 PRC models from public
+  3D PDFs, 409 are shown: all 404 with plain tessellation and 5 of the 166
+  with highly compressed tessellation (the rest of #23 stays open).
+
+### Third-party
+- `prc` 0.3.0 by Kristóf Ralovich (MIT), the PRC parser, vendored with small
+  changes under `vendor/prc` (list in `vendor/prc/VENDORED.md`); license
+  text installed as `licenses/3d/prc-LICENSE.txt`. The decoder for highly
+  compressed tessellation is Docura's own, written from the public PRC
+  working draft (ISO/TC171/SC2 N570) and US patent 8,207,965 (listed as
+  expired on Google Patents); the cargo feature `prc-compressed-tess` of
+  `pdf_3d` leaves it out.
+
 ### Changed
 - **Nothing needs Ghostscript any more (#2).** The virtual printer "Docura
   PDF" keeps its driver, but the PostScript it delivers is now converted to
