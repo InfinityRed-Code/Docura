@@ -36,6 +36,30 @@ scope each tag landed.
   expired on Google Patents); the cargo feature `prc-compressed-tess` of
   `pdf_3d` leaves it out.
 
+## [1.5.0] — 2026-12-03
+
+Printing to "Docura PDF" no longer needs Ghostscript: Docura converts the
+print job itself (#2). Form fields scale with the page (#28).
+
+For users, in short:
+- **Printing to "Docura PDF" works without Ghostscript (#2).** Docura's own
+  converter turns the print job into a PDF, faster than Ghostscript did.
+- **Text in printed PDFs is searchable** and can be copied when the font is
+  installed on the computer.
+- **The file is named after the print job**, for example
+  `Rechnung 4711.pdf` instead of `printed-<number>.pdf`.
+- **Ghostscript remains an optional fallback.** When it is installed it can
+  be chosen as the converter, and it takes over a job the built-in converter
+  cannot process.
+- **The installer no longer asks for Ghostscript.** An installed "Docura
+  PDF" printer is moved over to the new version as it is; one that the test
+  build 1.4.90 had switched to "Microsoft Print To PDF" is moved back to its
+  PostScript driver.
+- **Paper sizes above A4 still land on A4 or Letter.** The printer offers
+  only these two until it gets a driver package of its own (#31).
+- **Form fields scale with the page (#28)**: their text follows zoom and
+  rotation and matches the document.
+
 ### Changed
 - **Nothing needs Ghostscript any more (#2).** The virtual printer "Docura
   PDF" keeps its driver, but the PostScript it delivers is now converted to
