@@ -59,6 +59,8 @@ class DomRefs {
   vpPathRowEl!: HTMLDivElement;
   vpOutRowEl!: HTMLDivElement;
   vpWarnEl!: HTMLDivElement;
+  vpConverterEl!: HTMLSelectElement;
+  vpGsHintEl!: HTMLDivElement;
   vpInstallBtn!: HTMLButtonElement;
   vpUninstallBtn!: HTMLButtonElement;
   vpOpenFolderBtn!: HTMLButtonElement;
@@ -136,6 +138,8 @@ export function initDom() {
   dom.vpPathRowEl = document.getElementById("vpPathRow") as HTMLDivElement;
   dom.vpOutRowEl = document.getElementById("vpOutRow") as HTMLDivElement;
   dom.vpWarnEl = document.getElementById("vpWarn") as HTMLDivElement;
+  dom.vpConverterEl = document.getElementById("vpConverter") as HTMLSelectElement;
+  dom.vpGsHintEl = document.getElementById("vpGsHint") as HTMLDivElement;
   dom.vpInstallBtn = document.getElementById("vpInstallBtn") as HTMLButtonElement;
   dom.vpUninstallBtn = document.getElementById("vpUninstallBtn") as HTMLButtonElement;
   dom.vpOpenFolderBtn = document.getElementById("vpOpenFolderBtn") as HTMLButtonElement;

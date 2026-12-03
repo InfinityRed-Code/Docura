@@ -1,0 +1,63 @@
+%!PS-Adobe-3.0
+%%Title: clip
+<< /PageSize [595 842] >> setpagedevice
+/stripes { 0 8 600 { /y exch def 0 y moveto 600 y lineto } for 3 setlinewidth stroke } def
+/hatch { gsave 0.7 0.1 0.1 setrgbcolor stripes grestore } def
+% a clip, and a clip inside it
+gsave
+  newpath 150 680 100 0 360 arc clip newpath
+  hatch
+  gsave
+    newpath 150 680 moveto 300 680 lineto 300 800 lineto 150 800 lineto closepath clip newpath
+    0 0 0.8 setrgbcolor 0 0 600 842 rectfill
+  grestore
+  % outside the inner clip again
+  0 0.6 0 setrgbcolor 60 640 80 20 rectfill
+grestore
+% no clip now
+0 setgray 300 760 100 20 rectfill
+% even-odd clip: a frame
+gsave
+  newpath 350 580 moveto 550 580 lineto 550 730 lineto 350 730 lineto closepath
+  400 620 moveto 500 620 lineto 500 690 lineto 400 690 lineto closepath
+  eoclip newpath
+  0.1 0.5 0.6 setrgbcolor 0 0 600 842 rectfill
+grestore
+% rectclip, clipsave / cliprestore
+gsave
+  50 420 200 120 rectclip
+  0.9 0.9 0.5 setrgbcolor 0 0 600 842 rectfill
+  clipsave
+    100 440 60 200 rectclip
+    0.3 0.3 0.3 setrgbcolor 0 0 600 842 rectfill
+  cliprestore
+  0.8 0.2 0.5 setrgbcolor 180 430 300 30 rectfill
+grestore
+% initclip inside gsave, and the clip coming back with grestore
+gsave
+  300 420 100 100 rectclip
+  0.2 0.6 0.9 setrgbcolor 0 0 600 842 rectfill
+  gsave initclip 0.9 0.5 0.1 setrgbcolor 420 440 100 40 rectfill grestore
+  0.1 0.1 0.1 setrgbcolor 380 500 100 40 rectfill
+grestore
+% a clip that makes painting disappear entirely
+gsave 50 50 10 10 rectclip 0 setgray 200 200 100 100 rectfill grestore
+% clip with several rectangles
+gsave
+  [60 250 60 100 140 250 60 100 220 250 60 100] rectclip
+  hatch
+grestore
+% clippath as a path
+gsave
+  340 240 200 120 rectclip
+  clippath 0.85 setgray fill
+  clippath 0 setgray 6 setlinewidth stroke
+grestore
+% the clip stays over save and restore
+/sv save def
+  newpath 100 120 moveto 500 120 lineto 300 220 lineto closepath clip newpath
+  0.4 0.2 0.7 setrgbcolor 0 0 600 842 rectfill
+sv restore
+0 setgray 100 90 400 10 rectfill
+showpage
+%%EOF

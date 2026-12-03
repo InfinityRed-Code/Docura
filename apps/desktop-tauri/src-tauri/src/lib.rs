@@ -10,6 +10,7 @@ mod ocr;
 mod threed;
 mod pdfa;
 mod update;
+mod jobnames;
 mod vprinter;
 
 use pdf_cache::{CacheKey, CachedImage, RenderCache};
@@ -2855,6 +2856,16 @@ struct PdfaArgs {
     lang: Option<String>,
 }
 
+/// Whether to convert with the built-in converter: always, unless the
+/// Ghostscript fallback was chosen and Ghostscript is installed.
+async fn use_builtin_pdfa() -> bool {
+    if pdfa::engine() == pdfa::PdfaEngine::Builtin {
+        return true;
+    }
+    let available = check_ghostscript().await.available;
+    pdfa::effective_engine(pdfa::engine(), available) == pdfa::PdfaEngine::Builtin
+}
+
 pub(crate) fn pdfa_flags_for(level: &str) -> Result<(&'static str, &'static str), String> {
     pdfa_flags(level)
 }
@@ -2888,7 +2899,7 @@ async fn save_as_pdfa(
     document: DocumentId,
     args: PdfaArgs,
 ) -> Result<pdfa::PdfaSaved, String> {
-    if pdfa::engine() == pdfa::PdfaEngine::Builtin {
+    if use_builtin_pdfa().await {
         let engine = state.engine.clone();
         let bytes = tokio::task::spawn_blocking(move || plain_document_bytes(&engine, document))
             .await
@@ -2980,7 +2991,7 @@ async fn convert_files_to_pdfa(
     if paths.is_empty() {
         return Err("convert_files_to_pdfa: no input files".into());
     }
-    if pdfa::engine() == pdfa::PdfaEngine::Builtin {
+    if use_builtin_pdfa().await {
         let dir_str = out_dir.clone();
         return tokio::task::spawn_blocking(move || -> Result<ConvertResult, String> {
             let t = std::time::Instant::now();
@@ -3585,6 +3596,10 @@ struct PersistedSettings {
     /// `"builtin"` (default) or `"ghostscript"` (previous converter).
     #[serde(default)]
     pdfa_engine: Option<String>,
+    /// What converts the PostScript of the virtual printer to PDF:
+    /// `"builtin"` (default) or `"ghostscript"`, see vprinter.rs.
+    #[serde(default)]
+    vprinter_converter: Option<String>,
     /// "Keep images lossless": the built-in converter leaves photographs as
     /// they are instead of storing them as JPEG. Off by default.
     #[serde(default)]
@@ -3655,6 +3670,30 @@ fn set_default_pdfa(state: tauri::State<'_, AppState>, level: String) -> Result<
     s.default_pdfa_level = Some(level.clone());
     save_settings(cfg, &s).map_err(|e| e.to_string())?;
     vprinter::set_pdfa_default(pdfa_pref_from_settings(&s));
+    Ok(())
+}
+
+fn vprinter_converter_from_settings(s: &PersistedSettings) -> vprinter::Converter {
+    s.vprinter_converter.as_deref().and_then(vprinter::Converter::parse).unwrap_or(vprinter::DEFAULT_CONVERTER)
+}
+
+#[tauri::command]
+fn get_vprinter_converter() -> String {
+    vprinter::converter().id().to_string()
+}
+
+/// Choose what converts print jobs to PDF. Takes effect with the next job.
+#[tauri::command]
+fn set_vprinter_converter(state: tauri::State<'_, AppState>, converter: String) -> Result<(), String> {
+    let c = vprinter::Converter::parse(&converter).ok_or_else(|| format!("invalid converter: {converter}"))?;
+    let guard = state.settings_path.lock();
+    let Some(cfg) = guard.as_ref() else {
+        return Err("settings path unavailable".into());
+    };
+    let mut s = load_settings(cfg);
+    s.vprinter_converter = Some(c.id().to_string());
+    save_settings(cfg, &s).map_err(|e| e.to_string())?;
+    vprinter::set_converter(c);
     Ok(())
 }
 
@@ -3881,6 +3920,7 @@ pub fn run() {
                 migrate_legacy_config(path);
                 let s = load_settings(path);
                 vprinter::set_pdfa_default(pdfa_pref_from_settings(&s));
+                vprinter::set_converter(vprinter_converter_from_settings(&s));
                 pdfa::set_engine(pdfa_engine_from_settings(&s));
                 pdfa::set_images_lossless(s.pdfa_images_lossless);
                 // Apply the persisted render-cache budget over the default.
@@ -4021,6 +4061,8 @@ pub fn run() {
             get_default_pdfa,
             get_pdfa_engine,
             set_pdfa_engine,
+            get_vprinter_converter,
+            set_vprinter_converter,
             get_pdfa_images_lossless,
             set_pdfa_images_lossless,
             set_default_pdfa,

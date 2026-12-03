@@ -31,7 +31,33 @@ pub fn random_id(seed: &[u8]) -> Vec<u8> {
 pub fn save(ctx: &mut Ctx) -> Result<Vec<u8>> {
     let level = ctx.level;
     let doc = &mut ctx.doc;
+    tidy(doc, ctx.source);
 
+    let mut out = Vec::new();
+    write_document(doc, level, &mut out)?;
+    if level.allows_object_streams() {
+        // lopdf bumps the header for object streams; restore the level's.
+        fix_header(&mut out, level.pdf_version());
+    }
+    out.push(b'\n');
+    Ok(out)
+}
+
+/// Serialise a document that is not PDF/A: PDF 1.7 with object and
+/// cross-reference streams, unreferenced objects left out.
+pub fn save_plain(doc: &mut Document, source: &[u8]) -> Result<Vec<u8>> {
+    tidy(doc, source);
+    doc.version = "1.7".to_string();
+    doc.binary_mark = vec![0xE2, 0xE3, 0xCF, 0xD3];
+    let mut out = Vec::new();
+    write_packed(doc, &mut out)?;
+    fix_header(&mut out, "1.7");
+    out.push(b'\n');
+    Ok(out)
+}
+
+/// Trailer, object numbers and stream lengths as every output needs them.
+fn tidy(doc: &mut Document, source: &[u8]) {
     // Trailer: /ID (keep the permanent part), no /Encrypt.
     let first = match doc.trailer.get(b"ID") {
         Ok(Object::Array(a)) => match a.first() {
@@ -40,7 +66,7 @@ pub fn save(ctx: &mut Ctx) -> Result<Vec<u8>> {
         },
         _ => None,
     };
-    let seed = ctx.source.get(..ctx.source.len().min(4096)).unwrap_or(&[]);
+    let seed = source.get(..source.len().min(4096)).unwrap_or(&[]);
     let first = first.unwrap_or_else(|| random_id(seed));
     let second = random_id(&first);
     doc.trailer.set(
@@ -63,15 +89,6 @@ pub fn save(ctx: &mut Ctx) -> Result<Vec<u8>> {
             s.allows_compression = false;
         }
     }
-
-    let mut out = Vec::new();
-    write_document(doc, level, &mut out)?;
-    if level.allows_object_streams() {
-        // lopdf bumps the header for object streams; restore the level's.
-        fix_header(&mut out, level.pdf_version());
-    }
-    out.push(b'\n');
-    Ok(out)
 }
 
 /// Serialise `doc` in the file structure of `level` (classic
@@ -81,17 +98,21 @@ fn write_document<W: std::io::Write>(doc: &mut Document, level: Level, out: &mut
     doc.version = level.pdf_version().to_string();
     doc.binary_mark = vec![0xE2, 0xE3, 0xCF, 0xD3];
     if level.allows_object_streams() {
-        // One object stream for everything: lopdf 0.38 only lists the first
-        // object stream in the cross-reference stream, so a second one
-        // (more than 100 objects by default) would leave its objects
-        // unreachable for strict readers.
-        let opts = SaveOptions::builder().use_object_streams(true).use_xref_streams(true).max_objects_per_stream(usize::MAX).compression_level(6).build();
-        doc.save_with_options(out, opts).map_err(|e| PdfaError::Write(e.to_string()))?;
+        write_packed(doc, out)?;
     } else {
         doc.reference_table.cross_reference_type = XrefType::CrossReferenceTable;
         doc.save_to(out).map_err(|e| PdfaError::Write(e.to_string()))?;
     }
     Ok(())
+}
+
+/// Object and cross-reference streams. One object stream for everything:
+/// lopdf 0.38 only lists the first object stream in the cross-reference
+/// stream, so a second one (more than 100 objects by default) would leave
+/// its objects unreachable for strict readers.
+fn write_packed<W: std::io::Write>(doc: &mut Document, out: &mut W) -> Result<()> {
+    let opts = SaveOptions::builder().use_object_streams(true).use_xref_streams(true).max_objects_per_stream(usize::MAX).compression_level(6).build();
+    doc.save_with_options(out, opts).map_err(|e| PdfaError::Write(e.to_string()))
 }
 
 fn fix_header(out: &mut [u8], version: &str) {

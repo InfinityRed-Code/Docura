@@ -17,6 +17,7 @@ parking_lot = "0.12"
 lopdf = { workspace = true }
 flate2 = "1"
 ttf-parser = "0.25"
+unicode-normalization = "0.1"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = [

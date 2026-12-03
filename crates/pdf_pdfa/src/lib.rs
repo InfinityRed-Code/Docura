@@ -30,6 +30,7 @@ mod level;
 mod oc;
 mod pagebox;
 mod prepare;
+mod reduce;
 mod spot;
 mod tagging;
 mod util;
@@ -51,6 +52,7 @@ use lopdf::Document;
 
 pub use images::{psnr, ssim, Similarity, JPEG_QUALITIES, PSNR_MIN, SSIM_MIN};
 pub use level::{AttachmentPolicy, Conformance, Level, ALL_LEVELS};
+pub use reduce::{reduce, ReduceOptions, Reduced};
 
 /// A rendered page for the fallback paths.
 #[derive(Clone, Debug)]

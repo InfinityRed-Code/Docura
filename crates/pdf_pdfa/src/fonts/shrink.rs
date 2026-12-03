@@ -122,20 +122,96 @@ fn collect(doc: &Document, uses: &BTreeMap<ObjectId, FontUse>, original: &BTreeS
 }
 
 pub fn run(ctx: &mut Ctx, uses: &BTreeMap<ObjectId, FontUse>, original: &BTreeSet<ObjectId>) {
-    let files = collect(&ctx.doc, uses, original);
+    let (count, saved) = reduce_all(&mut ctx.doc, uses, original);
+    if count > 0 {
+        ctx.report.note("fonts_reduced", format!("{count} ({saved} bytes)"));
+    }
+}
+
+/// Reduce every program in `original` whose uses are all known. Returns
+/// how many programs got smaller and by how many bytes in total.
+pub fn reduce_all(doc: &mut Document, uses: &BTreeMap<ObjectId, FontUse>, original: &BTreeSet<ObjectId>) -> (usize, usize) {
+    let files = collect(doc, uses, original);
     let mut saved = 0usize;
     let mut count = 0usize;
     for (file, info) in &files {
         if info.unknown_use {
             continue;
         }
-        if let Some(bytes) = shrink_file(&mut ctx.doc, *file, info, uses) {
+        if let Some(bytes) = shrink_file(doc, *file, info, uses) {
             saved += bytes;
             count += 1;
         }
     }
-    if count > 0 {
-        ctx.report.note("fonts_reduced", format!("{count} ({saved} bytes)"));
+    (count, saved)
+}
+
+/// Make the CIDFont and font descriptor dictionaries that sit directly
+/// inside a font dictionary objects of their own.
+///
+/// ISO 32000 asks for an indirect reference to the font descriptor, and
+/// the passes here address both by object number. "Microsoft Print To PDF"
+/// writes them inline (`/DescendantFonts [ << … /FontDescriptor << … >> >> ]`),
+/// which kept its fonts from being reduced at all.
+pub fn hoist_inline(doc: &mut Document) {
+    // Descendant fonts first: their descriptors are found in the second
+    // round, as part of the new objects.
+    for key in [b"DescendantFonts".as_slice(), b"FontDescriptor"] {
+        let ids: Vec<ObjectId> = doc
+            .objects
+            .iter()
+            .filter(|(_, o)| matches!(o, Object::Dictionary(d) if is_font(d) && inline_part(doc, d, key).is_some()))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in ids {
+            let Some(Object::Dictionary(d)) = doc.objects.get(&id) else { continue };
+            let Some(part) = inline_part(doc, d, key).cloned() else { continue };
+            let array = match d.get(key) {
+                Ok(Object::Reference(a)) => Some(*a),
+                _ => None,
+            };
+            let new = doc.add_object(part);
+            if key == b"FontDescriptor" {
+                if let Some(d) = dict_mut(doc, id) {
+                    d.set(key, new);
+                }
+                continue;
+            }
+            // The array of descendant fonts may be an object itself.
+            let list = match array {
+                Some(a) => match doc.objects.get_mut(&a) {
+                    Some(Object::Array(list)) => Some(list),
+                    _ => None,
+                },
+                None => match dict_mut(doc, id).and_then(|d| d.get_mut(key).ok()) {
+                    Some(Object::Array(list)) => Some(list),
+                    _ => None,
+                },
+            };
+            if let Some(first) = list.and_then(|l| l.first_mut()) {
+                *first = Object::Reference(new);
+            }
+        }
+    }
+}
+
+fn is_font(d: &Dictionary) -> bool {
+    matches!(subtype(d), b"Type0" | b"TrueType" | b"Type1" | b"MMType1" | b"CIDFontType0" | b"CIDFontType2")
+}
+
+/// The dictionary written directly under `key` (`FontDescriptor`, or the
+/// first of `DescendantFonts`), if there is one.
+fn inline_part<'a>(doc: &'a Document, d: &'a Dictionary, key: &[u8]) -> Option<&'a Dictionary> {
+    let direct = match d.get(key).ok()? {
+        o if key == b"FontDescriptor" => o,
+        o => match deref(doc, o) {
+            Object::Array(a) => a.first()?,
+            _ => return None,
+        },
+    };
+    match direct {
+        Object::Dictionary(part) => Some(part),
+        _ => None,
     }
 }
 

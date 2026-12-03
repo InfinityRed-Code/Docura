@@ -12,6 +12,7 @@ members = [
     "crates/pdf_fonts",
     "crates/pdf_3d",
     "crates/pdf_pdfa",
+    "crates/pdf_ps",
     "apps/desktop-tauri/src-tauri",
 ]
 
@@ -38,6 +39,7 @@ pdf_types = { path = "crates/pdf_types" }
 pdf_core = { path = "crates/pdf_core" }
 pdf_pdfium = { path = "crates/pdf_pdfium" }
 pdf_services = { path = "crates/pdf_services" }
+pdf_ps = { path = "crates/pdf_ps" }
 pdf_cache = { path = "crates/pdf_cache" }
 pdf_mutate = { path = "crates/pdf_mutate" }
 pdf_sign = { path = "crates/pdf_sign" }

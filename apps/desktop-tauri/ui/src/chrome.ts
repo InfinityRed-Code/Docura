@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { PDFA_LEVELS, isBuiltin, pdfaErrorText, pdfaLang, pdfaNotesText, syncLevelSelect, type PdfaSaved } from "./pdfa";
 import { listen } from "@tauri-apps/api/event";
-import { save } from "@tauri-apps/plugin-dialog";
+import { message, save } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { enable as enableAutostart, disable as disableAutostart, isEnabled } from "@tauri-apps/plugin-autostart";
 import type {
@@ -9,6 +9,7 @@ import type {
 } from "./types";
 import { state } from "./state";
 import { ghostscriptView } from "./gsview";
+import { printJobFailedMessage, virtualPrinterView, type PrintJobFailed } from "./vpview";
 import { getLang, setLang, t, type Lang } from "./i18n";
 import { refreshIcons } from "./icons";
 import { dom, setStatus } from "./dom";
@@ -327,12 +328,28 @@ async function refreshGhostscript() {
     state.gsInfo = await invoke<GhostscriptInfo>("check_ghostscript");
     const view = ghostscriptView(state.gsInfo);
     dom.gsStatusEl.textContent = t(view.key, view.params);
-    dom.gsStatusEl.style.color = view.ok ? OK_COLOR : BAD_COLOR;
+    // Not having Ghostscript is no fault: it is only an optional fallback.
+    dom.gsStatusEl.style.color = "";
     dom.gsInstallEl.classList.toggle("hidden", !view.showInstall);
+    applyGhostscriptAvailability();
   } catch (e) {
     dom.gsStatusEl.textContent = t("gs.error", { e: String(e) });
     dom.gsStatusEl.style.color = BAD_COLOR;
   }
+}
+
+/**
+ * The Ghostscript converter is a fallback that is only offered while
+ * Ghostscript is installed; without it the built-in converter is used,
+ * whatever was chosen before.
+ */
+function applyGhostscriptAvailability() {
+  for (const o of Array.from(dom.pdfaEngineEl.options)) {
+    if (o.value === "ghostscript") o.disabled = !state.gsInfo.available;
+  }
+  dom.pdfaEngineEl.value = isBuiltin() ? "builtin" : "ghostscript";
+  syncLevelSelect(dom.pdfaLevelEl);
+  syncLevelSelect(dom.convertLevelEl);
 }
 
 /** Save a PDF/A copy of the open document (Convert tab + Settings). */
@@ -377,28 +394,24 @@ async function refreshVirtualPrinter() {
   dom.vpWarnEl.classList.add("hidden");
   try {
     const info = await invoke<VirtualPrinterInfo>("virtual_printer_status");
-    if (!info.supported) {
-      dom.vpStatusEl.textContent = t("vp.onlyWindows");
-      dom.vpStatusEl.style.color = BAD_COLOR;
-      dom.vpInstallBtn.disabled = true;
-      dom.vpUninstallBtn.disabled = true;
-      return;
+    const view = virtualPrinterView(info);
+    dom.vpStatusEl.textContent = t(view.status, { name: info.printer_name });
+    dom.vpStatusEl.style.color = view.ok ? OK_COLOR : BAD_COLOR;
+    dom.vpInstallBtn.disabled = !view.canInstall;
+    dom.vpInstallBtn.textContent = t(view.installLabel);
+    dom.vpUninstallBtn.disabled = !view.canUninstall;
+    dom.vpConverterEl.disabled = !info.supported;
+    if (!info.supported) return;
+    for (const o of Array.from(dom.vpConverterEl.options)) {
+      if (o.value === "ghostscript") o.disabled = !view.ghostscriptSelectable;
     }
-    if (info.installed) {
-      dom.vpStatusEl.textContent = t("vp.installed", { name: info.printer_name });
-      dom.vpStatusEl.style.color = OK_COLOR;
-      dom.vpInstallBtn.disabled = true;
-      dom.vpUninstallBtn.disabled = false;
-    } else {
-      dom.vpStatusEl.textContent = t("vp.notInstalled");
-      dom.vpStatusEl.style.color = BAD_COLOR;
-      dom.vpInstallBtn.disabled = false;
-      dom.vpUninstallBtn.disabled = true;
-    }
+    dom.vpConverterEl.value = info.converter;
+    dom.vpGsHintEl.classList.toggle("hidden", !view.showGhostscriptHint);
     dom.vpPathRowEl.textContent = t("vp.port", { path: info.port_path });
     dom.vpPathRowEl.classList.remove("hidden");
     dom.vpOutRowEl.textContent = t("vp.out", { path: info.output_dir });
-    if (!info.ghostscript_available) {
+    if (view.warnings.length) {
+      dom.vpWarnEl.textContent = view.warnings.map((k) => t(k)).join(" ");
       dom.vpWarnEl.classList.remove("hidden");
     }
   } catch (e) {
@@ -611,10 +624,12 @@ export function initChrome() {
     if (sec) spy.observe(sec);
   });
   document.getElementById("gsRecheckBtn")!.addEventListener("click", () => void refreshGhostscript());
-  document.getElementById("gsLink")!.addEventListener("click", (e) => {
-    e.preventDefault();
-    void invoke("open_external", { url: "https://ghostscript.com/releases/gsdnld.html" });
-  });
+  for (const id of ["gsLink", "vpGsLink"]) {
+    document.getElementById(id)!.addEventListener("click", (e) => {
+      e.preventDefault();
+      void invoke("open_external", { url: "https://ghostscript.com/releases/gsdnld.html" });
+    });
+  }
   document.getElementById("pdfaSaveBtn")!.addEventListener("click", () => void runSaveAsPdfa());
   document.getElementById("pdfaSaveTabBtn")!.addEventListener("click", () => void runSaveAsPdfa());
 
@@ -627,6 +642,15 @@ export function initChrome() {
       setStatus(t("vp.installedOk"));
     } catch (e) {
       setStatus(t("vp.installFail", { e: String(e) }));
+    }
+    await refreshVirtualPrinter();
+  });
+  dom.vpConverterEl.addEventListener("change", async () => {
+    const converter = dom.vpConverterEl.value === "ghostscript" ? "ghostscript" : "builtin";
+    try {
+      await invoke("set_vprinter_converter", { converter });
+    } catch (e) {
+      setStatus(t("gs.error", { e: String(e) }));
     }
     await refreshVirtualPrinter();
   });
@@ -655,8 +679,12 @@ export function initChrome() {
     setStatus(t("vp.jobReady", { path }));
     await openByPath(path);
   });
-  void listen<{ message: string }>("print-job-failed", (ev) => {
-    setStatus(t("vp.jobFailed", { e: ev.payload.message }));
+  // A job that gave no PDF: the status bar says so, a dialog says why and
+  // where the job file is (the status bar would cut the path off).
+  void listen<PrintJobFailed>("print-job-failed", (ev) => {
+    setStatus(t("vp.jobFailed"));
+    const text = printJobFailedMessage(ev.payload).map((p) => t(p.key, p.params)).join("\n\n");
+    void message(text, { title: t("vp.jobFailedTitle"), kind: "error" }).catch(() => setStatus(text.replace(/\s+/g, " ")));
   });
 
   // Every dialog closes on a click on its dimmed backdrop.

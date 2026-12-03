@@ -18,6 +18,7 @@
 //! PDF points with a **top-left origin** (y grows downward). PDFium's
 //! native coord system is bottom-left; conversion happens here.
 
+use unicode_normalization::UnicodeNormalization;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -58,6 +59,15 @@ unsafe impl Send for SyncPdfium {}
 static PDFIUM: OnceLock<SyncPdfium> = OnceLock::new();
 
 fn shared_pdfium() -> CoreResult<&'static Pdfium> {
+    if let Some(p) = PDFIUM.get() {
+        return Ok(&p.0);
+    }
+    // One thread binds and initialises the library. Two at once would both
+    // initialise it, and dropping the copy that lost would shut the library
+    // down under the one in use (seen as a hang when two conversions started
+    // their fallback renderer at the same moment).
+    static INIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = INIT.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(p) = PDFIUM.get() {
         return Ok(&p.0);
     }
@@ -1006,10 +1016,13 @@ impl PdfEngine for PdfiumEngine {
         // char (haystack offsets map back to `chars` by index), so fold per
         // char with `fold_case` — `to_lowercase` on the needle but ASCII-only
         // folding on the page text never matched e.g. "Über" against "über".
+        // Composed (NFC) on both sides: "ö" typed matches "o" + U+0308 in
+        // the page text (see `add_char`).
+        let term: String = query.term.nfc().collect();
         let needle: String = if query.case_sensitive {
-            query.term.clone()
+            term
         } else {
-            query.term.chars().map(fold_case).collect()
+            term.chars().map(fold_case).collect()
         };
 
         let mut hits: Vec<SearchHit> = Vec::new();
@@ -1023,7 +1036,7 @@ impl PdfEngine for PdfiumEngine {
                     continue;
                 }
                 let Ok(r) = ch.loose_bounds() else { continue };
-                chars.push((c, rect_to_top_origin(r, &pv)));
+                add_char(&mut chars, c, rect_to_top_origin(r, &pv));
             }
             let haystack: String = chars
                 .iter()
@@ -1055,6 +1068,21 @@ impl PdfEngine for PdfiumEngine {
         }
         Ok(hits)
     }
+}
+
+/// Append a character of the page text. A combining mark that composes
+/// with the character before it joins that character: fonts such as
+/// Cambria draw "ö" as "o" and a combining diaeresis (U+0308), and the
+/// text then reads "o\u{308}", which a search for "ö" would not find.
+fn add_char(chars: &mut Vec<(char, RectPt)>, c: char, r: RectPt) {
+    if let Some(last) = chars.last_mut() {
+        if let Some(composed) = unicode_normalization::char::compose(last.0, c) {
+            last.0 = composed;
+            last.1 = RectPt { x0: last.1.x0.min(r.x0), y0: last.1.y0.min(r.y0), x1: last.1.x1.max(r.x1), y1: last.1.y1.max(r.y1) };
+            return;
+        }
+    }
+    chars.push((c, r));
 }
 
 /// Lowercase `c` when that yields exactly one char (true for virtually all
@@ -1206,7 +1234,29 @@ fn map_field(
 
 #[cfg(test)]
 mod tests {
-    use super::fold_case;
+    use super::{add_char, fold_case, RectPt};
+    use unicode_normalization::UnicodeNormalization;
+
+    #[test]
+    fn combining_marks_join_their_letter() {
+        let r = |x: f32| RectPt { x0: x, y0: 10.0, x1: x + 5.0, y1: 20.0 };
+        let mut chars = Vec::new();
+        for (c, x) in [('G', 0.0), ('r', 5.0), ('o', 10.0), ('\u{308}', 11.0), ('\u{df}', 15.0), ('U', 20.0), ('\u{308}', 21.0), ('x', 25.0)] {
+            add_char(&mut chars, c, r(x));
+        }
+        let text: String = chars.iter().map(|(c, _)| *c).collect();
+        assert_eq!(text, "Größx".replace("ßx", "ßÜx"));
+        // The joined character covers both boxes.
+        let b = chars[2].1;
+        assert_eq!((b.x0, b.y0, b.x1, b.y1), (10.0, 10.0, 16.0, 20.0));
+        // A mark that does not compose stays a character of its own.
+        let mut chars = Vec::new();
+        add_char(&mut chars, 'q', r(0.0));
+        add_char(&mut chars, '\u{308}', r(1.0));
+        assert_eq!(chars.len(), 2);
+        // The term is composed too.
+        assert_eq!("Gro\u{308}ße".nfc().collect::<String>(), "Größe");
+    }
 
     #[test]
     fn fold_case_handles_umlauts_and_keeps_char_count() {

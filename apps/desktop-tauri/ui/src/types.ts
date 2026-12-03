@@ -170,7 +170,14 @@ export type VirtualPrinterInfo = {
   ghostscript_available: boolean;
   ghostscript_version: string | null;
   supported: boolean;
+  /** Converter chosen in the settings. */
+  converter: VirtualPrinterConverter;
+  /** The printer exists, but not on our driver and port: installing it again repairs it. */
+  needs_repair: boolean;
 };
+
+/** What turns the PostScript of a print job into a PDF: our own converter or Ghostscript. */
+export type VirtualPrinterConverter = "builtin" | "ghostscript";
 
 export interface AnnotationInfo {
   id: string;

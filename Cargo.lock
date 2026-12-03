@@ -967,6 +967,7 @@ dependencies = [
  "pdf_mutate",
  "pdf_pdfa",
  "pdf_pdfium",
+ "pdf_ps",
  "pdf_services",
  "pdf_sign",
  "pdf_types",
@@ -3471,7 +3472,23 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "ttf-parser",
+ "unicode-normalization",
  "windows 0.58.0",
+]
+
+[[package]]
+name = "pdf_ps"
+version = "1.4.0"
+dependencies = [
+ "flate2",
+ "image",
+ "lopdf",
+ "pdf_core",
+ "pdf_pdfium",
+ "pdf_types",
+ "ttf-parser",
+ "unicode-normalization",
+ "weezl",
 ]
 
 [[package]]

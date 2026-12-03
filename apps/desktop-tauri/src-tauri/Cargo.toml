@@ -39,6 +39,7 @@ pdf_types = { workspace = true }
 pdf_fonts = { workspace = true }
 pdf_3d = { workspace = true }
 pdf_pdfa = { workspace = true }
+pdf_ps = { workspace = true }
 mozjpeg = "0.10"
 base64 = "0.22"
 regex = "1"
@@ -54,4 +55,4 @@ lopdf = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 pdf_sign = { workspace = true, features = ["win-store"] }
-windows = { version = "0.58", features = ["Win32_Foundation", "Win32_Graphics_Dwm"] }
+windows = { version = "0.58", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Graphics_Printing", "Win32_Security", "Win32_System_SystemInformation", "Win32_System_Threading"] }
