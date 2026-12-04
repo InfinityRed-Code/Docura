@@ -23,7 +23,8 @@ full inventory lives in [`docs/roadmap.md`](docs/roadmap.md).
   captioned groups; a status bar for messages, page navigation and zoom; a
   welcome screen with "Open PDF", recent files and quick conversions. Save
   (Ctrl+S) / Save as with an unsaved-changes prompt before closing or opening
-  another file.
+  another file; a badge next to the document name shows saved / not saved /
+  saving / save failed, and a short message confirms each save.
 - **Reader.** Open via dialog, drop, recent files, file association, or the
   virtual printer. Continuous scroll, single page, two-page spread,
   fit-width/fit-page, rotate (per page / whole document), dark/invert mode,

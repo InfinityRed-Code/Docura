@@ -22,6 +22,21 @@ scope each tag landed.
   unsigned as before otherwise; `just release` fails when the setup is not
   signed (`just verify-signature`). The 1.6.0 setup was re-uploaded signed
   on 2026-12-04 (same commit and version). See README, "Code signing".
+- **Saved / unsaved indicator (#40).** Next to the document name in the
+  title bar a badge shows "Saved", "Not saved", "Saving…" or "Save failed",
+  each with its own symbol, word and tooltip; the Save button gets a dot and
+  the window title (taskbar) a "•" while there are unsaved changes. A new
+  or converted document counts as unsaved until it is written to a file.
+  After a save a short message ("Saved: Invoice.pdf") appears above the
+  status bar and disappears by itself without taking the focus; a failed
+  save shows a message that stays until it is closed and says why in plain
+  words (no write permission, file open in another program, disk full,
+  write-protected drive, folder missing) with the system error below.
+  The state follows a revision the backend gives every state of the
+  document (every edit a new one, undo/redo the one of the restored
+  state), so undoing back to the saved state shows "Saved" again. Only a
+  change of the password protection, which is not in the undo history,
+  stays unsaved until the next save.
 
 ## [1.6.0] — 2026-12-04
 
