@@ -1,7 +1,7 @@
 # Third-party notices: 3D support
 
-The 3D feature (U3D decoder in `crates/pdf_3d`, 3D view and model import in
-the desktop UI) uses the third-party work listed here. The license texts in
+The 3D feature (U3D and PRC decoders in `crates/pdf_3d`, 3D view and model
+import in the desktop UI) uses the third-party work listed here. The license texts in
 this folder ship with the installer under `licenses/3d/`.
 
 ## Universal 3D Sample Software (Apache License 2.0)
@@ -23,6 +23,22 @@ SourceForge). License text: [`Apache-2.0.txt`](Apache-2.0.txt).
 The bit stream reader (`crates/pdf_3d/src/u3d/bits.rs`) follows the
 reference code in Annex A of ECMA-363 (Universal 3D File Format, 4th
 edition), <https://ecma-international.org/publications-and-standards/standards/ecma-363/>.
+
+## prc — PRC file parser (MIT)
+
+Copyright (c) 2025, 2026 Kristóf Ralovich. Version 0.3.0,
+<https://github.com/ralovich/prc-rs> (commit `8be13fb`). License text:
+[`prc-LICENSE.txt`](prc-LICENSE.txt).
+
+Included as a modified copy in `vendor/prc` and compiled into Docura: it
+reads the PRC bit stream of 3D PDFs (ISO 14739-1). Changes against the
+original (public modules, C API and upstream tools and tests removed,
+hardening against damaged input) are listed in `vendor/prc/VENDORED.md`.
+
+The decoder for highly compressed PRC tessellation
+(`crates/pdf_3d/src/prc/compressed.rs`) is Docura's own work, written from
+the PRC working draft ISO/TC171/SC2 N570 and the description in US patent
+8,207,965 (Adobe), which Google Patents lists as expired.
 
 ## three.js (MIT)
 

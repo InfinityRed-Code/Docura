@@ -14,6 +14,8 @@
 //!   the shading (highlight and diffuse term) with other viewers.
 //! - `blank.pdf`: an empty page to insert models into.
 //! - `<name>.pdf` for every U3D file given: the model as it is.
+//! - `<name>.pdf` for every PRC file given (`.prc`): the model as it is,
+//!   in a 3D annotation with a plain poster, activated on page open.
 //! - `prc_placeholder.pdf`: a 3D annotation declaring PRC data (not a real
 //!   PRC model) with a poster, for the "format not supported" path.
 
@@ -322,6 +324,41 @@ fn write_pdf_views(path: &std::path::Path, title: &str, scene: &ExportScene, pos
     println!("{}: {} parts, {tris} triangles, U3D {} KB, PDF {} KB", path.display(), scene.meshes.len(), u3d.len() / 1024, bytes.len() / 1024);
 }
 
+/// Wraps a PRC stream as it is into a 3D annotation (no views: viewers use
+/// their default camera), activated on page open, with a plain poster.
+fn write_prc_pdf(out: &std::path::Path, prc_path: &str) -> std::path::PathBuf {
+    let prc = std::fs::read(prc_path).unwrap();
+    assert!(prc.starts_with(b"PRC"), "{prc_path}: not PRC data");
+    let stem = std::path::Path::new(prc_path).file_stem().unwrap().to_string_lossy().into_owned();
+    let (w, h) = (842.0f32, 595.0f32);
+    let mut doc = lopdf::Document::load_mem(&page_pdf(&format!("Docura 3D-Test: {stem}.prc"), w, h)).unwrap();
+    let page_id = *doc.get_pages().get(&1).unwrap();
+    let (bw, bh) = (w - 80.0, h - 120.0);
+    let img = doc.add_object(Stream::new(
+        dictionary! { "Type" => "XObject", "Subtype" => "Image", "Width" => 1, "Height" => 1, "ColorSpace" => "DeviceRGB", "BitsPerComponent" => 8 },
+        vec![225, 228, 235],
+    ));
+    let form = doc.add_object(Stream::new(
+        dictionary! { "Type" => "XObject", "Subtype" => "Form", "BBox" => vec![0.into(), 0.into(), bw.into(), bh.into()], "Resources" => dictionary! { "XObject" => dictionary! { "I" => img } } },
+        format!("q {bw} 0 0 {bh} 0 0 cm /I Do Q").into_bytes(),
+    ));
+    let mut model = Stream::new(dictionary! { "Type" => "3D", "Subtype" => "PRC" }, prc);
+    let _ = model.compress();
+    let stream = doc.add_object(model);
+    let annot = doc.add_object(dictionary! {
+        "Type" => "Annot", "Subtype" => "3D",
+        "Rect" => vec![40.into(), 40.into(), (40.0 + bw).into(), (40.0 + bh).into()],
+        "3DD" => stream,
+        "3DA" => dictionary! { "A" => "PO", "D" => "PC", "TB" => true, "NP" => true },
+        "AP" => dictionary! { "N" => form },
+        "Contents" => Object::string_literal(stem.clone()),
+    });
+    doc.get_dictionary_mut(page_id).unwrap().set("Annots", vec![annot.into()]);
+    let p = out.join(format!("{stem}.pdf"));
+    doc.save(&p).unwrap();
+    p
+}
+
 fn main() {
     let out = std::path::PathBuf::from(std::env::args().nth(1).unwrap_or_else(|| ".".into()));
     std::fs::create_dir_all(&out).unwrap();
@@ -342,6 +379,11 @@ fn main() {
     // Further arguments: U3D files (e.g. crates/pdf_3d/tests/fixtures/intel/*.u3d)
     // wrapped as they are, without preset views, activated on page open.
     for u3d_path in std::env::args().skip(2) {
+        if u3d_path.to_ascii_lowercase().ends_with(".prc") {
+            let p = write_prc_pdf(&out, &u3d_path);
+            println!("{}", p.display());
+            continue;
+        }
         let u3d = std::fs::read(&u3d_path).unwrap();
         let stem = std::path::Path::new(&u3d_path).file_stem().unwrap().to_string_lossy().into_owned();
         let (w, h) = (842.0, 595.0);

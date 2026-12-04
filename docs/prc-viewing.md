@@ -1,0 +1,314 @@
+# PRC-Modelle in 3D-PDFs interaktiv anzeigen (Issue #23)
+
+Stand: 2026-12-03, Basis `main` nach PR #29 (`pdf_ps`). Abschnitt 1 ist die
+Machbarkeitsanalyse vom 2026-11-29, Abschnitt 2 der umgesetzte Stand (PR #32,
+Teil von #23). Folgeauftrag zu #1 / PR #22
+(U3D anzeigen, Modelle einfügen). Vorentscheidungen des Owners: **nur lesen
+und anzeigen**; eingefügte Modelle bleiben U3D. Hintergrund zu 3D in PDF und
+zur U3D-Pipeline: [`3d-pdf-plan.md`](3d-pdf-plan.md).
+
+## 1. Machbarkeit (Meilenstein 1)
+
+### 1.1 Ergebnis in Kürze
+
+- PRC lesen ist mit frei verfügbaren Quellen machbar. Die Lage ist besser
+  als in der Analyse zu #1 angenommen: Es gibt inzwischen einen
+  **PRC-Parser in Rust unter MIT-Lizenz** (`prc`, github.com/ralovich/prc-rs,
+  aktiv gepflegt), der die komplette Dateistruktur liest. In unserem
+  Vorversuch hat er **617 von 617** echten PRC-Streams aus 3D-PDFs fehlerfrei
+  geparst (Globals, Baum, Tessellierung; PRC-Versionen 7094 bis 23306).
+- Was dem Parser fehlt und wir selbst bauen: die **Dekompression der
+  „hochkomprimierten“ Tessellierung** (`PRC_TYPE_TESS_3D_Compressed`), die
+  Umsetzung in das Szenenmodell des Viewers (Produktstruktur → Modellbaum,
+  Instanzen, Transformationen, Farben/Materialien) und die Absicherung gegen
+  beschädigte Dateien.
+- Von den 617 Beispiel-Streams haben 419 (68 %) eine normale Tessellierung,
+  166 (27 %) eine hochkomprimierte, 41 (7 %) **gar kein Dreiecksnetz**
+  (nur exakte CAD-Geometrie oder leer; darunter alle Asymptote-Dateien mit
+  Flächen). Die letzte Gruppe bleibt bei Poster + Hinweis.
+
+### 1.2 Quellen und Lizenzen
+
+Nicht benutzt: die kostenpflichtige ISO 14739-1:2014 und geleaktes Material.
+
+| Quelle | Inhalt | Lizenz / Status | Verwendung |
+|---|---|---|---|
+| ISO/TC171/SC2 N570 „PRC WD“ (2009), Arbeitsentwurf der späteren ISO 14739-1; von Tech Soft 3D (Urheber des Formats) öffentlich in der HOOPS-Exchange-Dokumentation bereitgestellt | Dateistruktur, Bitstream, alle Entitäten, Beschreibung der komprimierten Tessellierung, Pseudocode im Anhang | frei abrufbar, kein Code | Grundlage für den eigenen Dekompressor und die Szenen-Umsetzung |
+| Adobe „PRC Format Specification“ (Acrobat-9-SDK, Version 8137), im Web-Archiv | derselbe Inhalt in der Adobe-Fassung | frei abrufbar | Gegencheck |
+| US-Patent 8,207,965 (Adobe, „Rewritable compression of triangulated data“) | ausführliche Beschreibung des Kompressionsverfahrens | öffentliche Patentschrift; laut Google Patents „Expired – Fee Related“ (keine Rechtsauskunft) | Verständnis des Verfahrens |
+| `prc` 0.3.0 (Kristóf Ralovich), github.com/ralovich/prc-rs | Rust-Parser: Datei-Header, zlib-Sektionen, Schema-Auswertung für neuere Versionen, Huffman-Arrays, komplette Entitäten laut ISO 2014 inkl. Errata (deklarativ in `prc.json`, Code generiert) | **MIT** | wird als Parser eingebunden (siehe 1.4) |
+| pdf-association/pdf-issues (Errata zu ISO 14739) | bekannte Fehler der Norm | öffentlich | über `prc` bereits berücksichtigt |
+| Asymptote `prc/` (oPRCFile, Writer) | PRC-Writer in C++ | LGPL-3 | **kein Code übernommen**; das Programm dient nur als Werkzeug, um eigene Testdateien zu erzeugen |
+| nanoPRC | Parser/Viewer | AGPL-3.0 | nicht benutzt, nicht gelesen |
+| HOOPS Exchange / Teigha PRC | kommerzielle SDKs | proprietär | nicht benutzt |
+
+### 1.3 Was für die Anzeige gebraucht wird
+
+| Teil | Befund | Weg |
+|---|---|---|
+| Dateistruktur | Unkomprimierter Header mit Liste der „File Structures“ und Offsets; je File Structure fünf Sektionen (Globals, Tree, Tessellation, Geometry, Extra Geometry) plus „Model File“ | `prc` |
+| Kompression der Sektionen | jede Sektion ein eigener zlib-Strom; darin ein Bitstream ohne Längenfelder (ein unbekanntes Feld macht den Rest der Sektion unlesbar) | `prc`; die Geometrie-Sektionen (exakte B-Rep) werden **nicht** geparst |
+| Produktstruktur / Modellbaum | Product Occurrences (Kinder, Prototyp, externe Referenz in andere File Structures), Part Definitions, Representation Items (BrepModel, PolyBrepModel, PolyWire, Set …), Namen, Transformationen (kartesisch oder 4×4), Einheit | eigene Umsetzung auf den Baum des Viewers; Instanzen pro Pfad |
+| Tessellierung normal (`TESS_3D`) | Koordinaten, Normalen, Indexfeld; je Fläche Dreiecke, Fächer, Streifen, jeweils mit einer oder mit Normalen je Ecke, optional texturiert; Stil je Fläche; Eckenfarben | eigene Umsetzung |
+| Tessellierung hochkomprimiert (`TESS_3D_Compressed`) | Punkte als ganzzahlige Vorhersagefehler in lokalen Koordinatensystemen entlang einer Netz-Durchquerung, Nachbarschafts-Flags, Punkt-Referenzen, Flächenindex je Dreieck, Huffman-kodierte Felder | Huffman/Felder: `prc`; **Rekonstruktion der Punkte und Dreiecke: eigene Implementierung** nach WD/Patent. Normalen werden nicht dekodiert, sondern aus der Geometrie berechnet (Knickwinkel). Risikoteil, s. 1.6 |
+| Farben / Materialien | Globals: RGB-Farben, Materialien (ambient/diffus/emissiv/spekular, Alpha), Stile (Farbe oder Material, Transparenz); Vererbung über Baum, Part, Item, Fläche | eigene Umsetzung; Texturen zunächst nicht |
+| Sichtbarkeit | Verhaltens-Bits (versteckt/entfernt, Vererbung) an Knoten und Items | eigene Umsetzung |
+| Ansichten | In PDFs stehen die Ansichten in `/VA` mit `/C2W` (wie bei U3D) — das funktioniert schon. PRC-interne Ansichten (`MKP_View`, Kamera in den Scene Display Parameters) werden als Kameras angeboten, wenn die Datei keine `/VA` hat | vorhandene View-Logik; PRC-Kameras soweit billig |
+| Drahtgeometrie (`TESS_3D_Wire`) | Kanten und Linienzüge (122 Streams) | als Linien anzeigen, wenn der Aufwand klein bleibt; sonst Hinweis |
+| PMI / Markups (`TESS_Markup`) | Maße, Texte als eigene Tessellierung mit Schrift-Glyphen | **nicht** in diesem Umfang (39 Streams) |
+
+### 1.4 Entscheidung: `prc` einbinden statt alles selbst schreiben
+
+Der Baum-Bitstream hat keine Längenfelder; ein Leser muss jede Entität
+(auch PMI, Filter, Szenenparameter) bitgenau kennen, in allen Versionen.
+Dieses Wissen steckt bei `prc` in einer deklarativen Beschreibung mit den
+Errata der Norm, an 617 echten Dateien belegt. Ein eigener Leser nur aus dem
+Entwurf von 2009 wäre der riskanteste Teil des Auftrags gewesen.
+
+`prc` gibt seine Typen aber nicht öffentlich frei (Module privat, gedacht ist
+JSON als Ausgabe; JSON wäre bei 50-MB-Modellen zu langsam und zu groß).
+Deshalb liegt der Crate als **angepasste Kopie** unter `vendor/prc` (MIT,
+Lizenztext und Änderungsliste liegen bei): Module öffentlich, C-API und
+Werkzeuge entfernt, keine Testdaten. Änderungen bleiben klein, damit sich
+neue Versionen übernehmen lassen.
+
+Absicherung, weil der Fremdcode ungeprüfte Eingaben liest: Aufruf mit
+`catch_unwind` (ein `panic` wird zur Fehlermeldung), Größen- und
+Elementgrenzen, Geometrie-Sektionen abgeschaltet, eigener Thread mit
+großem Stack, Fuzz-Test mit abgeschnittenen und verfälschten Dateien.
+
+### 1.5 Beispieldateien
+
+| Herkunft | Inhalt | Im Repository? |
+|---|---|---|
+| `ralovich/prc-db`: 617 PRC-Streams aus öffentlich auffindbaren 3D-PDFs (PDF3D-, Tetra4D-, PROSTEP-, SimLab-Beispiele, wissenschaftliche Beilagen) | echte CAD-Exporte, alle Tessellierungsarten | **nein** (ohne Lizenzangabe); lokal unter `%LOCALAPPDATA%\docura-prc-samples\prc-db\prcs`, Tests laufen dagegen, wenn `DOCURA_PRC_SAMPLES` gesetzt ist |
+| Test-PDFs aus diesen Streams: `cargo run -p pdf_mutate --example make_3d_samples -- <out> <datei.prc>…` packt jeden Stream unverändert in eine 3D-Annotation (ohne Ansichten, Aktivierung beim Öffnen der Seite, schlichtes Poster) | Gegenprüfung in der App und in Acrobat | nein, nur lokal (Inhalt wie oben ohne Lizenz) |
+
+Geplant waren außerdem eigene kleine PRC-Dateien im Repository (mit
+Asymptote oder dem Writer von `prc`). Darauf wurde verzichtet: Asymptote ist
+nicht installiert, `prc` schreibt keine vollständigen Dateien, und ein
+eigener Writer gehört nicht zum Auftrag (nur lesen). Die Tests ohne Korpus
+prüfen deshalb nur Fehlerfälle (kein PRC, zufällige Daten); die
+Referenzzahlen laufen mit `DOCURA_PRC_SAMPLES` gegen den lokalen Korpus.
+
+### 1.6 Plan
+
+1. `vendor/prc` einrichten; `pdf_3d::prc`: Parser-Aufruf mit Absicherung,
+   Umsetzung Produktstruktur → Knoten/Instanzen, `TESS_3D` → Geometrie,
+   Stile → Materialien. Der Viewer bekommt dasselbe gepackte Szenenformat
+   wie bei U3D; Modellbaum, Ansichten, Orbit/Zoom, Render-Modi und Schnitt
+   brauchen dann keine PRC-Sonderfälle.
+2. Dekompressor für `TESS_3D_Compressed`; Prüfung an den 166 lokalen
+   Streams (Netz geschlossen/plausibel, Maße passen zur Bounding-Box) und
+   im Bildvergleich mit Acrobat.
+3. Tauri-Command und UI: PRC wie U3D aktivieren; bei Fehlern Poster +
+   Hinweis mit Grund („nur exakte CAD-Geometrie ohne Dreiecksnetz“,
+   „Datei beschädigt“, „nicht unterstützte Tessellierung“).
+4. Tests: Unit-Tests, Beispiel-Dateien mit Referenzzahlen, Fuzz-Test,
+   U3D- und 2D-Regression.
+5. Gegenprüfung in der App und in Acrobat, Screenshots, PR.
+
+### 1.7 Was nicht abgedeckt wird
+
+- Dateien **nur mit exakter Geometrie** (B-Rep/NURBS ohne Tessellierung):
+  Poster + Hinweis. Ein eigener Tessellierer für NURBS-B-Rep ist ein
+  eigenes, großes Vorhaben.
+- **PMI/Markups** (Maße, Beschriftungen im 3D-Raum), Texturen, Linienstile,
+  Animation, JavaScript.
+- PRC **schreiben** (Vorentscheidung).
+- Normalen der komprimierten Tessellierung werden berechnet statt
+  dekodiert (leichte Abweichungen bei der Schattierung möglich).
+
+### 1.8 Risiken
+
+- Die Beschreibung der komprimierten Tessellierung ist lückenhaft (Formeln
+  im Entwurf teils unleserlich). Falls einzelne Varianten nicht sauber
+  dekodieren, bleiben diese Teile aus und der Viewer nennt sie; hat ein
+  Modell gar kein lesbares Netz, bleibt es bei Poster + Hinweis.
+- `prc` ist jung (Version 0.3, ein Autor). Gemildert durch die Kopie im
+  Repository, die Absicherung oben und die Tests an 617 Dateien.
+- Patent US 8,207,965 betrifft die Kompression; laut Google Patents wegen
+  nicht gezahlter Gebühren erloschen. Bitte bei Bedarf selbst prüfen; der
+  Dekompressor ist ein abgegrenztes Modul und ließe sich abschalten.
+
+## 2. Stand der Umsetzung (2026-12-03)
+
+### 2.1 Normale Tessellierung
+
+Produktstruktur (Baugruppen, Teile, Körper, Instanzen), Transformationen,
+Sichtbarkeit, Farben/Materialien und `PRC_TYPE_TESS_3D` (Dreiecke, Fächer,
+Streifen, Normalen oder berechnete Normalen) werden gelesen und in dasselbe
+Szenenformat wie U3D umgesetzt. Von den 617 lokalen Beispiel-Streams haben
+404 nur normale Tessellierung; alle 404 werden zu Szenen.
+
+### 2.2 Hochkomprimierte Tessellierung
+
+Gesichert (an allen 166 Dateien mit komprimierter Tessellierung geprüft):
+
+- Aufbau des Normalen-Bitfelds: je Dreieck die Ecken in der Reihenfolge
+  älterer Kantenpunkt, neuerer Kantenpunkt, dritter Punkt; Bit „mehrere
+  Normalen“ beim ersten Auftreten; Referenzindex mit
+  `GetNumberOfBitsUsedToStoreUnsignedInteger(n − 1)` Bits (aus dem Anhang
+  des Entwurfs); ebene Flächen speichern nur eine Normale. Bei 98,7 % der
+  Netze mit Normalen geht das Bitfeld bis aufs letzte Bit auf.
+- Durchlauf: links/rechts bezogen auf den Umlaufsinn der Quell-Dreiecke,
+  der von Dreieck zu Dreieck weitergegeben wird; das lokale
+  Koordinatensystem für neue Punkte (X vom neueren zum älteren Kantenpunkt,
+  Y zum dritten Punkt des Vorgängers hin).
+- Offene Stellen (erstes Dreieck eines Stücks, Dreiecke ohne Fläche, die
+  Tessellierer mit beliebigem Umlaufsinn einfügen) werden durch Probe-
+  Dekodieren beider Varianten entschieden.
+
+Nicht gelöst: Der Writer baut jeden Punkt aus den vorherigen auf. In
+Ketten langer, schmaler Dreiecke (typisch für CAD-Flächen) wächst ein
+winziger Rechenunterschied von Schritt zu Schritt um etwa das Hundertfache.
+Der Entwurf verlangt bitgenaue IEEE-Double-Arithmetik, gibt aber die genaue
+Reihenfolge der Rechenschritte des Adobe-Writers nicht vollständig an; erste
+Varianten-Tests fanden keine exakte Übereinstimmung. Ergebnis: Viele Netze
+werden exakt dekodiert, andere sind in Teilen „zerrissen“ (einzelne Punkte
+weit verschoben).
+
+### 2.3 Selbstprüfung
+
+Ein komprimiertes Netz wird nur angezeigt, wenn es gegen die Angaben der
+Datei selbst geprüft werden kann und die Prüfung besteht
+(`pdf_3d::prc::compressed::verify`):
+
+- es speichert Normalen (Netze mit `must_recalculate_normals` lassen sich
+  nicht prüfen und gelten als nicht bestanden),
+- das Normalen-Bitfeld geht genau auf, keine Punkt- oder
+  Normalenreferenz passt nicht zum Dreieck,
+- der Umlaufsinn der gespeicherten Normalen stimmt mit dem
+  wiederaufgebauten Netz überein (Ausnahmen höchstens 0,5 %),
+- höchstens ein auf den Vorgänger zurückgeklapptes Dreieck je 1000,
+- jede ebene Fläche liegt in einer Schicht von ±5 Toleranzen,
+- keine Kante mit mehr als zwei Dreiecken.
+
+Ergebnis an den 166 Dateien (34 859 komprimierte Netze, 44,3 Mio.
+Dreiecke): 23 196 Netze bestehen. Gründe für Nicht-Bestehen: keine
+gespeicherten Normalen 8 882, ebene Fläche nicht eben 1 293, zurückgeklappte
+Dreiecke 808, Bitfeld geht nicht auf 589, Umlaufsinn 51, Referenzen 31,
+Dekodierfehler 9. Unabhängige Gegenprobe: Von den 21 799 bestandenen
+Netzen mit ebenen Flächen weichen 59 um mehr als 2 (höchstens 5)
+Toleranzen von der Ebene ab, keines mehr.
+
+### 2.4 Wie viele Modelle interaktiv werden
+
+**Entscheidung des Owners: Variante A.** Ein Modell wird ganz oder gar
+nicht angezeigt. Besteht ein komprimiertes Netz eines Modells die Prüfung
+nicht, bleibt das ganze Modell bei Poster + Hinweis mit Grund; es gibt keine
+Teilmodelle.
+
+Zum Vergleich gemessen wurde auch Variante **B** (Modell ohne die nicht
+bestandenen Körper, Hinweis „n Körper werden nicht angezeigt“). Der Weg
+dafür bleibt im Code, weil er nichts kostet (eine Bedingung in
+`pdf_3d::prc::scene`, `LoadOptions { partial }`, Konstante
+`PRC_PARTIAL = false` in `apps/desktop-tauri/src-tauri/src/threed.rs`,
+Entwicklerwerkzeug `prc_stats --partial`); ausgeliefert wird A.
+
+| lokale Beispiel-Streams | Dateien | **A interaktiv (ausgeliefert)** | B interaktiv (nur gemessen) |
+|---|---|---|---|
+| nur normale Tessellierung | 404 | 404 | 404 |
+| mit komprimierter Tessellierung | 166 | 5 | 63 (5 vollständig, 58 mit fehlenden Körpern; Median 47 % der Körper fehlen) |
+| nur exakte CAD-Geometrie | 43 | 0 | 0 |
+| leer | 4 | 0 | 0 |
+| **alle** | **617** | **409** | 467 |
+
+Nachgemessen am 2026-12-03 nach dem Merge von `main` mit
+`cargo run --release -p pdf_3d --example prc_stats -- <korpus>`: 409 `ok`,
+161 `compressed-unverified`, 43 `exact-geometry-only`, 4 `empty`.
+
+Die fünf komprimierten Modelle, die vollständig bestehen:
+`a3drtemplate_01.stream-26` (Würfel, 12 Dreiecke) und vier Streams aus
+`davidgbarnes-submitted-version` (10 bis 10 958 Dreiecke, teils gemischt mit
+normaler Tessellierung).
+
+### 2.5 Anzeige in der App
+
+- PRC wird wie U3D behandelt: Badge „3D“, Aktivierung per Klick oder beim
+  Öffnen der Seite (`/3DA /A /PO`, `/PV`), derselbe Viewer mit Modellbaum,
+  Ansichten aus `/VA`, Render-Modi, Beleuchtung, Projektion, Schnitt,
+  Vollbild und „3D-Daten speichern…“. Ohne `/VA` gilt die Standardkamera
+  des Viewers („Modellansicht“); PRC-interne Ansichten werden nicht gelesen.
+- Kann ein PRC-Modell nicht angezeigt werden, liefert `load_3d_scene` den
+  Fehler `prc-unavailable:<code>:<details>`. Das Poster bleibt, das Badge
+  heißt „3D · PRC“, Tooltip, Statuszeile und der Hinweis beim Klick nennen
+  den Grund und bieten „3D-Daten speichern…“ an:
+
+| Code | Deutsch | Englisch |
+|---|---|---|
+| `compressed-unverified` | seine hochkomprimierte Geometrie ließ sich nicht zuverlässig dekodieren | its highly compressed geometry could not be decoded reliably |
+| `exact-geometry-only` | es enthält nur exakte CAD-Geometrie, kein Dreiecksnetz | it contains only exact CAD geometry, no triangle mesh |
+| `empty` | das Modell enthält keine Flächen | the model contains no surfaces |
+| `damaged` | die Daten sind beschädigt | the data is damaged |
+| `too-large` | das Modell ist zu groß | the model is too large |
+| `not-prc` | die Daten sind kein PRC-Modell | the data is not a PRC model |
+
+  Satz drumherum (de): „Dieses PRC-3D-Modell kann nicht interaktiv angezeigt
+  werden: {Grund}. Das Vorschaubild bleibt sichtbar; die 3D-Daten lassen
+  sich speichern und in einem CAD-Viewer öffnen.“
+- Namen im Modellbaum: PRC-Writer speichern UTF-8, der Parser liefert ein
+  Zeichen je Byte. `scene::utf8_name` setzt gültiges UTF-8 wieder zusammen
+  („Volumenkörper1“ statt „VolumenkÃ¶rper1“, gefunden bei der Gegenprüfung);
+  anderes (z. B. Latin-1) bleibt, wie gelesen.
+
+### 2.6 Gegenprüfung
+
+In der Entwickler-App (per CDP gesteuert, Screenshots unter
+`C:\Users\localadmin\Documents\rustpdf-evidence\issue-23\docura\`) mit Test-PDFs
+aus `make_3d_samples`:
+
+| Fall | Datei | Ergebnis |
+|---|---|---|
+| normale Tessellierung | `KA1686-3D.stream-77` | angezeigt, 7 572 Dreiecke; Modellbaum: Baugruppe mit Unterbaugruppe und 5 Teilen mit je einem Körper; Standardkamera |
+| komprimiert, besteht | `davidgbarnes-submitted-version.stream-90`, `a3drtemplate_01.stream-26` | angezeigt, 10 958 bzw. 12 Dreiecke, keine zerrissene Geometrie |
+| komprimiert, besteht nicht | `3D-PDF-Sample-Gear-Box.stream-48` | Poster + Hinweis, Grund auf Deutsch und Englisch |
+| nur exakte Geometrie | `301-105-pro-i` | Poster + Hinweis, Grund auf Deutsch und Englisch |
+| U3D (Regression) | `orientation.pdf`, `building.pdf` (eigene Testdateien) | unverändert angezeigt (48 bzw. 7 680 Dreiecke) |
+
+In Adobe Acrobat Reader 26.003 (64-bit), 2026-12-04, mit denselben Test-PDFs
+zu einer Datei zusammengefügt (Screenshots unter `…\issue-23\acrobat\`; 3D
+wurde nur für die Prüfung eingeschaltet):
+
+| Fall | Acrobat | Docura |
+|---|---|---|
+| normale Tessellierung (`KA1686-3D.stream-77`) | dieselben Teile im Modellbaum (`813100.iam` → `69134113:1`, `Deckel_PC_IAS A14 mit Kabel:1` → `70502710:1`, `Kabel_d6,4:1`, `VST_PC_5.9:1`, `LED_D3_gelb:1`), dazu ein Knoten „Produktansicht“; dieselbe Kamera; Modell schwarz | dieselben Teile, unter jedem sein Körper; dieselbe Kamera; beleuchtet |
+| komprimiert, besteht (`davidgbarnes-…stream-90`) | dieselbe Geometrie und Kamera, dazu gelbe Achsenbeschriftung | dieselbe Geometrie, ohne Beschriftung |
+| komprimiert, besteht (`a3drtemplate_01.stream-26`) | Würfel mit Textur | Würfel ohne Textur |
+| komprimiert, besteht nicht (`3D-PDF-Sample-Gear-Box.stream-48`) | angezeigt | Poster + Hinweis (Variante A) |
+| nur exakte Geometrie (`301-105-pro-i`) | angezeigt (Acrobat tesselliert die exakte Geometrie selbst) | Poster + Hinweis |
+| U3D (`orientation.pdf`) | gleiches Bild, sieben Ansichten | gleiches Bild, sieben Ansichten |
+
+Die Unterschiede sind bekannt und gewollt: Ohne `/VA` zeigt Acrobat ein
+Modell unbeleuchtet (schwarz), Docura beleuchtet es (wie bei U3D, siehe
+CHANGELOG 1.4.0); Drahtgeometrie/Markups und Texturen liest Docura nicht
+(2.8); die zwei letzten PRC-Fälle bleiben nach Variante A bei Poster +
+Hinweis.
+
+### 2.7 Tests
+
+- `cargo test --workspace` (2026-12-04, nach dem Merge von `main` mit Release 1.5.0):
+  alle Tests grün bis auf einen sporadischen Absturz von
+  `pdf_ps --test synthetic` (0xc0000409 bzw. Segfault in etwa jedem
+  dritten bis sechsten Lauf). Er tritt genauso auf `main` auf (gleiches
+  Testprogramm, gleicher Build-Hash) und hat mit PRC nichts zu tun.
+- `crates/pdf_3d`: Unit-Tests für Bitbreiten, Koordinatensystem, berechnete
+  Normalen, Aufteilung nach Stil und UTF-8-Namen; `tests/prc_samples.rs`:
+  beschädigte/zufällige Eingaben ohne Panik; mit `DOCURA_PRC_SAMPLES`
+  Referenzzahlen ausgewählter Dateien (Dreiecke/Instanzen bzw.
+  Fehlercode), Variante B, abgeschnittene und verfälschte Dateien; zusätzlich mit `DOCURA_PRC_SAMPLES_ALL` alle 617
+  (mindestens 400 laden, keine Panik).
+- UI: `tsc --noEmit`, `pnpm test` (36), `pnpm test:browser` (20, 3D-Viewer
+  gegen Acrobat-Referenzbilder, U3D) grün.
+
+### 2.8 Was offen bleibt (Issue #23 bleibt offen)
+
+- Der Rest der hochkomprimierten Tessellierung: 161 der 166 Dateien bleiben
+  bei Poster + Hinweis, solange ihre Netze die Prüfung nicht bestehen
+  (Ursache in 2.2). Keine weitere Dekodierer-Forschung in diesem PR.
+- Nur exakte CAD-Geometrie (B-Rep/NURBS) bräuchte einen eigenen
+  Tessellierer.
+- Nicht gelesen: PRC-interne Ansichten und Kameras, Drahtgeometrie
+  (`TESS_3D_Wire`), PMI/Markups, Texturen (Warnung „textures are not
+  shown“), Linienstile, Animation.
+- PRC schreiben ist nicht vorgesehen.
