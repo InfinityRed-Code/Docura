@@ -11,6 +11,28 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.6.0] — 2026-12-04
+
+3D PDFs: PRC models open interactively (part of #23). A crash risk when a
+PDF/A conversion and the viewer rendered at the same time is fixed (#34).
+
+For users, in short:
+- **PRC models in 3D PDFs open interactively (part of #23).** PRC is the
+  format CAD programs export; such models now open in the same 3D view as
+  U3D models (turn, zoom, model tree, saved views) when they are stored with
+  plain tessellation, that is, as ready-made triangles (a few models with
+  highly compressed tessellation open too, when their mesh passes a strict
+  check). For any other model the preview image stays, with a hint that
+  names the reason, for example
+  "it contains only exact CAD geometry, no triangle mesh" or "its highly
+  compressed geometry could not be decoded reliably".
+- **A crash risk is fixed (#34).** Docura could crash when a PDF/A
+  conversion (Save as PDF/A, batch conversion, or the "Docura PDF" printer
+  with a PDF/A level) and the viewer rendered at the same time.
+- **The viewer stays responsive during such conversions.** Pages that the
+  conversion has to render as an image no longer hold up scrolling and
+  zooming for the whole page.
+
 ### Added
 - **3D PDFs: PRC models are shown (part of #23).** A 3D annotation with a
   PRC model (the format CAD exporters write) now opens in the same 3D view
@@ -26,6 +48,20 @@ scope each tag landed.
   poster stays and the hint names the reason. Of 617 PRC models from public
   3D PDFs, 409 are shown: all 404 with plain tessellation and 5 of the 166
   with highly compressed tessellation (the rest of #23 stays open).
+
+### Fixed
+- **Crash when two parts of the app used PDFium at the same time (#34).**
+  PDFium is one library for the whole process and not thread-safe, but each
+  engine only locked itself. The built-in PDF/A converter has an engine of
+  its own for the pages it renders as an image (PDF/A-1 with transparency,
+  JPEG 2000, fonts that cannot be repaired); when such a conversion ran
+  while the viewer rendered or read text, two threads called PDFium at once
+  and the app could crash. Present since 1.4.0. Now one process-wide lock
+  covers every PDFium call, including opening and closing documents.
+- **The viewer stays responsive during a PDF/A conversion.** With the
+  shared lock, a page the converter renders at 300 DPI would block the
+  viewer for the whole page; it now renders in strips, so the viewer waits
+  for one strip at most (a heavy page at 150 %: 339 ms → 33 ms median).
 
 ### Third-party
 - `prc` 0.3.0 by Kristóf Ralovich (MIT), the PRC parser, vendored with small
