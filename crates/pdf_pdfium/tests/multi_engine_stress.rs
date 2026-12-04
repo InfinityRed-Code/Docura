@@ -21,11 +21,17 @@ use pdf_types::{PageIndex, Rotation, SearchQuery, TextReplace, ZoomLevel};
 const PAGES: usize = 3;
 
 fn rounds(default: usize) -> usize {
-    std::env::var("DOCURA_STRESS_ROUNDS").ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    std::env::var("DOCURA_STRESS_ROUNDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
 }
 
 fn threads() -> usize {
-    thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(4, 8)
+    thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .clamp(4, 8)
 }
 
 /// A few pages with enough text, paths and a sticky note that PDFium has
@@ -85,9 +91,15 @@ fn sample_pdf(tag: &str) -> Vec<u8> {
         let mut note = Dictionary::new();
         note.set("Type", Object::Name(b"Annot".to_vec()));
         note.set("Subtype", Object::Name(b"Text".to_vec()));
-        note.set("Rect", Object::Array(vec![500.into(), 700.into(), 520.into(), 720.into()]));
+        note.set(
+            "Rect",
+            Object::Array(vec![500.into(), 700.into(), 520.into(), 720.into()]),
+        );
         note.set("Contents", Object::string_literal(format!("note {p}")));
-        note.set("C", Object::Array(vec![1.into(), Object::Real(0.8), 0.into()]));
+        note.set(
+            "C",
+            Object::Array(vec![1.into(), Object::Real(0.8), 0.into()]),
+        );
         let note = d.add_object(note);
 
         let mut page = Dictionary::new();
@@ -95,7 +107,10 @@ fn sample_pdf(tag: &str) -> Vec<u8> {
         page.set("Parent", Object::Reference(pages_id));
         page.set("Contents", Object::Reference(content));
         page.set("Resources", Object::Dictionary(res));
-        page.set("MediaBox", Object::Array(vec![0.into(), 0.into(), 612.into(), 792.into()]));
+        page.set(
+            "MediaBox",
+            Object::Array(vec![0.into(), 0.into(), 612.into(), 792.into()]),
+        );
         page.set("Annots", Object::Array(vec![Object::Reference(note)]));
         kids.push(Object::Reference(d.add_object(page)));
     }
@@ -123,13 +138,21 @@ fn font(base: &str) -> Dictionary {
 }
 
 fn req(doc: pdf_types::DocumentId, page: u32, zoom: f32) -> RenderRequest {
-    RenderRequest { document: doc, page: PageIndex(page), zoom: ZoomLevel(zoom), rotation: Rotation::R0 }
+    RenderRequest {
+        document: doc,
+        page: PageIndex(page),
+        zoom: ZoomLevel(zoom),
+        rotation: Rotation::R0,
+    }
 }
 
 /// Share of dark pixels: the page has text and shapes, so a correct
 /// render is neither blank nor solid.
 fn ink(rgba: &[u8]) -> f32 {
-    let dark = rgba.chunks_exact(4).filter(|p| p[0] < 128 && p[1] < 128 && p[2] < 128).count();
+    let dark = rgba
+        .chunks_exact(4)
+        .filter(|p| p[0] < 128 && p[1] < 128 && p[2] < 128)
+        .count();
     dark as f32 / (rgba.len() / 4) as f32
 }
 
@@ -144,16 +167,31 @@ fn work_through(engine: &PdfiumEngine, pdf: &[u8], tag: &str) {
         assert_eq!((r.width_px, r.height_px), (612, 792));
         let k = ink(&r.rgba);
         assert!(k > 0.01 && k < 0.9, "page {p} ink {k}");
-        let tile = engine.render_region(req(doc, p, 2.0), 100, 100, 256, 256).expect("region");
+        let tile = engine
+            .render_region(req(doc, p, 2.0), 100, 100, 256, 256)
+            .expect("region");
         assert_eq!(tile.rgba.len(), 256 * 256 * 4);
         let text = engine.extract_text(doc, PageIndex(p)).unwrap();
-        assert!(text.contains(tag), "page {p} text lacks {tag}: {:?}", &text[..text.len().min(80)]);
+        assert!(
+            text.contains(tag),
+            "page {p} text lacks {tag}: {:?}",
+            &text[..text.len().min(80)]
+        );
         let runs = engine.page_text_layout(doc, PageIndex(p)).unwrap();
         assert!(runs.len() >= 45, "page {p}: {} runs", runs.len());
         let _ = engine.page_char_boxes(doc, PageIndex(p)).unwrap();
         let _ = engine.page_links(doc, PageIndex(p)).unwrap();
     }
-    let hits = engine.search(doc, &SearchQuery { term: tag.into(), case_sensitive: true, whole_word: false }).unwrap();
+    let hits = engine
+        .search(
+            doc,
+            &SearchQuery {
+                term: tag.into(),
+                case_sensitive: true,
+                whole_word: false,
+            },
+        )
+        .unwrap();
     assert_eq!(hits.len(), PAGES * 45, "hits for {tag}");
     let _ = engine.outline(doc).unwrap();
     let _ = engine.list_form_fields(doc).unwrap();
@@ -163,7 +201,10 @@ fn work_through(engine: &PdfiumEngine, pdf: &[u8], tag: &str) {
 
     // Editing: replace a line on a private copy, then load the result.
     let blocks = engine.page_text_blocks(doc, PageIndex(0)).unwrap();
-    let line = blocks.iter().find(|b| b.text.contains(tag)).expect("a line with the tag");
+    let line = blocks
+        .iter()
+        .find(|b| b.text.contains(tag))
+        .expect("a line with the tag");
     let edit = TextReplace {
         objects: line.objects.clone(),
         text: format!("edited {tag}"),
@@ -175,9 +216,14 @@ fn work_through(engine: &PdfiumEngine, pdf: &[u8], tag: &str) {
         font_file: None,
         cover: None,
     };
-    let edited = engine.replace_page_text(doc, PageIndex(0), &edit).expect("replace");
+    let edited = engine
+        .replace_page_text(doc, PageIndex(0), &edit)
+        .expect("replace");
     engine.reload_bytes(doc, edited).expect("reload");
-    assert!(engine.extract_text(doc, PageIndex(0)).unwrap().contains(&format!("edited {tag}")));
+    assert!(engine
+        .extract_text(doc, PageIndex(0))
+        .unwrap()
+        .contains(&format!("edited {tag}")));
     engine.close(doc).unwrap();
 }
 
@@ -294,7 +340,10 @@ fn heavy_pdf() -> Vec<u8> {
     }
     ops.push_str("Q BT 0 g\n");
     for line in 0..45 {
-        ops.push_str(&format!("/F1 11 Tf 1 0 0 1 40 {} Tm (Heavy line {line} Lorem ipsum dolor sit amet) Tj\n", 760 - line * 15));
+        ops.push_str(&format!(
+            "/F1 11 Tf 1 0 0 1 40 {} Tm (Heavy line {line} Lorem ipsum dolor sit amet) Tj\n",
+            760 - line * 15
+        ));
     }
     ops.push_str("ET\n");
     let content = d.add_object(Stream::new(Dictionary::new(), ops.into_bytes()));
@@ -313,7 +362,10 @@ fn heavy_pdf() -> Vec<u8> {
     page.set("Parent", Object::Reference(pages_id));
     page.set("Contents", Object::Reference(content));
     page.set("Resources", Object::Dictionary(res));
-    page.set("MediaBox", Object::Array(vec![0.into(), 0.into(), 612.into(), 792.into()]));
+    page.set(
+        "MediaBox",
+        Object::Array(vec![0.into(), 0.into(), 612.into(), 792.into()]),
+    );
     let page = d.add_object(page);
     let mut pages = Dictionary::new();
     pages.set("Type", Object::Name(b"Pages".to_vec()));
@@ -352,7 +404,12 @@ fn background_page(e: &PdfiumEngine, pdf: &[u8], band_rows: u32) -> (f64, f64) {
     let d = e.open_bytes(pdf.to_vec()).unwrap();
     let r = req(d, 0, 300.0 / 72.0);
     let tr = std::time::Instant::now();
-    let page = if band_rows == 0 { e.render(r) } else { e.render_in_bands(r, band_rows) }.unwrap();
+    let page = if band_rows == 0 {
+        e.render(r)
+    } else {
+        e.render_in_bands(r, band_rows)
+    }
+    .unwrap();
     let render_ms = ms(tr);
     assert_eq!((page.width_px, page.height_px), (2550, 3300));
     let _ = e.page_text_layout(d, PageIndex(0)).unwrap();
@@ -385,7 +442,10 @@ fn timing_viewer_render_with_and_without_background_engine() {
     for p in 0..10 {
         render_viewer(p);
     }
-    stats("viewer alone: page at 150%", (0..300).map(render_viewer).collect());
+    stats(
+        "viewer alone: page at 150%",
+        (0..300).map(render_viewer).collect(),
+    );
 
     let bg = PdfiumEngine::new().unwrap();
     let jobs: [(&str, &[u8], u32); 4] = [
@@ -396,8 +456,14 @@ fn timing_viewer_render_with_and_without_background_engine() {
     ];
     for (name, pdf, bands) in jobs {
         let alone: Vec<(f64, f64)> = (0..8).map(|_| background_page(&bg, pdf, bands)).collect();
-        stats(&format!("background alone, {name}: whole page"), alone.iter().map(|a| a.0).collect());
-        stats(&format!("background alone, {name}: render"), alone.iter().map(|a| a.1).collect());
+        stats(
+            &format!("background alone, {name}: whole page"),
+            alone.iter().map(|a| a.0).collect(),
+        );
+        stats(
+            &format!("background alone, {name}: render"),
+            alone.iter().map(|a| a.1).collect(),
+        );
         if std::env::var("DOCURA_TIMING_SINGLE_ONLY").is_ok() {
             continue;
         }
@@ -408,7 +474,10 @@ fn timing_viewer_render_with_and_without_background_engine() {
                 while !stop.load(std::sync::atomic::Ordering::Relaxed) {
                     n.push(background_page(&bg, pdf, bands).0);
                 }
-                stats(&format!("  background {name} while the viewer renders: whole page"), n);
+                stats(
+                    &format!("  background {name} while the viewer renders: whole page"),
+                    n,
+                );
             });
             std::thread::sleep(std::time::Duration::from_millis(200));
             let mut lat = Vec::new();
@@ -417,7 +486,10 @@ fn timing_viewer_render_with_and_without_background_engine() {
                 std::thread::sleep(std::time::Duration::from_millis(15));
             }
             stop.store(true, std::sync::atomic::Ordering::Relaxed);
-            stats(&format!("  viewer page at 150% while background renders {name}"), lat);
+            stats(
+                &format!("  viewer page at 150% while background renders {name}"),
+                lat,
+            );
         });
     }
 }
@@ -441,11 +513,26 @@ fn banded_render_matches_the_full_render() {
             (2.0, Rotation::R180, 7, false),
             (2.0, Rotation::R270, 4096, true),
         ] {
-            let r = RenderRequest { document: doc, page: PageIndex(0), zoom: ZoomLevel(zoom), rotation };
+            let r = RenderRequest {
+                document: doc,
+                page: PageIndex(0),
+                zoom: ZoomLevel(zoom),
+                rotation,
+            };
             let full = engine.render(r).unwrap();
             let banded = engine.render_in_bands(r, rows).unwrap();
-            assert_eq!((banded.width_px, banded.height_px), (full.width_px, full.height_px), "{zoom} {rotation:?}");
-            let diffs: Vec<u8> = full.rgba.iter().zip(&banded.rgba).map(|(a, b)| a.abs_diff(*b)).filter(|&d| d > 0).collect();
+            assert_eq!(
+                (banded.width_px, banded.height_px),
+                (full.width_px, full.height_px),
+                "{zoom} {rotation:?}"
+            );
+            let diffs: Vec<u8> = full
+                .rgba
+                .iter()
+                .zip(&banded.rgba)
+                .map(|(a, b)| a.abs_diff(*b))
+                .filter(|&d| d > 0)
+                .collect();
             let worst = diffs.iter().copied().max().unwrap_or(0);
             let visible = diffs.iter().filter(|&&d| d > 2).count();
             let case = format!(
