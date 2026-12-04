@@ -1,9 +1,12 @@
 //! Concrete `PdfEngine` implementation backed by `pdfium-render`.
 //!
-//! PDFium is not thread-safe. The `Pdfium` binding is leaked to `'static`
-//! and every call is serialised through an internal `Mutex`, so the engine
-//! can be shared across async handlers while the native work still runs
-//! one call at a time.
+//! PDFium is one process-wide library and not thread-safe. The `Pdfium`
+//! binding is leaked to `'static`, and every call into it — from any
+//! engine — is serialised through one process-wide lock ([`PDFIUM_LOCK`]),
+//! so engines can be shared across async handlers and several engines can
+//! exist side by side (viewer, PDF/A rasterizer) while the native work
+//! still runs one call at a time. See [`PdfiumEngine::lock`] for the lock
+//! order.
 //!
 //! Performance strategy: parse each PDF **once** on open, keep the
 //! `PdfDocument` resident (lifetime extended to `'static` by leaking the
@@ -23,7 +26,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use parking_lot::Mutex;
+use parking_lot::{Mutex, MutexGuard, ReentrantMutex, ReentrantMutexGuard};
 use pdf_core::{CoreError, CoreResult, PdfEngine, RenderRequest, RenderedPage};
 use pdf_types::{
     AttachmentInfo, CharBox, DocMetadata, DocPermissions, DocumentId, FormFieldInfo, FormFieldKind,
@@ -50,13 +53,38 @@ fn is_garbage_char(c: char) -> bool {
 
 struct SyncPdfium(Pdfium);
 
-// SAFETY: All calls into PDFium are serialised through `PdfiumEngine::inner`.
-// Nothing touches `Pdfium` without first holding that mutex, so exposing a
-// `&Pdfium` across threads is safe in this crate's usage.
+// SAFETY: Every call into PDFium, from every engine, is made while holding
+// `PDFIUM_LOCK`. Nothing touches `Pdfium` (or a handle made from it) without
+// that lock, so exposing a `&Pdfium` across threads is safe in this crate's
+// usage.
 unsafe impl Sync for SyncPdfium {}
 unsafe impl Send for SyncPdfium {}
 
 static PDFIUM: OnceLock<SyncPdfium> = OnceLock::new();
+
+/// The one lock for every call into PDFium, process-wide: library init,
+/// document open/close, page load, rendering, text, editing, saving and
+/// the drop of every PDFium handle. A per-engine lock is not enough —
+/// PDFium keeps global state (font cache, page/parser modules, last error),
+/// and two engines calling it at once crash the process (#34).
+/// pdfium-render's own `thread_safe` feature only guards library
+/// initialisation, not the calls.
+///
+/// Re-entrant, so that a thread already holding it can take it again (a
+/// document dropped inside an engine call, icon pages loaded while a page
+/// renders, `shared_pdfium` called from `LoadedDoc::load`). parking_lot
+/// locks do not poison: a panic inside one call releases the lock on unwind
+/// and later calls work as before.
+///
+/// Held per engine call (one page render, one page's text, one open), never
+/// across a multi-page job, so a background engine (PDF/A rasterizer)
+/// delays the viewer by at most one such call.
+static PDFIUM_LOCK: ReentrantMutex<()> = parking_lot::const_reentrant_mutex(());
+
+/// Hold PDFium for the calls that follow; see [`PDFIUM_LOCK`].
+fn pdfium_lock() -> ReentrantMutexGuard<'static, ()> {
+    PDFIUM_LOCK.lock()
+}
 
 fn shared_pdfium() -> CoreResult<&'static Pdfium> {
     if let Some(p) = PDFIUM.get() {
@@ -66,8 +94,7 @@ fn shared_pdfium() -> CoreResult<&'static Pdfium> {
     // initialise it, and dropping the copy that lost would shut the library
     // down under the one in use (seen as a hang when two conversions started
     // their fallback renderer at the same moment).
-    static INIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _guard = INIT.lock().unwrap_or_else(|e| e.into_inner());
+    let _pdfium = pdfium_lock();
     if let Some(p) = PDFIUM.get() {
         return Ok(&p.0);
     }
@@ -117,6 +144,7 @@ struct LoadedDoc {
 
 impl LoadedDoc {
     fn load(bytes: Vec<u8>, password: Option<&str>) -> Result<Self, PdfiumError> {
+        let _pdfium = pdfium_lock();
         let pdfium = shared_pdfium()
             .map_err(|_| PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::Unknown))?;
         let bytes_raw: *mut [u8] = Box::into_raw(bytes.into_boxed_slice());
@@ -136,6 +164,9 @@ impl LoadedDoc {
 
 impl Drop for LoadedDoc {
     fn drop(&mut self) {
+        // Closing the document is a PDFium call. Callers normally hold the
+        // lock already (re-entrant then); this covers every other path.
+        let _pdfium = pdfium_lock();
         self.doc.take();
         // SAFETY: allocated by `Box::into_raw` in `load`; the document that
         // borrowed it was dropped just above.
@@ -190,6 +221,11 @@ struct DocEntry {
 
 impl Drop for DocEntry {
     fn drop(&mut self) {
+        // Tear down the PDFium handle (and the pyramid levels, which drop
+        // after this) under the PDFium lock; re-entrant when the caller
+        // holds it already, as `close`/`reload_bytes`/engine drop do.
+        let _pdfium = pdfium_lock();
+        self.hi.take();
         // Tear down the PDFium handle before releasing its backing bytes.
         self.doc.take();
         // SAFETY: `bytes_raw` came from `Box::into_raw` on open and has not
@@ -206,21 +242,60 @@ struct Inner {
     note_icons: notes::IconCache,
 }
 
-// SAFETY: All access to `Inner` (and therefore to any `PdfDocument` it
-// holds) is serialised through `PdfiumEngine::inner: Mutex<Inner>`. PDFium
-// itself is not thread-safe, so only one thread ever touches these
-// handles at a time. The raw `*mut [u8]` in `DocEntry` is not shared.
+// SAFETY: All access to `Inner` is serialised through
+// `PdfiumEngine::inner: Mutex<Inner>`, and every use of the `PdfDocument`s
+// it holds additionally through `PDFIUM_LOCK` (see `PdfiumEngine::lock`),
+// so only one thread ever touches these handles at a time. The raw
+// `*mut [u8]` in `DocEntry` is not shared.
 unsafe impl Send for Inner {}
 
 pub struct PdfiumEngine {
     inner: Mutex<Inner>,
 }
 
+/// This engine's state with PDFium held: `PDFIUM_LOCK` first, then the
+/// engine's own mutex (see [`PdfiumEngine::lock`]). Fields drop in
+/// declaration order, so the engine mutex is released before PDFium.
+struct Locked<'a> {
+    inner: MutexGuard<'a, Inner>,
+    _pdfium: ReentrantMutexGuard<'static, ()>,
+}
+
+impl std::ops::Deref for Locked<'_> {
+    type Target = Inner;
+    fn deref(&self) -> &Inner {
+        &self.inner
+    }
+}
+
+impl std::ops::DerefMut for Locked<'_> {
+    fn deref_mut(&mut self) -> &mut Inner {
+        &mut self.inner
+    }
+}
+
+/// Input for [`DocEntry::load`], prepared without any lock.
+struct Prepared {
+    bytes: Vec<u8>,
+    password: Option<String>,
+    proxies: Option<proxy::RenderProxies>,
+}
+
 impl DocEntry {
-    /// Load `bytes`; documents with huge raster images get render proxies
-    /// (built before the engine lock is taken — it can take seconds).
-    fn build(bytes: Vec<u8>, password: Option<&str>) -> Result<Self, PdfiumError> {
+    /// The pure-Rust part of opening: documents with huge raster images get
+    /// render proxies. No PDFium and no lock — it can take seconds, and the
+    /// viewer must keep rendering meanwhile.
+    fn prepare(bytes: Vec<u8>, password: Option<String>) -> Prepared {
         let proxies = if password.is_none() { proxy::build(&bytes) } else { None };
+        Prepared { bytes, password, proxies }
+    }
+
+    /// Load a prepared document into PDFium. Holds `PDFIUM_LOCK` throughout
+    /// (also for the error paths, which drop half-loaded documents).
+    fn load(prepared: Prepared) -> Result<Self, PdfiumError> {
+        let _pdfium = pdfium_lock();
+        let Prepared { bytes, password, proxies } = prepared;
+        let password = password.as_deref();
         let (main, orig, hi) = match proxies {
             Some(p) => {
                 let low = LoadedDoc::load(p.low, None);
@@ -306,6 +381,34 @@ impl PdfiumEngine {
             }),
         })
     }
+
+    /// Engine state for a method that calls PDFium.
+    ///
+    /// Lock order: `PDFIUM_LOCK` first, then this engine's mutex. Nothing
+    /// may wait for `PDFIUM_LOCK` while holding an engine mutex without
+    /// it; methods that need no PDFium (`page_count`, `document_bytes`,
+    /// `detail_scale`) take the engine mutex alone and never PDFium inside
+    /// it, so they cannot deadlock with this order either. Taking
+    /// `PDFIUM_LOCK` again while holding it (drops, icon loads) does not
+    /// wait: it is re-entrant. An engine method must not call another
+    /// method of the same engine while holding this (the engine mutex is
+    /// not re-entrant; none does).
+    fn lock(&self) -> Locked<'_> {
+        let pdfium = pdfium_lock();
+        Locked { inner: self.inner.lock(), _pdfium: pdfium }
+    }
+}
+
+impl Drop for PdfiumEngine {
+    fn drop(&mut self) {
+        // Close the documents and icon pages still open in this engine under
+        // the PDFium lock, while other engines may be working. `&mut self`:
+        // no other thread can be inside this engine any more.
+        let _pdfium = pdfium_lock();
+        let inner = self.inner.get_mut();
+        inner.docs.clear();
+        inner.note_icons = notes::IconCache::default();
+    }
 }
 
 /// How to map raw PDF user-space coordinates (what PDFium reports for text,
@@ -384,9 +487,14 @@ impl PdfEngine for PdfiumEngine {
     ) -> CoreResult<DocumentId> {
         shared_pdfium()?;
         let bytes_len = bytes.len();
+        let had_password = password.is_some();
         let t_load = std::time::Instant::now();
-        let entry = DocEntry::build(bytes, password.as_deref())
-            .map_err(|e| password_error(e, password.is_some()))?;
+        // Proxies first, without any lock; then parse under the lock. (Before
+        // #34 the parse ran outside every lock: two documents opening at once
+        // failed with "FormatError" or crashed.)
+        let prepared = DocEntry::prepare(bytes, password);
+        let mut inner = self.lock();
+        let entry = DocEntry::load(prepared).map_err(|e| password_error(e, had_password))?;
         tracing::info!(
             "pdfium::open bytes={:.1}MB load={:?} pages={} proxied={}",
             bytes_len as f64 / 1024.0 / 1024.0,
@@ -395,23 +503,26 @@ impl PdfEngine for PdfiumEngine {
             entry.hi.is_some()
         );
         let id = DocumentId::new();
-        self.inner.lock().docs.insert(id, entry);
+        inner.docs.insert(id, entry);
         Ok(id)
     }
 
     fn close(&self, doc: DocumentId) -> CoreResult<()> {
-        self.inner.lock().docs.remove(&doc);
+        // Closing the document is a PDFium call: drop it with the lock held.
+        let mut inner = self.lock();
+        drop(inner.docs.remove(&doc));
         Ok(())
     }
 
     fn page_count(&self, doc: DocumentId) -> CoreResult<u32> {
+        // No PDFium here: the engine mutex alone (see `lock`).
         let inner = self.inner.lock();
         let e = inner.docs.get(&doc).ok_or(CoreError::DocumentNotLoaded)?;
         Ok(e.page_count)
     }
 
     fn page_size(&self, doc: DocumentId, page: PageIndex) -> CoreResult<PageSize> {
-        let mut inner = self.inner.lock();
+        let mut inner = self.lock();
         let e = inner.docs.get_mut(&doc).ok_or(CoreError::DocumentNotLoaded)?;
         let idx = page.0 as usize;
         if idx >= e.sizes.len() {
@@ -436,7 +547,7 @@ impl PdfEngine for PdfiumEngine {
     fn render(&self, req: RenderRequest) -> CoreResult<RenderedPage> {
         proxy::full_speed();
         let t_lock = std::time::Instant::now();
-        let mut inner = self.inner.lock();
+        let mut inner = self.lock();
         let lock_t = t_lock.elapsed();
         let Inner { docs, note_icons } = &mut *inner;
         let entry = docs.get(&req.document).ok_or(CoreError::DocumentNotLoaded)?;
@@ -496,7 +607,7 @@ impl PdfEngine for PdfiumEngine {
     }
 
     fn extract_text(&self, doc: DocumentId, page: PageIndex) -> CoreResult<String> {
-        let inner = self.inner.lock();
+        let inner = self.lock();
         let entry = inner.docs.get(&doc).ok_or(CoreError::DocumentNotLoaded)?;
         let document = entry.doc.as_ref().ok_or(CoreError::DocumentNotLoaded)?;
         let page = document
@@ -512,7 +623,7 @@ impl PdfEngine for PdfiumEngine {
     }
 
     fn page_text_layout(&self, doc: DocumentId, page: PageIndex) -> CoreResult<Vec<TextRun>> {
-        let inner = self.inner.lock();
+        let inner = self.lock();
         let entry = inner.docs.get(&doc).ok_or(CoreError::DocumentNotLoaded)?;
         let document = entry.doc.as_ref().ok_or(CoreError::DocumentNotLoaded)?;
         let p = document
@@ -555,7 +666,7 @@ impl PdfEngine for PdfiumEngine {
     }
 
     fn page_hidden_text(&self, doc: DocumentId, page: PageIndex) -> CoreResult<Vec<String>> {
-        let inner = self.inner.lock();
+        let inner = self.lock();
         let entry = inner.docs.get(&doc).ok_or(CoreError::DocumentNotLoaded)?;
         let document = entry.doc.as_ref().ok_or(CoreError::DocumentNotLoaded)?;
         let p = document
@@ -593,7 +704,7 @@ impl PdfEngine for PdfiumEngine {
     }
 
     fn page_char_boxes(&self, doc: DocumentId, page: PageIndex) -> CoreResult<Vec<CharBox>> {
-        let inner = self.inner.lock();
+        let inner = self.lock();
         let entry = inner.docs.get(&doc).ok_or(CoreError::DocumentNotLoaded)?;
         let document = entry.doc.as_ref().ok_or(CoreError::DocumentNotLoaded)?;
         let p = document
@@ -624,7 +735,7 @@ impl PdfEngine for PdfiumEngine {
         doc: DocumentId,
         page: PageIndex,
     ) -> CoreResult<Vec<pdf_types::TextBlock>> {
-        let inner = self.inner.lock();
+        let inner = self.lock();
         let entry = inner.docs.get(&doc).ok_or(CoreError::DocumentNotLoaded)?;
         // For proxied documents this is the downsampled render copy; its
         // page objects are the original's, only image data differs.
@@ -643,9 +754,9 @@ impl PdfEngine for PdfiumEngine {
         edit: &pdf_types::TextReplace,
     ) -> CoreResult<Vec<u8>> {
         let pdfium = shared_pdfium()?;
-        // The lock is held throughout: PDFium is not thread-safe, even for
-        // the private copy edited here.
-        let inner = self.inner.lock();
+        // The PDFium lock is held throughout: PDFium is not thread-safe, even
+        // for the private copy edited here (dropped before the guard).
+        let inner = self.lock();
         let entry = inner.docs.get(&doc).ok_or(CoreError::DocumentNotLoaded)?;
         let bytes: &[u8] = match &entry.orig {
             Some(orig) => orig,
@@ -662,7 +773,7 @@ impl PdfEngine for PdfiumEngine {
     }
 
     fn outline(&self, doc: DocumentId) -> CoreResult<Vec<OutlineNode>> {
-        let mut inner = self.inner.lock();
+        let mut inner = self.lock();
         let e = inner.docs.get_mut(&doc).ok_or(CoreError::DocumentNotLoaded)?;
         if let Some(ref out) = e.outline {
             return Ok(out.clone());
@@ -677,7 +788,7 @@ impl PdfEngine for PdfiumEngine {
     }
 
     fn list_attachments(&self, doc: DocumentId) -> CoreResult<Vec<AttachmentInfo>> {
-        let inner = self.inner.lock();
+        let inner = self.lock();
         let entry = inner.docs.get(&doc).ok_or(CoreError::DocumentNotLoaded)?;
         let document = entry.doc.as_ref().ok_or(CoreError::DocumentNotLoaded)?;
         let attachments = document.attachments();
@@ -697,7 +808,7 @@ impl PdfEngine for PdfiumEngine {
     }
 
     fn read_attachment(&self, doc: DocumentId, index: u32) -> CoreResult<Vec<u8>> {
-        let inner = self.inner.lock();
+        let inner = self.lock();
         let entry = inner.docs.get(&doc).ok_or(CoreError::DocumentNotLoaded)?;
         let document = entry.doc.as_ref().ok_or(CoreError::DocumentNotLoaded)?;
         let attachments = document.attachments();
@@ -709,7 +820,7 @@ impl PdfEngine for PdfiumEngine {
     }
 
     fn document_metadata(&self, doc: DocumentId) -> CoreResult<DocMetadata> {
-        let inner = self.inner.lock();
+        let inner = self.lock();
         let entry = inner.docs.get(&doc).ok_or(CoreError::DocumentNotLoaded)?;
         let document = entry.doc.as_ref().ok_or(CoreError::DocumentNotLoaded)?;
         let md = document.metadata();
@@ -731,6 +842,8 @@ impl PdfEngine for PdfiumEngine {
     }
 
     fn document_bytes(&self, doc: DocumentId) -> CoreResult<Vec<u8>> {
+        // No PDFium here (a copy of the file bytes, possibly large): the
+        // engine mutex alone, so other engines keep working.
         let inner = self.inner.lock();
         let entry = inner.docs.get(&doc).ok_or(CoreError::DocumentNotLoaded)?;
         if let Some(orig) = &entry.orig {
@@ -748,7 +861,7 @@ impl PdfEngine for PdfiumEngine {
     }
 
     fn list_form_fields(&self, doc: DocumentId) -> CoreResult<Vec<FormFieldInfo>> {
-        let inner = self.inner.lock();
+        let inner = self.lock();
         let entry = inner.docs.get(&doc).ok_or(CoreError::DocumentNotLoaded)?;
         let document = entry.doc.as_ref().ok_or(CoreError::DocumentNotLoaded)?;
         if document.form().is_none() {
@@ -795,9 +908,10 @@ impl PdfEngine for PdfiumEngine {
 
     fn reload_bytes(&self, doc: DocumentId, bytes: Vec<u8>) -> CoreResult<()> {
         shared_pdfium()?;
+        let prepared = DocEntry::prepare(bytes, None);
+        let mut inner = self.lock();
         let entry =
-            DocEntry::build(bytes, None).map_err(|e| CoreError::Engine(format!("reload: {e}")))?;
-        let mut inner = self.inner.lock();
+            DocEntry::load(prepared).map_err(|e| CoreError::Engine(format!("reload: {e}")))?;
         if !inner.docs.contains_key(&doc) {
             return Err(CoreError::DocumentNotLoaded);
         }
@@ -819,7 +933,7 @@ impl PdfEngine for PdfiumEngine {
             return Err(CoreError::Engine(format!("bad region size {width}x{height}")));
         }
         proxy::full_speed();
-        let mut inner = self.inner.lock();
+        let mut inner = self.lock();
         let Inner { docs, note_icons } = &mut *inner;
         let entry = docs.get(&req.document).ok_or(CoreError::DocumentNotLoaded)?;
         let document = entry.render_doc(req.zoom.0).ok_or(CoreError::DocumentNotLoaded)?;
@@ -870,12 +984,13 @@ impl PdfEngine for PdfiumEngine {
     }
 
     fn detail_scale(&self, doc: DocumentId) -> Option<f32> {
+        // No PDFium here: the engine mutex alone.
         let inner = self.inner.lock();
         inner.docs.get(&doc)?.hi.as_ref().map(|h| h.low_scale)
     }
 
     fn is_protected(&self, doc: DocumentId) -> CoreResult<bool> {
-        let inner = self.inner.lock();
+        let inner = self.lock();
         let entry = inner.docs.get(&doc).ok_or(CoreError::DocumentNotLoaded)?;
         let document = entry.doc.as_ref().ok_or(CoreError::DocumentNotLoaded)?;
         // Raw binding: pdfium-render's PdfSecurityHandlerRevision enum lacks
@@ -886,7 +1001,7 @@ impl PdfEngine for PdfiumEngine {
     }
 
     fn save_copy_bytes(&self, doc: DocumentId) -> CoreResult<Vec<u8>> {
-        let inner = self.inner.lock();
+        let inner = self.lock();
         let entry = inner.docs.get(&doc).ok_or(CoreError::DocumentNotLoaded)?;
         let document = entry.doc.as_ref().ok_or(CoreError::DocumentNotLoaded)?;
 
@@ -936,7 +1051,7 @@ impl PdfEngine for PdfiumEngine {
     }
 
     fn document_permissions(&self, doc: DocumentId) -> CoreResult<DocPermissions> {
-        let inner = self.inner.lock();
+        let inner = self.lock();
         let entry = inner.docs.get(&doc).ok_or(CoreError::DocumentNotLoaded)?;
         let document = entry.doc.as_ref().ok_or(CoreError::DocumentNotLoaded)?;
         // Raw bindings instead of pdfium-render's permission helpers: those
@@ -974,7 +1089,7 @@ impl PdfEngine for PdfiumEngine {
     }
 
     fn page_links(&self, doc: DocumentId, page: PageIndex) -> CoreResult<Vec<PageLink>> {
-        let inner = self.inner.lock();
+        let inner = self.lock();
         let entry = inner.docs.get(&doc).ok_or(CoreError::DocumentNotLoaded)?;
         let document = entry.doc.as_ref().ok_or(CoreError::DocumentNotLoaded)?;
         let p = document
@@ -1008,7 +1123,7 @@ impl PdfEngine for PdfiumEngine {
         if query.term.is_empty() {
             return Ok(Vec::new());
         }
-        let inner = self.inner.lock();
+        let inner = self.lock();
         let entry = inner.docs.get(&doc).ok_or(CoreError::DocumentNotLoaded)?;
         let document = entry.doc.as_ref().ok_or(CoreError::DocumentNotLoaded)?;
 
@@ -1234,8 +1349,95 @@ fn map_field(
 
 #[cfg(test)]
 mod tests {
-    use super::{add_char, fold_case, RectPt};
+    use super::{add_char, fold_case, pdfium_lock, PdfiumEngine, RectPt};
+    use pdf_core::{PdfEngine, RenderRequest};
+    use pdf_types::{PageIndex, Rotation, ZoomLevel};
+    use std::sync::{mpsc, Arc};
+    use std::time::Duration;
     use unicode_normalization::UnicodeNormalization;
+
+    /// One page with a line of text.
+    fn one_page_pdf() -> Vec<u8> {
+        use lopdf::{dictionary, Document, Object, Stream};
+        let mut d = Document::with_version("1.5");
+        let pages = d.new_object_id();
+        let font = d.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica" });
+        let content = d.add_object(Stream::new(dictionary! {}, b"BT /F1 24 Tf 20 150 Td (lock test) Tj ET".to_vec()));
+        let page = d.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages,
+            "Contents" => content,
+            "Resources" => dictionary! { "Font" => dictionary! { "F1" => font } },
+            "MediaBox" => vec![0.into(), 0.into(), 200.into(), 300.into()],
+        });
+        d.objects.insert(pages, Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1 }));
+        let cat = d.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages });
+        d.trailer.set("Root", cat);
+        let mut out = Vec::new();
+        d.save_to(&mut out).unwrap();
+        out
+    }
+
+    /// Open, render, read and close on a fresh thread; `None` if that does
+    /// not finish in time (a lock left held).
+    fn use_from_another_thread(engine: Arc<PdfiumEngine>) -> Option<String> {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let doc = engine.open_bytes(one_page_pdf()).unwrap();
+            let r = engine
+                .render(RenderRequest { document: doc, page: PageIndex(0), zoom: ZoomLevel(1.0), rotation: Rotation::R0 })
+                .unwrap();
+            assert_eq!((r.width_px, r.height_px), (200, 300));
+            let text = engine.extract_text(doc, PageIndex(0)).unwrap();
+            engine.close(doc).unwrap();
+            let _ = tx.send(text);
+        });
+        rx.recv_timeout(Duration::from_secs(60)).ok()
+    }
+
+    #[test]
+    fn a_panic_while_pdfium_is_held_does_not_block_later_calls() {
+        let engine = Arc::new(PdfiumEngine::new().expect("pdfium"));
+        // A panic inside an engine call: both the PDFium lock and the
+        // engine mutex are held when it unwinds.
+        let e = engine.clone();
+        assert!(std::thread::spawn(move || {
+            let _held = e.lock();
+            panic!("panic inside a PDFium call (expected by this test)");
+        })
+        .join()
+        .is_err());
+        // A panic with only the PDFium lock held (e.g. in a drop path).
+        assert!(std::thread::spawn(|| {
+            let _held = pdfium_lock();
+            panic!("panic with PDFium held (expected by this test)");
+        })
+        .join()
+        .is_err());
+        // Neither lock is poisoned or left held: the same engine, and a new
+        // one, work from other threads.
+        assert_eq!(use_from_another_thread(engine).as_deref().map(str::trim), Some("lock test"));
+        let fresh = Arc::new(PdfiumEngine::new().expect("pdfium"));
+        assert_eq!(use_from_another_thread(fresh).as_deref().map(str::trim), Some("lock test"));
+    }
+
+    #[test]
+    fn the_pdfium_lock_is_reentrant_for_engine_calls_and_drops() {
+        // A thread that already holds PDFium can make engines, call them
+        // and drop them (with a document still open) without deadlocking
+        // on itself.
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _outer = pdfium_lock();
+            let engine = PdfiumEngine::new().expect("pdfium");
+            let doc = engine.open_bytes(one_page_pdf()).unwrap();
+            let text = engine.extract_text(doc, PageIndex(0)).unwrap();
+            drop(engine);
+            let _ = tx.send(text);
+        });
+        let text = rx.recv_timeout(Duration::from_secs(60)).expect("deadlock on the re-entrant PDFium lock");
+        assert_eq!(text.trim(), "lock test");
+    }
 
     #[test]
     fn combining_marks_join_their_letter() {

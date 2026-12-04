@@ -181,55 +181,65 @@ fn work_through(engine: &PdfiumEngine, pdf: &[u8], tag: &str) {
     engine.close(doc).unwrap();
 }
 
+/// Run `f(thread_index)` on `n` threads that start together. Fails (instead
+/// of hanging the test run) when they do not all finish in time, which
+/// would mean a deadlock; a panic on a worker fails the test with it.
+fn on_threads(n: usize, f: impl Fn(usize) + Send + Sync + 'static) {
+    let f = Arc::new(f);
+    let start = Arc::new(Barrier::new(n));
+    let (tx, rx) = std::sync::mpsc::channel();
+    for t in 0..n {
+        let (f, start, tx) = (f.clone(), start.clone(), tx.clone());
+        thread::spawn(move || {
+            start.wait();
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(t)));
+            let _ = tx.send(r);
+        });
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(600);
+    for _ in 0..n {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        match rx.recv_timeout(left) {
+            Ok(Ok(())) => {}
+            Ok(Err(panic)) => std::panic::resume_unwind(panic),
+            Err(_) => panic!("worker threads did not finish within 10 minutes (deadlock?)"),
+        }
+    }
+}
+
 /// One engine per thread, as the viewer and the PDF/A rasterizer have in
 /// the app; each thread also drops its engine and makes a new one now and
 /// then (a conversion makes its rasterizer per run).
 #[test]
 fn engines_on_parallel_threads_do_not_race() {
-    let n = threads();
     let rounds = rounds(12);
-    let start = Arc::new(Barrier::new(n));
-    thread::scope(|s| {
-        for t in 0..n {
-            let start = start.clone();
-            s.spawn(move || {
-                let tag = format!("TAG{t:02}X");
-                let pdf = sample_pdf(&tag);
-                let mut engine = PdfiumEngine::new().expect("pdfium");
-                start.wait();
-                for round in 0..rounds {
-                    work_through(&engine, &pdf, &tag);
-                    if round % 4 == 3 {
-                        // Leave a document open: dropping the engine must
-                        // close it safely while the others keep working.
-                        let _ = engine.open_bytes(pdf.clone()).unwrap();
-                        engine = PdfiumEngine::new().expect("pdfium");
-                    }
-                }
-            });
+    on_threads(threads(), move |t| {
+        let tag = format!("TAG{t:02}X");
+        let pdf = sample_pdf(&tag);
+        let mut engine = PdfiumEngine::new().expect("pdfium");
+        for round in 0..rounds {
+            work_through(&engine, &pdf, &tag);
+            if round % 4 == 3 {
+                // Leave a document open: dropping the engine must close it
+                // safely while the others keep working.
+                let _ = engine.open_bytes(pdf.clone()).unwrap();
+                engine = PdfiumEngine::new().expect("pdfium");
+            }
         }
     });
 }
 
 /// Several threads on one shared engine (the viewer's): documents opened,
-/// reloaded and closed while other documents render.
+/// edited, reloaded and closed while other documents render.
 #[test]
 fn one_engine_opens_while_it_renders() {
-    let n = threads();
     let rounds = rounds(12);
     let engine = Arc::new(PdfiumEngine::new().expect("pdfium"));
-    let start = Arc::new(Barrier::new(n));
-    thread::scope(|s| {
-        for t in 0..n {
-            let (engine, start) = (engine.clone(), start.clone());
-            s.spawn(move || {
-                let tag = format!("ONE{t:02}Y");
-                let pdf = sample_pdf(&tag);
-                start.wait();
-                for _ in 0..rounds {
-                    work_through(&engine, &pdf, &tag);
-                }
-            });
+    on_threads(threads(), move |t| {
+        let tag = format!("ONE{t:02}Y");
+        let pdf = sample_pdf(&tag);
+        for _ in 0..rounds {
+            work_through(&engine, &pdf, &tag);
         }
     });
 }
@@ -240,25 +250,156 @@ fn one_engine_opens_while_it_renders() {
 /// spurious "open: FormatError" and crashes.
 #[test]
 fn one_engine_opens_documents_on_parallel_threads() {
-    let n = threads();
     let rounds = rounds(12) * 30;
     let engine = Arc::new(PdfiumEngine::new().expect("pdfium"));
-    let start = Arc::new(Barrier::new(n));
-    thread::scope(|s| {
-        for t in 0..n {
-            let (engine, start) = (engine.clone(), start.clone());
-            s.spawn(move || {
-                let pdf = sample_pdf(&format!("OPEN{t:02}Z"));
-                start.wait();
-                for i in 0..rounds {
-                    let doc = engine.open_bytes(pdf.clone()).expect("open");
-                    if t % 2 == 0 && i % 4 == 0 {
-                        let r = engine.render(req(doc, 0, 0.5)).expect("render");
-                        assert_eq!((r.width_px, r.height_px), (306, 396));
-                    }
-                    engine.close(doc).unwrap();
-                }
-            });
+    on_threads(threads(), move |t| {
+        let pdf = sample_pdf(&format!("OPEN{t:02}Z"));
+        for i in 0..rounds {
+            let doc = engine.open_bytes(pdf.clone()).expect("open");
+            if t % 2 == 0 && i % 4 == 0 {
+                let r = engine.render(req(doc, 0, 0.5)).expect("render");
+                assert_eq!((r.width_px, r.height_px), (306, 396));
+            }
+            engine.close(doc).unwrap();
         }
+    });
+}
+
+/// A page that is expensive to draw: a few thousand semi-transparent,
+/// overlapping shapes (like the transparency pages the PDF/A converter
+/// renders as images) under the usual text.
+fn heavy_pdf() -> Vec<u8> {
+    let mut d = Document::with_version("1.5");
+    let pages_id = d.new_object_id();
+    let helv = d.add_object(font("Helvetica"));
+    let mut ops = String::from("q /GS1 gs\n");
+    for i in 0..3000u32 {
+        let x = (i * 37) % 560;
+        let y = (i * 53) % 740;
+        let r = 20 + (i * 7) % 60;
+        ops.push_str(&format!(
+            "{} {} {} rg {x} {y} m {} {} {} {} {} {} c {} {} l h f\n",
+            (i % 3) as f32 / 2.0,
+            (i % 5) as f32 / 4.0,
+            (i % 7) as f32 / 6.0,
+            x + r,
+            y + r / 2,
+            x + r / 2,
+            y + r,
+            x,
+            y + r,
+            x + r / 3,
+            y + r / 3
+        ));
+    }
+    ops.push_str("Q BT 0 g\n");
+    for line in 0..45 {
+        ops.push_str(&format!("/F1 11 Tf 1 0 0 1 40 {} Tm (Heavy line {line} Lorem ipsum dolor sit amet) Tj\n", 760 - line * 15));
+    }
+    ops.push_str("ET\n");
+    let content = d.add_object(Stream::new(Dictionary::new(), ops.into_bytes()));
+    let mut gs = Dictionary::new();
+    gs.set("Type", Object::Name(b"ExtGState".to_vec()));
+    gs.set("ca", Object::Real(0.4));
+    let mut gss = Dictionary::new();
+    gss.set("GS1", Object::Dictionary(gs));
+    let mut fonts = Dictionary::new();
+    fonts.set("F1", Object::Reference(helv));
+    let mut res = Dictionary::new();
+    res.set("Font", Object::Dictionary(fonts));
+    res.set("ExtGState", Object::Dictionary(gss));
+    let mut page = Dictionary::new();
+    page.set("Type", Object::Name(b"Page".to_vec()));
+    page.set("Parent", Object::Reference(pages_id));
+    page.set("Contents", Object::Reference(content));
+    page.set("Resources", Object::Dictionary(res));
+    page.set("MediaBox", Object::Array(vec![0.into(), 0.into(), 612.into(), 792.into()]));
+    let page = d.add_object(page);
+    let mut pages = Dictionary::new();
+    pages.set("Type", Object::Name(b"Pages".to_vec()));
+    pages.set("Count", Object::Integer(1));
+    pages.set("Kids", Object::Array(vec![Object::Reference(page)]));
+    d.objects.insert(pages_id, Object::Dictionary(pages));
+    let mut cat = Dictionary::new();
+    cat.set("Type", Object::Name(b"Catalog".to_vec()));
+    cat.set("Pages", Object::Reference(pages_id));
+    let cat = d.add_object(cat);
+    d.trailer.set("Root", Object::Reference(cat));
+    let mut out = Vec::new();
+    d.save_to(&mut out).unwrap();
+    out
+}
+
+fn stats(label: &str, mut ms: Vec<f64>) {
+    ms.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let pick = |q: f64| ms[((ms.len() - 1) as f64 * q).round() as usize];
+    let mean = ms.iter().sum::<f64>() / ms.len() as f64;
+    println!(
+        "{label}: n={} mean={mean:.2}ms median={:.2}ms p95={:.2}ms max={:.2}ms",
+        ms.len(),
+        pick(0.5),
+        pick(0.95),
+        ms[ms.len() - 1]
+    );
+}
+
+/// Timing, not a pass/fail test:
+/// `cargo test -p pdf_pdfium --test multi_engine_stress -- --ignored --nocapture timing`
+///
+/// 1. Single-engine rendering (the viewer alone): the lock is uncontended.
+/// 2. Viewer renders while a second engine renders the heavy page at
+///    300 DPI in a loop (the PDF/A fallback): how long the viewer waits.
+#[test]
+#[ignore]
+fn timing_viewer_render_with_and_without_background_engine() {
+    let viewer_pdf = sample_pdf("VIEW");
+    let heavy = heavy_pdf();
+    let viewer = PdfiumEngine::new().unwrap();
+    let doc = viewer.open_bytes(viewer_pdf).unwrap();
+    let render_viewer = |p: u32| {
+        let t = std::time::Instant::now();
+        let r = viewer.render(req(doc, p % PAGES as u32, 1.5)).unwrap();
+        assert!(r.width_px > 0);
+        t.elapsed().as_secs_f64() * 1000.0
+    };
+    for p in 0..10 {
+        render_viewer(p);
+    }
+    stats("single engine, viewer page at 150%", (0..300).map(render_viewer).collect());
+
+    // The background job alone: one heavy page at 300 DPI, as the PDF/A
+    // rasterizer does it (open, render, text, close).
+    let bg = PdfiumEngine::new().unwrap();
+    let bg_page = |e: &PdfiumEngine| {
+        let t = std::time::Instant::now();
+        let d = e.open_bytes(heavy.clone()).unwrap();
+        let r = e.render(req(d, 0, 300.0 / 72.0)).unwrap();
+        let _ = e.page_text_layout(d, PageIndex(0)).unwrap();
+        e.close(d).unwrap();
+        assert!(r.width_px > 2000);
+        t.elapsed().as_secs_f64() * 1000.0
+    };
+    stats("background page alone (heavy, 300 DPI, open+render+text+close)", (0..10).map(|_| bg_page(&bg)).collect());
+
+    if std::env::var("DOCURA_TIMING_SINGLE_ONLY").is_ok() {
+        return;
+    }
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    thread::scope(|s| {
+        s.spawn(|| {
+            let mut n = Vec::new();
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                n.push(bg_page(&bg));
+            }
+            stats("background page while the viewer renders", n);
+        });
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let mut lat = Vec::new();
+        for p in 0..150 {
+            lat.push(render_viewer(p));
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        stats("viewer page at 150% while the background engine renders", lat);
     });
 }
