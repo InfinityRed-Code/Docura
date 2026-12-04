@@ -1259,7 +1259,8 @@ impl pdf_pdfa::Rasterizer for PdfiumRasterizer {
     fn render_page(&self, pdf: &[u8], page: u32, dpi: f32) -> Result<pdf_pdfa::RasterPage, String> {
         let doc = self.engine.open_bytes(pdf.to_vec()).map_err(|e| e.to_string())?;
         let zoom = (dpi / 72.0).min(ZoomLevel::MAX);
-        let r = self.engine.render(RenderRequest { document: doc, page: PageIndex(page), zoom: ZoomLevel(zoom), rotation: Rotation::R0 });
+        // In strips, as the app's rasterizer (`pdfa.rs`) renders.
+        let r = self.engine.render_in_bands(RenderRequest { document: doc, page: PageIndex(page), zoom: ZoomLevel(zoom), rotation: Rotation::R0 }, 384);
         let runs = self.engine.page_text_layout(doc, PageIndex(page)).unwrap_or_default();
         let _ = self.engine.close(doc);
         let r = r.map_err(|e| e.to_string())?;
