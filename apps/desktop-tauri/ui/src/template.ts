@@ -792,6 +792,14 @@ export function buildHtml(): string {
 `;
 }
 
+/** Nav entries and tabs that turn semibold when active. applyTemplate puts
+ * the label into a span and copies it to `data-label`; CSS stacks a hidden
+ * semibold copy (`::after`) in the same grid cell as the label, so each
+ * entry always has room for its semibold label (width and, when tabs wrap
+ * in a narrow window, height). Highlighting an entry then never resizes it,
+ * moves its neighbours or widens its menu (#48). */
+const BOLD_WHEN_ACTIVE = [".settingsNavItem", ".ribbonTab", ".propsTab"];
+
 export const CSS = `
   /* Base rule for every element toggled with classList "hidden". It comes
      first and is not !important, so the component rules below still win
@@ -1625,11 +1633,23 @@ export const CSS = `
   .settingsNavItem { text-align:left; background:transparent; color:var(--text-2); border:none; border-radius:6px; padding:0.45rem 0.7rem; cursor:pointer; font:inherit; font-size:0.88rem; }
   .settingsNavItem:hover { background:var(--hover); color:var(--text); }
   .settingsNavItem.active { background:var(--accent-tint); color:var(--accent); font-weight:600; }
+  /* Room for the semibold label in every state (BOLD_WHEN_ACTIVE, #48): the
+     label and its hidden semibold copy share one grid cell; the copy has an
+     empty alternative text, so screen readers read the label once. */
+  ${BOLD_WHEN_ACTIVE.join(", ")} { display:inline-grid; align-content:center; }
+  ${BOLD_WHEN_ACTIVE.map((s) => `${s} > span, ${s}::after`).join(", ")} { grid-area:1 / 1; }
+  ${BOLD_WHEN_ACTIVE.map((s) => `${s}::after`).join(", ")} {
+    content:attr(data-label) / ""; font-weight:600; visibility:hidden; pointer-events:none; user-select:none; }
   .settingsBody { flex:1; min-width:0; overflow-y:auto; overflow-x:hidden; }
   .settingsSection { padding:0.8rem 1rem; scroll-margin-top:0.4rem; }
   .settingsSection + .settingsSection { border-top:1px solid var(--border); }
   .settingsSection label.settingsCheck { flex-direction:row; align-items:center; gap:0.5rem; cursor:pointer; margin:0.3rem 0; }
   .settingsSection label.settingsCheck input { width:auto; }
+  /* Button rows (PDF/A, printer, updates) share one row and narrow down
+     (labels wrap inside) as long as they fit; in a narrow window buttons
+     move to a second row instead of being cut off at the left. */
+  .settingsSection .wmActions { flex-wrap:wrap; }
+  .settingsSection .wmActions > button { flex:1 1 0; max-width:max-content; }
   .propsRow { display:flex; gap:0.6rem; padding:0.25rem 0; font-size:0.88rem; }
   .propsRow .k { width: 10rem; color:var(--text-3); }
   .propsRow .v { flex:1; color:var(--text); word-break: break-word; }
@@ -1652,6 +1672,11 @@ export const CSS = `
 export function applyTemplate() {
   const app = document.getElementById("app")!;
   app.innerHTML = buildHtml();
+  app.querySelectorAll<HTMLElement>(BOLD_WHEN_ACTIVE.join(", ")).forEach((el) => {
+    const label = document.createElement("span");
+    label.textContent = el.dataset.label = el.textContent ?? "";
+    el.replaceChildren(label);
+  });
   const style = document.createElement("style");
   style.textContent = CSS;
   document.head.appendChild(style);
