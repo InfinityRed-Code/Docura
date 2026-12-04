@@ -201,6 +201,9 @@ cd apps/desktop-tauri
 ./ui/node_modules/.bin/tauri build
 ```
 
+This build is unsigned, which is fine for development and CI. Release
+builds are signed, see "Code signing" below.
+
 The installer installs per machine (`C:\Program Files\Docura PDF`) and asks
 for administrator rights. It ships `pdfium.dll` as a bundle resource and
 Tesseract in `<install dir>\tesseract` (the build stops if
@@ -265,11 +268,13 @@ of the installer.
    it): the setup compares it with the installed version to tell an update
    from a repair or a downgrade.
 2. Move the `[Unreleased]` notes in `CHANGELOG.md` under the new version.
-3. Build and publish the one setup (new installations and updates) with the
-   source archive:
+3. Build, sign and publish the one setup (new installations and updates)
+   with the source archive. Log in to SimplySign Desktop first (see "Code
+   signing" below):
 
    ```
-   just release          # = just build + just tesseract-sources
+   $env:DOCURA_SIGN_THUMBPRINT = '<thumbprint>'   # see "Code signing"
+   just release          # = just build + just verify-signature + just tesseract-sources
    gh release create v<version> -R InfinityRed-Code/rustpdf \
      "target/release/bundle/nsis/Docura PDF_<version>_x64-setup.exe" \
      dist/docura-pdf-tesseract-sources-5.4.0.20240606.zip
@@ -282,6 +287,7 @@ of the installer.
    > (Windows 10/11, x64). It installs for all users and asks for
    > administrator rights. An installed version is updated in place, there
    > is no need to uninstall it first; settings and signatures are kept.
+   > The setup is digitally signed (publisher: Lukas Bastian).
 
 For an existing release: `gh release upload v<version>
 dist/docura-pdf-tesseract-sources-5.4.0.20240606.zip`. The archive only
@@ -293,6 +299,64 @@ inside). When bumping Tesseract, update `fetch-tesseract.ps1`,
 `tesseract-licenses/` together; `fetch-tesseract.ps1` refuses to stage if
 the versions disagree. The offer requires the archive to stay downloadable
 for at least three years after the last release that ships the bundle.
+
+### Code signing
+
+Release setups are signed with Authenticode, so Windows (SmartScreen, the
+UAC prompt, file properties) names "Lukas Bastian" as the publisher. The
+certificate is a standard code-signing certificate from Certum
+(`CN=Lukas Bastian, O=Lukas Bastian, L=Fischbach bei Dahn,
+S=Rheinland-Pfalz, C=DE`, issued by `Certum Code Signing 2021 CA`). Its
+private key stays in Certum's cloud and is only usable while the owner is
+logged in to SimplySign Desktop; it is never exported, and no PIN or token
+belongs in this repository, in scripts or in environment variables.
+
+Signed are Docura's own binaries: the app (`desktop-tauri.exe`), the
+uninstaller (`uninstall.exe`) and the setup, with SHA-256 and an RFC 3161
+timestamp, so the signatures stay valid after the certificate expires.
+Third-party files (`pdfium.dll`, Tesseract, the NSIS plugins) ship as they
+are.
+
+1. Log in to SimplySign Desktop (phone token). While it is logged in, the
+   certificate is in `Cert:\CurrentUser\My`.
+2. Set its thumbprint (public, not a secret):
+
+   ```
+   $env:DOCURA_SIGN_THUMBPRINT = (Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert |
+     Where-Object Subject -like 'CN=Lukas Bastian,*').Thumbprint
+   ```
+
+   Optional: `DOCURA_SIGN_TIMESTAMP_URL` (default `http://time.certum.pl`),
+   `TAURI_WINDOWS_SIGNTOOL_PATH` (default: `signtool.exe` of the newest
+   Windows SDK).
+3. `just release`. With the variable set, `just build` passes
+   `--config src-tauri/tauri.signing.conf.json` to `tauri build` (by hand:
+   `./ui/node_modules/.bin/tauri build --config src-tauri/tauri.signing.conf.json`
+   in `apps/desktop-tauri`). Tauri then calls `scripts/sign-windows.ps1`
+   for every file it wants signed; the script signs only the three files
+   above and skips DLLs (Tauri also offers `pdfium.dll` and the NSIS
+   plugins). Without the variable, `just build` builds unsigned exactly as
+   before, so other machines and CI need nothing.
+4. `just release` then runs `just verify-signature`
+   (`scripts/verify-signature.ps1`), which fails unless the setup and the
+   app and uninstaller inside it carry a valid, timestamped signature of
+   that certificate and no third-party file does.
+
+If SimplySign is logged out, the build stops with "certificate ... not
+found in Cert:\CurrentUser\My"; if `signtool` waits for a login or PIN
+prompt, it is stopped after three minutes. Log in again and rebuild.
+
+To check a setup (or the installed `desktop-tauri.exe` / `uninstall.exe`):
+
+```
+signtool verify /pa /v "Docura.PDF_<version>_x64-setup.exe"
+Get-AuthenticodeSignature "Docura.PDF_<version>_x64-setup.exe" |
+  Format-List Status, SignerCertificate, TimeStamperCertificate
+```
+
+Expected: `Successfully verified` / status `Valid`, signer
+`CN=Lukas Bastian, ...`, and a timestamp by Certum. In Explorer: file
+properties, tab "Digital Signatures".
 
 ## Versioning
 

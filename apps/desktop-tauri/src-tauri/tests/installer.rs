@@ -2,6 +2,7 @@
 
 const TAURI_CONF: &str = include_str!("../tauri.conf.json");
 const TEMPLATE: &str = include_str!("../nsis/installer.nsi");
+const SIGNING_CONF: &str = include_str!("../tauri.signing.conf.json");
 const UI_LOCKFILE: &str = include_str!("../../ui/pnpm-lock.yaml");
 
 fn tauri_conf() -> serde_json::Value {
@@ -55,4 +56,50 @@ fn installer_uses_the_update_template() {
     // The in-place update: detected in .onInit, no "uninstall first" page.
     assert!(TEMPLATE.contains("StrCpy $UpdateMode 1"));
     assert!(TEMPLATE.contains("${IfThen} $UpdateMode = 1 ${|} Abort ${|}"));
+}
+
+/// Plain builds (development, CI, other machines) stay unsigned: signing is
+/// only switched on by `--config src-tauri/tauri.signing.conf.json`, which
+/// `just build` adds when DOCURA_SIGN_THUMBPRINT is set.
+#[test]
+fn default_build_is_unsigned() {
+    let windows = &tauri_conf()["bundle"]["windows"];
+    for key in ["signCommand", "certificateThumbprint"] {
+        assert!(
+            windows.get(key).is_none(),
+            "tauri.conf.json must not set bundle.windows.{key}; signing belongs in tauri.signing.conf.json"
+        );
+    }
+}
+
+/// Release signing goes through scripts/sign-windows.ps1, which signs only
+/// Docura's own binaries. Tauri's certificateThumbprint would also sign
+/// pdfium.dll and the NSIS plugins.
+#[test]
+fn signing_config_uses_the_filter_script() {
+    let conf: serde_json::Value =
+        serde_json::from_str(SIGNING_CONF).expect("tauri.signing.conf.json parses");
+    let windows = &conf["bundle"]["windows"];
+    assert!(windows.get("certificateThumbprint").is_none());
+    let args: Vec<&str> = windows["signCommand"]["args"]
+        .as_array()
+        .expect("signCommand has args")
+        .iter()
+        .map(|a| a.as_str().expect("args are strings"))
+        .collect();
+    assert_eq!(args.last(), Some(&"%1"), "the file to sign comes last");
+    // Relative to src-tauri, the Tauri CLI's working directory while bundling.
+    let script = args
+        .iter()
+        .find(|a| a.ends_with("sign-windows.ps1"))
+        .expect("signCommand runs scripts/sign-windows.ps1");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(script);
+    assert!(path.is_file(), "{} does not exist", path.display());
+}
+
+/// Without "= 0", makensis only logs a failed uninstaller signing and packs
+/// the unsigned uninstaller into a signed setup.
+#[test]
+fn failed_uninstaller_signing_stops_the_build() {
+    assert!(TEMPLATE.contains("!uninstfinalize '${UNINSTALLERSIGNCOMMAND}' = 0"));
 }
