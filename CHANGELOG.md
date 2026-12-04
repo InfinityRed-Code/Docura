@@ -11,6 +11,17 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.7.1] — 2026-12-04
+
+The window buttons in the title bar light up evenly again (#44).
+
+For users, in short:
+- **Minimize, maximize and close color the whole title bar height when
+  the mouse is over them (#44)**, like the settings button next to them
+  and the window buttons of other Windows programs. Before, only a strip
+  around the symbol changed color; close showed a red band in the middle
+  of the bar.
+
 ### Fixed
 - **Title bar buttons: hover color over the full bar height (#44).**
   Minimize, maximize and close only colored a strip around the icon on
