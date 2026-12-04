@@ -266,11 +266,32 @@ aus `make_3d_samples`:
 | nur exakte Geometrie | `301-105-pro-i` | Poster + Hinweis, Grund auf Deutsch und Englisch |
 | U3D (Regression) | `orientation.pdf`, `building.pdf` (eigene Testdateien) | unverändert angezeigt (48 bzw. 7 680 Dreiecke) |
 
-Gegenprüfung in Adobe Acrobat: steht aus (siehe PR #32).
+In Adobe Acrobat Reader 26.003 (64-bit), 2026-12-04, mit denselben Test-PDFs
+zu einer Datei zusammengefügt (Screenshots unter `…\issue-23\acrobat\`; 3D
+wurde nur für die Prüfung eingeschaltet):
+
+| Fall | Acrobat | Docura |
+|---|---|---|
+| normale Tessellierung (`KA1686-3D.stream-77`) | dieselben Teile im Modellbaum (`813100.iam` → `69134113:1`, `Deckel_PC_IAS A14 mit Kabel:1` → `70502710:1`, `Kabel_d6,4:1`, `VST_PC_5.9:1`, `LED_D3_gelb:1`), dazu ein Knoten „Produktansicht“; dieselbe Kamera; Modell schwarz | dieselben Teile, unter jedem sein Körper; dieselbe Kamera; beleuchtet |
+| komprimiert, besteht (`davidgbarnes-…stream-90`) | dieselbe Geometrie und Kamera, dazu gelbe Achsenbeschriftung | dieselbe Geometrie, ohne Beschriftung |
+| komprimiert, besteht (`a3drtemplate_01.stream-26`) | Würfel mit Textur | Würfel ohne Textur |
+| komprimiert, besteht nicht (`3D-PDF-Sample-Gear-Box.stream-48`) | angezeigt | Poster + Hinweis (Variante A) |
+| nur exakte Geometrie (`301-105-pro-i`) | angezeigt (Acrobat tesselliert die exakte Geometrie selbst) | Poster + Hinweis |
+| U3D (`orientation.pdf`) | gleiches Bild, sieben Ansichten | gleiches Bild, sieben Ansichten |
+
+Die Unterschiede sind bekannt und gewollt: Ohne `/VA` zeigt Acrobat ein
+Modell unbeleuchtet (schwarz), Docura beleuchtet es (wie bei U3D, siehe
+CHANGELOG 1.4.0); Drahtgeometrie/Markups und Texturen liest Docura nicht
+(2.8); die zwei letzten PRC-Fälle bleiben nach Variante A bei Poster +
+Hinweis.
 
 ### 2.7 Tests
 
-- `cargo test --workspace`: grün (2026-12-03, nach dem Merge von `main`).
+- `cargo test --workspace` (2026-12-04, nach dem Merge von `main` mit Release 1.5.0):
+  alle Tests grün bis auf einen sporadischen Absturz von
+  `pdf_ps --test synthetic` (0xc0000409 bzw. Segfault in etwa jedem
+  dritten bis sechsten Lauf). Er tritt genauso auf `main` auf (gleiches
+  Testprogramm, gleicher Build-Hash) und hat mit PRC nichts zu tun.
 - `crates/pdf_3d`: Unit-Tests für Bitbreiten, Koordinatensystem, berechnete
   Normalen, Aufteilung nach Stil und UTF-8-Namen; `tests/prc_samples.rs`:
   beschädigte/zufällige Eingaben ohne Panik; mit `DOCURA_PRC_SAMPLES`
