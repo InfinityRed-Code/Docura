@@ -108,8 +108,10 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !addplugindir "${ADDITIONALPLUGINSPATH}"
 
 ; Uninstaller signing command
+; Docura: "= 0" stops the build when signing the uninstaller fails; without
+; it makensis only logs the exit code and packs the unsigned uninstaller.
 !if "${UNINSTALLERSIGNCOMMAND}" != ""
-  !uninstfinalize '${UNINSTALLERSIGNCOMMAND}'
+  !uninstfinalize '${UNINSTALLERSIGNCOMMAND}' = 0
 !endif
 
 ; Handle install mode, `perUser`, `perMachine` or `both`

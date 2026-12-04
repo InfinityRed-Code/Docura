@@ -42,16 +42,20 @@ tesseract:
 printer-driver:
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-printer-driver.ps1
 
-# Release build of desktop app (NSIS installer)
+# Release build of desktop app (NSIS installer); with DOCURA_SIGN_THUMBPRINT set it signs the app, the uninstaller and the setup (scripts/sign-windows.ps1), without it the build is unsigned
 build: pdfium tesseract printer-driver
-    cd {{tauri_dir}}; & ./ui/node_modules/.bin/tauri.CMD build
+    cd {{tauri_dir}}; if ($env:DOCURA_SIGN_THUMBPRINT) { & ./ui/node_modules/.bin/tauri.CMD build --config src-tauri/tauri.signing.conf.json } else { & ./ui/node_modules/.bin/tauri.CMD build }
+
+# Fail unless the newest setup is signed and timestamped (setup, app, uninstaller) and no third-party file carries the release signature
+verify-signature:
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/verify-signature.ps1
 
 # Source archive for the bundled Tesseract into dist/ (GPL/LGPL source offer; attach to the GitHub release, not part of the installer)
 tesseract-sources:
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-tesseract-sources.ps1
 
-# Everything a GitHub release needs: the installer and the Tesseract source archive
-release: build tesseract-sources
+# Everything a GitHub release needs: the signed installer and the Tesseract source archive (fails when the setup is not signed)
+release: build verify-signature tesseract-sources
     @Write-Host "Attach to the GitHub release: target/release/bundle/nsis/*-setup.exe and dist/docura-pdf-tesseract-sources-*.zip"
 
 # Clean artifacts then relaunch dev

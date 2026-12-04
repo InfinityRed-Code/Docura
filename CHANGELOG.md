@@ -11,6 +11,18 @@ scope each tag landed.
 
 ## [Unreleased]
 
+### Added
+- **Signed setup and app.** Release builds sign the app
+  (`desktop-tauri.exe`), the uninstaller and the setup with Authenticode
+  (publisher Lukas Bastian, certificate by Certum, SHA-256 with an RFC 3161
+  timestamp), so Windows no longer shows "Unknown publisher". `just build`
+  signs when `DOCURA_SIGN_THUMBPRINT` is set (through
+  `scripts/sign-windows.ps1`, which leaves third-party files such as
+  `pdfium.dll`, Tesseract and the NSIS plugins unsigned) and builds
+  unsigned as before otherwise; `just release` fails when the setup is not
+  signed (`just verify-signature`). The 1.6.0 setup was re-uploaded signed
+  on 2026-12-04 (same commit and version). See README, "Code signing".
+
 ## [1.6.0] — 2026-12-04
 
 3D PDFs: PRC models open interactively (part of #23). A crash risk when a
