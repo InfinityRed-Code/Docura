@@ -1,0 +1,196 @@
+# Eigenes Druckertreiberpaket „Docura PDF Driver“ (Issue #31)
+
+Stand: 04.12.2026, **pausiert** (Entscheidung des Owners). Recherche und
+Bausteine sind fertig und ohne Adminrechte getestet; der Test mit
+Adminrechten (Installation des Pakets) hat **noch nicht** stattgefunden.
+Alles Neue liegt hinter einem Schalter, der aus ist: Installer und App
+verhalten sich wie in 1.6.
+
+## Problem
+
+„Docura PDF“ nutzt den „Microsoft PS Class Driver“ (`prnms005.inf`, Datei
+`MSxpsPS.ppd`). Dessen PPD nennt nur Letter und A4 und kein
+`*CustomPageSize`. Programme bieten deshalb nichts Größeres an; A3 bis A0
+landen auf Letter/A4 und werden abgeschnitten. Gemessen an einer
+Testwarteschlange mit dem Klassentreiber: GDI-Papierliste `Letter`, `A4`;
+XPS-PrintCapabilities `NorthAmericaLetter`, `ISOA4`, Farbe nur `Monochrome`;
+ein freies Format (500 × 300 mm) kommt als Letter an. `pdf_ps` selbst nimmt
+jede Seitengröße.
+
+## Das Paket (`apps/desktop-tauri/src-tauri/printer-driver/`)
+
+v4-Treiberpaket **ohne eigenen Code**:
+
+| Datei | Inhalt |
+|---|---|
+| `docurapdf.inf` | `ClassVer=4.0`, Modell „Docura PDF Driver“, nur `NTamd64`, `DriverVer` 1.0.0.0 |
+| `DocuraPDF-manifest.ini` | `DataFile=DocuraPDF.ppd`, `RequiredClass="Microsoft PS Class Driver",{C584A7AD-…}`, eigene `PrinterDriverID` |
+| `DocuraPDF.ppd` | aus `MSxpsPS.ppd` abgeleitet (erzeugt von `scripts/gen-printer-ppd.py`) |
+| `docurapdf.cat` | wird gebaut, nicht eingecheckt |
+
+`RequiredClass` holt Microsofts XPS→PostScript-Filter (`MSxpsPS.dll`) samt
+Pipeline-Konfiguration aus dem Klassentreiber; die Aufträge sehen aus wie
+bisher, nur mit anderer `/PageSize`.
+
+Die PPD bietet 29 Formate: ISO A0–A6, ISO B1–B5, JIS B4/B5, Letter, Legal,
+Executive, Statement, Tabloid/Ledger, ANSI C–E, Arch A–E und E1, dazu
+**freie Formate** von 1 × 1 bis 200 × 200 Zoll (`*CustomPageSize`,
+`*ParamCustomPageSize`, `*MaxMediaWidth/Height 14400`), **keinen
+unbedruckbaren Rand** (`ImageableArea` = ganze Seite, `*HWMargins 0 0 0 0`;
+bisher 0,5″) und **Farbe** (`*ColorDevice: True`; der Klassentreiber meldet
+Programmen einen Schwarzweißdrucker). Die Einträge für Auflösung,
+Ausrichtung, Medientyp und N-up sind die des Klassentreibers.
+
+Dass Microsofts Filter die Formate und die freie Größe umsetzt, ist aus
+seinen Vorlagen und Strings geschlossen (`MSxpsPS.dll` kennt
+`*CustomPageSize`, `*ParamCustomPageSize`, `*HWMargins`, `PSCustomMediaSize`;
+`PrintConfig.dll` ebenso, samt `MaxMediaWidth`), **nicht gemessen**.
+
+## Bauen und signieren (`scripts/build-printer-driver.ps1`, `just printer-driver`)
+
+Kopiert die drei Dateien nach `target/printer-driver`, erstellt den Katalog
+mit `makecat.exe` aus dem Windows SDK (SHA-256-Hashes, Katalogversion 2,
+OS-Attribut 10.0 wie Inf2Cat; **das WDK wird nicht gebraucht**) und
+signiert ihn, wenn `DOCURA_SIGN_THUMBPRINT` gesetzt ist: `signtool`, SHA-256,
+RFC-3161-Zeitstempel `DOCURA_SIGN_TIMESTAMP_URL` (Standard
+`http://time.certum.pl`), dieselben Prüfungen wie `scripts/sign-windows.ps1`
+(Zertifikat im Speicher, Schlüssel erreichbar, Codesignatur-EKU, nicht
+abgelaufen, Abbruch nach 3 Minuten bei Login-/PIN-Abfrage). Danach wird
+jede Datei gegen den signierten Katalog geprüft. Der Thumbprint muss in
+`$TrustedSigners` von `printer-setup.ps1` stehen, sonst bricht der Build
+ab. Ohne Variable bleibt der Katalog unsigniert (Entwicklung); der Setup
+nimmt dann den Klassentreiber.
+
+Am 04.12.2026 mit dem Certum-Zertifikat geprüft: Katalog signiert ohne
+Abfrage, Kette bis „Certum Trusted Network CA“, Zeitstempel vorhanden,
+alle Dateien gegen den Katalog gültig.
+
+## Signatur und Vertrauen: was Windows verlangt
+
+Quellen: Microsoft Learn „PnP device installation signing requirements“,
+„Trusted Publishers certificate store“, „Signature categories and driver
+installation“, „V4 driver INF/manifest“, „End of servicing plan for
+third-party printer drivers“, „Windows protected print mode“.
+
+1. **Standard-Codesignaturzertifikat genügt** (x64, Windows 10/11): Ein
+   Treiberpaket gilt als signiert, wenn der Katalog von WHQL **oder** mit
+   einem kommerziellen Release-Zertifikat signiert ist. Kein EV, kein
+   WHQL/Attestation nötig, weil das Paket nur Benutzermodus-Dateien enthält
+   (Druckertreiber laufen im Benutzermodus; die Kernel-Regeln ab 1607 gelten
+   nicht). **Ausnahmen:** ARM64 und Windows 10/11 im S-Modus nehmen nur
+   WHQL-signierte Kataloge an (dort bleibt der Klassentreiber).
+2. **Vertrauen:** Ist der Herausgeber unbekannt, fragt Windows einen
+   **Administrator interaktiv** („Möchten Sie diese Gerätesoftware
+   installieren?“, Häkchen „Software von … immer vertrauen“). **Ohne Dialog**
+   (Standardbenutzer, nicht-interaktiv) wird das Paket **still abgelehnt**.
+   **Still installiert** wird nur, wenn das Signaturzertifikat im
+   Zertifikatspeicher **„Vertrauenswürdige Herausgeber“ des Computers**
+   (`LocalMachine\TrustedPublisher`) liegt. Das „immer vertrauen“-Häkchen
+   trägt genau dort ein.
+3. **Secure Boot, Speicherintegrität (HVCI):** betreffen Kernel-Treiber; das
+   Paket enthält keinen Code, Microsofts Filter ist von Microsoft signiert.
+   Hier ist HVCI an; ohne Einfluss erwartet, nicht gemessen.
+4. **Windows Protected Print Mode (WPP):** lädt keine Fremdtreiber, entfernt
+   beim Einschalten Drucker mit Fremdtreibern samt Paket. Ein Drucker auf
+   unserem Paket wäre dann weg; ob der Klassentreiber-Drucker unter WPP
+   bleibt, sagt Microsoft nicht. WPP ist aus und nicht Standard; Microsoft
+   nennt kein Datum.
+5. **Abkündigung von Fremdtreibern:** betrifft Windows Update: seit
+   15.01.2026 keine neuen Treiber über WU (Windows 11+, Server 2025+), ab
+   01.07.2026 bevorzugt Windows den IPP-Klassentreiber, ab 01.07.2027 keine
+   Nicht-Sicherheitsupdates über WU. Installationspakete der Hersteller
+   bleiben erlaubt („Windows will continue to allow vendor-supplied printer
+   drivers to be installed via separate installation packages“). Langfristig
+   (WPP als Standard) ist ein virtueller IPP-Drucker oder ein „Print Support
+   App“-Drucker (`Microsoft Virtual Print Class Driver`, auf diesem Rechner
+   vorhanden) der zukunftssichere Weg.
+
+### Optionen für die Installation
+
+| Option | Ablauf | Folgen |
+|---|---|---|
+| A (empfohlen, umgesetzt als `-Trust TrustedPublisher`) | Setup (läuft als Admin) trägt das Signaturzertifikat in `LocalMachine\TrustedPublisher` ein, importiert still | kein Dialog, auch `/S` hängt nicht; das Zertifikat gilt auf dem Rechner als vertrauenswürdiger Herausgeber: Treiberpakete, mit ihm signierte PowerShell-Skripte (AllSigned) und Office-Makros (bei „nur signierte“) laufen ohne Rückfrage. Wird der Signierschlüssel missbraucht (SimplySign-Konto), wirkt das auf allen Docura-Rechnern. Microsoft empfiehlt das Verfahren nur für interne Systeme. Das Setup entfernt das Zertifikat beim Deinstallieren wieder. Gängige Praxis: auf diesem Rechner liegen so gotomaxx (PDFMAILER, ebenfalls ein PDF-Drucker), Nmap/Npcap und Datto |
+| B | einmaliger Windows-Sicherheitsdialog im interaktiven Setup; bei `/S` Rückfall auf den Klassentreiber | kein Eingriff in den Zertifikatspeicher, außer der Benutzer setzt „immer vertrauen“; zusätzlicher, ungewohnter Dialog; Firmenverteilungen (still) bekommen nur Letter/A4 (außer das Zertifikat kommt per Gruppenrichtlinie) |
+| C | Microsoft-Signatur (Attestation/WHQL über Partner Center) | braucht EV-Zertifikat; für neue Druckertreiber signiert Microsoft seit 15.01.2026 nur noch im Einzelfall |
+
+Entscheidung des Owners steht aus.
+
+## Setup (`nsis/printer-setup.ps1`), Installer, App
+
+- `-DriverPackage <Ordner>`: Signatur des Katalogs prüfen (gültig,
+  Signierer in `$TrustedSigners`), mit `-Trust TrustedPublisher`
+  (Standard) Signierer eintragen und in `trusted-publisher.txt` vermerken,
+  Paket **ohne jeden Dialog** in den Treiberspeicher
+  (`SetupSetNonInteractiveMode` + `SetupCopyOEMInf`, kein `pnputil
+  /add-driver`, das fragen könnte), `Add-PrinterDriver`. Geht etwas schief,
+  kommt der Drucker auf den Klassentreiber und das Protokoll schreibt
+  `NOTE: 'Docura PDF Driver' could not be installed: <Grund>. The printer
+  uses 'Microsoft PS Class Driver' instead, which offers only Letter and A4`.
+  Ein Drucker auf dem Klassentreiber wird umgestellt (`Migration: …`, Update
+  von 1.6). Jede Ausführung endet mit `Result: printer '…' uses '…'`.
+- Deinstallation: Drucker, Anschlüsse, dann Treiber, Paket(e) aus dem
+  Treiberspeicher und das vermerkte Zertifikat, sobald kein Drucker den
+  Treiber mehr nutzt.
+- Schalter: `DOCURA_PRINTER_DRIVER_PACKAGE` in `nsis/hooks.nsi` (Installer
+  liefert `target\printer-driver` nach `$INSTDIR\printer-driver` und ruft
+  das Skript mit `-DriverPackage`) und `vprinter::DRIVER_PACKAGE` (App:
+  „Drucker reparieren“ mit Paket; Einstellungen zeigen den Treiber und bei
+  Klassentreiber den Hinweis samt erneutem Versuch). Beide `0`/`false`; ein
+  Test hält sie gleich.
+- Beide Treiber gelten in der App als „eingerichtet“.
+
+## Tests (ohne Adminrechte, alle grün)
+
+- `cargo test -p desktop-tauri --test printer_driver` (9): INF nach den
+  v4-Regeln und mit genau unseren Dateien, Manifest, PPD-Syntax (ASCII,
+  CRLF, Zeilenlängen, UI-Gruppen, Defaults), alle 29 Formate auf 1 pt genau
+  ohne Rand, freie Formate, Thumbprint-Liste; **jede PPD-Größe und der
+  `*CustomPageSize`-Code** durch `pdf_ps` → `MediaBox` stimmt.
+- `cargo test -p desktop-tauri --lib vprinter`: Namen und Schalter in
+  Skript, Installer und App gleich; Druckerstatus mit beiden Treibern;
+  Argumente mit `-DriverPackage`.
+- `DOCURA_PRINTER_E2E=1 … e2e_setup_script_installs_repairs_and_migrates`:
+  zusätzlich mit unsigniertem Paket → Klassentreiber, Protokoll nennt den
+  Grund, Exit 0. Rückfälle zusätzlich von Hand geprüft: signiert, aber
+  ohne Rechte für den Zertifikatspeicher; `-Trust None` → Import
+  „Zugriff verweigert“, ohne Dialog und ohne UAC.
+- UI: `vpview.test.mjs` (Treiberzeile, Hinweis, Texte DE/EN), `tsc`.
+
+## Offen
+
+1. **Der eine Test mit Adminrechten** (vorbereitet, gesichert in
+   `Documents\rustpdf-evidence\issue-31\elevated-test\`, eine UAC-Abfrage,
+   höchstens 50 Minuten, räumt alles weg). Er muss beantworten:
+   - Lehnt Windows das unsignierte Paket und das signierte bei unbekanntem
+     Herausgeber **nicht-interaktiv** ab (Fehlercode)? Erscheint bei
+     `pnputil /add-driver` der Vertrauensdialog?
+   - Wird das signierte Paket mit dem Zertifikat in `TrustedPublisher`
+     **still** angenommen?
+   - Funktioniert `RequiredClass` mit Microsofts Klassentreiber (Varianten
+     A: nur RequiredClass, B: zusätzlich `RequiredFiles=MSxpsPS.dll`, C:
+     eigene Pipeline-Konfiguration ohne RequiredClass)? Welche Dateien hängen
+     am Treiber?
+   - Zeigen Programme die Formate (GDI-Papierliste, XPS-PrintCapabilities,
+     Farbe, Rand 0)? Kommen A0, A3, 500 × 300 mm, A2, A1, A3 quer, Arch D,
+     ANSI E, 1000 × 700 mm in genau der Größe an, ohne Beschnitt, Text
+     durchsuchbar? Wie schreibt der Filter die freie Größe?
+   - Der echte `printer-setup.ps1`-Ablauf: Klassentreiber → Paket
+     (Migration), Wiederholung, Paket-Update 1.0.0.0 → 1.0.0.1,
+     Deinstallation entfernt Treiber, Pakete und Zertifikat.
+2. Entscheidung Vertrauensweg A/B (oben).
+3. Ergebnisse einarbeiten (Manifest-Variante, ggf. PPD), Schalter an,
+   `scripts/verify-signature.ps1` so erweitern, dass ein Release mit
+   unsigniertem Treiberkatalog scheitert, Installer bauen und das Update von
+   1.6.0 auf diesem Rechner mit dem Owner prüfen (setzt „Docura PDF“ um).
+4. Ende-zu-Ende-Tests über Word/Excel (A3–A0), Windows 10, Verhalten unter
+   WPP; README/CHANGELOG.
+
+## Bekannte Punkte
+
+- Nur x64; ARM64 und S-Modus behalten Letter/A4.
+- Unter WPP verschwindet ein Drucker mit unserem Paket.
+- Rand 0 und Farbe ändern das Verhalten gegenüber 1.6 (bewusst).
+- Zertifikatserneuerung (gültig bis 07.03.2028): neuen Thumbprint in
+  `$TrustedSigners` eintragen, sonst lehnt der Setup das Paket ab und der
+  Build bricht ab.
+- `DriverVer` bei jeder Änderung einer Paketdatei erhöhen.
