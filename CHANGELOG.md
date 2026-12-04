@@ -11,6 +11,21 @@ scope each tag landed.
 
 ## [Unreleased]
 
+### Fixed
+- **Settings menu no longer shifts when "Virtual printer (Print to PDF)"
+  is selected (#48).** The selected entry turns semibold; that entry is the
+  longest, so its semibold label widened the menu on the left and pushed
+  the settings next to it about 8 px to the right whenever it was selected
+  by click, keyboard or by scrolling to its section. Every entry now keeps
+  room for its semibold label, so the menu keeps its size and position and
+  the full label stays readable. The ribbon tabs and the tabs in the
+  document properties, watermark and signature dialogs had the same
+  effect on a smaller scale (the tabs after the selected one moved by 1 to
+  3 px); they now stay put as well, also when the ribbon tabs wrap in a
+  narrow window. In a narrow window the buttons of the virtual printer
+  settings wrap instead of being cut off at the left. Browser test
+  `tests/browser/menuwidth.test.mjs`.
+
 ## [1.7.1] — 2026-12-04
 
 The window buttons in the title bar light up evenly again (#44).
