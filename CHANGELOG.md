@@ -11,6 +11,27 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.7.0] — 2026-12-04
+
+Docura shows whether a document is saved, and confirms each save with a
+short message (#40). Setup and program are digitally signed (publisher:
+Lukas Bastian).
+
+For users, in short:
+- **You can see at a glance whether the document is saved (#40).** Next to
+  the document name in the title bar a badge says "Saved", "Not saved",
+  "Saving…" or "Save failed". While there are unsaved changes, the Save
+  button has a dot and the window title (taskbar) a "•".
+- **A short message confirms each save** ("Saved: Invoice.pdf") and
+  disappears by itself. When saving fails, a message says why in plain
+  words, for example no write permission or the file is open in another
+  program, and stays until it is closed.
+- **Undo back to the saved state shows "Saved" again**, and pressing
+  Ctrl+S twice in quick succession no longer writes the file twice.
+- **Setup and program are digitally signed.** Windows names "Lukas
+  Bastian" as the publisher instead of "Unknown publisher", for example in
+  the administrator prompt of the setup and in the file properties.
+
 ### Added
 - **Signed setup and app.** Release builds sign the app
   (`desktop-tauri.exe`), the uninstaller and the setup with Authenticode
@@ -37,6 +58,16 @@ scope each tag landed.
   state), so undoing back to the saved state shows "Saved" again. Only a
   change of the password protection, which is not in the undo history,
   stays unsaved until the next save.
+
+### Fixed
+- **Undo back to the saved state counted as unsaved (#40).** Every undo
+  marked the document as changed, even when it returned exactly to the
+  state last written to the file. Undo and redo now restore the revision
+  of that state, so the document counts as saved again.
+- **Pressing Ctrl+S during a running save wrote the file twice (#40).**
+  The second save started another write to the same file (same temporary
+  file, so renaming it could fail). Only one save runs at a time now;
+  Ctrl+S during a save joins the running one.
 
 ## [1.6.0] — 2026-12-04
 
