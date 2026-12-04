@@ -513,6 +513,7 @@ export function buildHtml(): string {
           <section id="secVprinter" class="wmPanel settingsSection">
             <h3 style="margin:0 0 0.3rem 0;font-size:0.95rem;">${t("set.vprinter")}</h3>
             <div id="vpStatus" style="font-size:0.85rem;color:var(--text-2);">${t("set.vpChecking")}</div>
+            <div id="vpDriverRow" class="hidden" style="font-size:0.8rem;color:var(--text-3);"></div>
             <div id="vpPathRow" class="hidden" style="font-size:0.8rem;color:var(--text-3);"></div>
             <div id="vpOutRow" style="font-size:0.8rem;color:var(--text-3);"></div>
             <div id="vpWarn" class="hidden" style="font-size:0.8rem;color:#d98a8a;"></div>

@@ -18,6 +18,8 @@ const base = {
   supported: true,
   converter: "builtin",
   needs_repair: false,
+  driver: "Microsoft PS Class Driver",
+  driver_package: false,
 };
 const withGs = { ghostscript_available: true, ghostscript_version: "10.07.0" };
 
@@ -25,9 +27,41 @@ test("standard: installed, built-in converter, no Ghostscript, nothing to warn a
   assert.deepEqual(virtualPrinterView(base), {
     status: "vp.installed", ok: true, canInstall: false, canUninstall: true,
     installLabel: "btn.installPrinter", warnings: [],
+    // Without our driver package (switched off) nothing is said about the driver.
+    driver: null,
     // Ghostscript is not offered; the hint says it is optional and where it comes from.
     ghostscriptSelectable: false, showGhostscriptHint: true,
   });
+});
+
+// Issue #31: our own driver package, switched on.
+const withPackage = { ...base, driver_package: true };
+
+test("driver package: on our driver, the settings say all sizes are there", () => {
+  const v = virtualPrinterView({ ...withPackage, driver: "Docura PDF Driver" });
+  assert.deepEqual(v.driver, { key: "vp.driver.docura", name: "Docura PDF Driver" });
+  assert.equal(v.ok, true);
+  assert.equal(v.canInstall, false);
+  assert.deepEqual(v.warnings, []);
+});
+
+test("driver package refused at setup: class driver, Letter/A4, and a repair that tries again", () => {
+  const v = virtualPrinterView(withPackage);
+  assert.deepEqual(v.driver, { key: "vp.driver.class", name: "Microsoft PS Class Driver" });
+  assert.equal(v.ok, true, "printing works, only the sizes are limited");
+  assert.equal(v.status, "vp.installed");
+  assert.equal(v.canInstall, true);
+  assert.equal(v.installLabel, "btn.repairPrinter");
+  assert.deepEqual(v.warnings, ["set.vpClassDriverHint"]);
+});
+
+test("driver package: a foreign driver is named and repaired as before", () => {
+  const v = virtualPrinterView({ ...withPackage, driver: "Something Else", needs_repair: true });
+  assert.deepEqual(v.driver, { key: "vp.driver.other", name: "Something Else" });
+  assert.deepEqual(v.warnings, ["set.vpRepairHint"]);
+  assert.equal(v.installLabel, "btn.repairPrinter");
+  // No printer, no driver line.
+  assert.equal(virtualPrinterView({ ...withPackage, installed: false, driver: null }).driver, null);
 });
 
 test("Ghostscript is offered as converter while it is installed", () => {
@@ -71,7 +105,7 @@ test("a printer a test build put on another driver is offered the repair", () =>
 test("other systems: nothing to do", () => {
   assert.deepEqual(virtualPrinterView({ ...base, installed: false, supported: false, ...withGs }), {
     status: "vp.onlyWindows", ok: false, canInstall: false, canUninstall: false,
-    installLabel: "btn.installPrinter", warnings: [],
+    installLabel: "btn.installPrinter", warnings: [], driver: null,
     ghostscriptSelectable: false, showGhostscriptHint: false,
   });
 });
@@ -104,6 +138,7 @@ test("every text exists in English and German", () => {
   const keys = [
     "set.vpConverter", "vp.converter.builtin", "vp.converter.ghostscript", "set.vpConverterHint", "set.vpGsHint",
     "set.vpGsMissing", "set.vpRepairHint", "btn.repairPrinter", "vp.needsRepair", "pdfa.engine.ghostscript", "gs.notFound",
+    "vp.driver.docura", "vp.driver.class", "vp.driver.other", "set.vpClassDriverHint",
   ];
   const values = (key) => [...i18n.matchAll(new RegExp(`"${key.replaceAll(".", "\\.")}": "((?:[^"\\\\]|\\\\.)*)"`, "g"))].map((m) => m[1]);
   for (const key of keys) assert.equal(values(key).length, 2, `${key} in English and German`);
@@ -113,6 +148,14 @@ test("every text exists in English and German", () => {
   for (const text of values("set.vpConverterHint")) assert.match(text, /Letter/);
   // No text claims any more that something needs Ghostscript by default.
   for (const text of values("set.pdfaHint")) assert.doesNotMatch(text, /still needs|weiterhin/);
+});
+
+test("the driver names of the settings are the ones of the backend", async () => {
+  const rust = readFileSync(new URL("../../src-tauri/src/vprinter.rs", import.meta.url), "utf8");
+  const { DOCURA_DRIVER, PS_CLASS_DRIVER } = await import("../src/vpview.ts");
+  assert.match(rust, new RegExp(`pub const DOCURA_DRIVER: &str = "${DOCURA_DRIVER}";`));
+  assert.match(rust, new RegExp(`pub const PS_DRIVER: &str = "${PS_CLASS_DRIVER}";`));
+  assert.match(template, /<div id="vpDriverRow" class="hidden"/);
 });
 
 test("a failed print job: why, and where the job file is, in the language of the interface", () => {

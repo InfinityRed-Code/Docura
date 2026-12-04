@@ -150,6 +150,13 @@ if (-not $thumb) {
 }
 $timestampUrl = if ($env:DOCURA_SIGN_TIMESTAMP_URL) { $env:DOCURA_SIGN_TIMESTAMP_URL } else { 'http://time.certum.pl' }
 
+# The setup installs the package only if its signer is one of these.
+$setup = Get-Content -LiteralPath (Join-Path $Repo 'apps\desktop-tauri\src-tauri\nsis\printer-setup.ps1') -Raw
+$m = [regex]::Match($setup, '(?m)^\$TrustedSigners = @\(([^)]*)\)')
+if (-not $m.Success) { Fail 'printer-setup.ps1 has no $TrustedSigners list' }
+$allowed = @([regex]::Matches($m.Groups[1].Value, '[0-9A-Fa-f]{40}') | ForEach-Object { $_.Value.ToUpperInvariant() })
+if ($allowed -notcontains $thumb) { Fail "certificate $thumb is not in `$TrustedSigners of nsis/printer-setup.ps1: the setup would refuse the package. Add it there (certificate renewed?)." }
+
 $store = [Security.Cryptography.X509Certificates.X509Store]::new('My', 'CurrentUser')
 $store.Open('ReadOnly')
 try {

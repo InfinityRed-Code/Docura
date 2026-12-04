@@ -187,7 +187,6 @@
 *MaxMediaHeight: "14400"
 *CenterRegistered: False
 *CustomPageSize True: "pop pop pop << /PageSize [5 -2 roll] /ImagingBBox null >> setpagedevice"
-*End
 *ParamCustomPageSize Width: 1 points 72 14400
 *ParamCustomPageSize Height: 2 points 72 14400
 *ParamCustomPageSize WidthOffset: 3 points 0 0

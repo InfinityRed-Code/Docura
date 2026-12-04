@@ -38,8 +38,12 @@ stop:
 tesseract:
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-tesseract.ps1
 
+# Printer driver package "Docura PDF Driver" into target/printer-driver (#31); the catalog is signed when DOCURA_SIGN_THUMBPRINT is set, unsigned otherwise
+printer-driver:
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-printer-driver.ps1
+
 # Release build of desktop app (NSIS installer)
-build: pdfium tesseract
+build: pdfium tesseract printer-driver
     cd {{tauri_dir}}; & ./ui/node_modules/.bin/tauri.CMD build
 
 # Source archive for the bundled Tesseract into dist/ (GPL/LGPL source offer; attach to the GitHub release, not part of the installer)

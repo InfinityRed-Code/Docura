@@ -174,6 +174,10 @@ export type VirtualPrinterInfo = {
   converter: VirtualPrinterConverter;
   /** The printer exists, but not on our driver and port: installing it again repairs it. */
   needs_repair: boolean;
+  /** Driver of the installed printer. */
+  driver: string | null;
+  /** Installer and repair use our own driver package (vprinter::DRIVER_PACKAGE, #31). */
+  driver_package: boolean;
 };
 
 /** What turns the PostScript of a print job into a PDF: our own converter or Ghostscript. */

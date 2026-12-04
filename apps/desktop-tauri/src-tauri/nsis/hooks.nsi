@@ -8,8 +8,11 @@
 ;
 ; Install:   remove an old per-user install, ship Tesseract OCR (#6),
 ;            register the "Docura PDF" virtual printer (#5) with the
-;            "Microsoft PS Class Driver" that is part of Windows.
-; Update:    the same setup run over an installed copy (installer.nsi, our
+;            "Microsoft PS Class Driver" that is part of Windows, or, with
+;            DOCURA_PRINTER_DRIVER_PACKAGE 1, with our own driver package
+;            "Docura PDF Driver" (#31: all sizes up to A0, free sizes; the
+;            script falls back to the class driver if Windows refuses it).
+; Update:   the same setup run over an installed copy (installer.nsi, our
 ;            template, sets $UpdateMode, #4): files are overwritten in place,
 ;            Tesseract is replaced, the printer setup checks/repairs the
 ;            printer. A printer the test builds 1.4.90 put on "Microsoft Print
@@ -26,11 +29,24 @@
 ; directory of the generated installer.nsi instead of this file's.
 !define DOCURA_PRINTER_PS1 "${__FILEDIR__}\printer-setup.ps1"
 !define DOCURA_TESSERACT_SRC "${__FILEDIR__}\..\..\..\..\vendor\tesseract"
+; Own printer driver package (#31). Off until the package has passed an
+; elevated install test; must match vprinter::DRIVER_PACKAGE (a test checks
+; it). When on, the installer ships target\printer-driver (made by
+; scripts\build-printer-driver.ps1, signed when DOCURA_SIGN_THUMBPRINT is
+; set) to $INSTDIR\printer-driver, and printer-setup.ps1 installs it.
+!define DOCURA_PRINTER_DRIVER_PACKAGE 0
+!define DOCURA_PRINTER_DRIVER_SRC "${__FILEDIR__}\..\..\..\..\target\printer-driver"
 
 ; An installer without Tesseract would ship OCR broken again (#6): refuse to
 ; build one.
 !if ! /FileExists "${DOCURA_TESSERACT_SRC}\tesseract.exe"
   !error "Tesseract is not staged in vendor\tesseract. Run 'just tesseract' (scripts\fetch-tesseract.ps1) before building the installer."
+!endif
+
+!if "${DOCURA_PRINTER_DRIVER_PACKAGE}" == "1"
+  !if ! /FileExists "${DOCURA_PRINTER_DRIVER_SRC}\docurapdf.cat"
+    !error "The printer driver package is not built in target\printer-driver. Run 'just printer-driver' (scripts\build-printer-driver.ps1) before building the installer."
+  !endif
 !endif
 
 ; ------------------------------------------------------------------ helpers
@@ -41,7 +57,13 @@
 ; in the installer's details list.
 !macro DocuraRunPrinterSetup ACTION RESULT
   !insertmacro DocuraPowerShellPath ${RESULT}
-  nsExec::ExecToLog '"${RESULT}" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\printer-setup.ps1" -Action ${ACTION}'
+  !if "${DOCURA_PRINTER_DRIVER_PACKAGE}" == "1"
+    ; The script imports the driver package without any dialog, so a silent
+    ; setup cannot hang on it.
+    nsExec::ExecToLog '"${RESULT}" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\printer-setup.ps1" -Action ${ACTION} -DriverPackage "$INSTDIR\printer-driver"'
+  !else
+    nsExec::ExecToLog '"${RESULT}" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\printer-setup.ps1" -Action ${ACTION}'
+  !endif
   Pop ${RESULT}
 !macroend
 
@@ -133,6 +155,15 @@
   Push $R1
   DetailPrint "Installing the virtual printer '${DOCURA_PRINTER_NAME}'"
   File "/oname=$INSTDIR\printer-setup.ps1" "${DOCURA_PRINTER_PS1}"
+  !if "${DOCURA_PRINTER_DRIVER_PACKAGE}" == "1"
+    RMDir /r "$INSTDIR\printer-driver"
+    SetOutPath "$INSTDIR\printer-driver"
+    File "${DOCURA_PRINTER_DRIVER_SRC}\docurapdf.inf"
+    File "${DOCURA_PRINTER_DRIVER_SRC}\docurapdf.cat"
+    File "${DOCURA_PRINTER_DRIVER_SRC}\DocuraPDF-manifest.ini"
+    File "${DOCURA_PRINTER_DRIVER_SRC}\DocuraPDF.ppd"
+    SetOutPath "$INSTDIR"
+  !endif
   !insertmacro DocuraRunPrinterSetup Install $R0
   ReadEnvStr $R1 "ProgramData"
   ; Every message box has a default answer (/SD): a silent install (/S)
@@ -189,6 +220,7 @@
   ; directory in place.
   !insertmacro DocuraStopBundledTesseract
   RMDir /r "$INSTDIR\tesseract"
+  RMDir /r "$INSTDIR\printer-driver"
   Delete "$INSTDIR\printer-setup.ps1"
   RMDir "$INSTDIR"
 !macroend
