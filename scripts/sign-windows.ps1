@@ -2,7 +2,8 @@
 .SYNOPSIS
   Authenticode-signs one file of a Docura PDF release build. Tauri calls it
   as `bundle.windows.signCommand` for every file it wants to sign (see
-  scripts/sign-config.ps1); it is not meant to be run by hand.
+  apps/desktop-tauri/src-tauri/tauri.signing.conf.json, README "Code
+  signing"); it is not meant to be run by hand.
 
 .DESCRIPTION
   Signs only Docura's own binaries:
@@ -28,6 +29,10 @@
   logged in). If signtool does not finish within the timeout, typically
   because the provider shows a login or PIN prompt, it is stopped and the
   build fails.
+
+  Every decision (signed, skipped, failed) is appended to
+  target/sign-windows.log: Tauri shows a failing signing command only as
+  "failed to run powershell.exe" and its output only with --verbose.
 #>
 param(
     [Parameter(Mandatory = $true, Position = 0)][string]$Path
@@ -43,8 +48,19 @@ if ($PSVersionTable.PSEdition -ne 'Core') {
 $TimeoutSeconds = 180
 $Attempts = 3
 
+$LogFile = [IO.Path]::Combine([IO.Path]::GetDirectoryName($PSScriptRoot), 'target', 'sign-windows.log')
+
+function Log([string]$Message) {
+    "sign-windows: $Message"
+    try {
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($LogFile))
+        [IO.File]::AppendAllText($LogFile, ('{0:yyyy-MM-dd HH:mm:ss} {1}{2}' -f [DateTime]::Now, $Message, [Environment]::NewLine))
+    } catch { }
+}
+
 function Fail([string]$Message) {
     [Console]::Error.WriteLine("sign-windows: $Message")
+    [void](Log "FAILED: $Message")
     exit 1
 }
 
@@ -101,7 +117,7 @@ if ($name -ieq 'desktop-tauri.exe') {
     # makensis writes the uninstaller to GetTempFileName(%TEMP%, "nst").
     $kind = 'uninstaller'
 } elseif ([IO.Path]::GetExtension($name) -ieq '.dll') {
-    "sign-windows: not signing third-party $name"
+    Log "not signing third-party $full"
     exit 0
 } else {
     Fail "refusing to sign unexpected file $full (add it to scripts/sign-windows.ps1 if it is Docura's own binary)"
@@ -144,7 +160,7 @@ for ($i = 1; ; $i++) {
     if ($r.Code -eq 0) { break }
     # Timestamp servers fail now and then; a key problem fails every time.
     if ($i -ge $Attempts) { Fail "signtool sign failed for $name (exit $($r.Code)):`n$($r.Text)" }
-    "sign-windows: attempt $i failed (exit $($r.Code)), retrying: $($r.Text)"
+    Log "attempt $i for $name failed (exit $($r.Code)), retrying: $($r.Text)"
     [Threading.Thread]::Sleep(10000)
 }
 
@@ -152,5 +168,5 @@ $v = Invoke-SignTool $signtool @('verify', '/pa', '/v', $full)
 if ($v.Code -ne 0) { Fail "signtool verify failed for $name (exit $($v.Code)):`n$($v.Text)" }
 if ($v.Text -notmatch "SHA1 hash: $thumb") { Fail "$name is not signed with $thumb" }
 if ($v.Text -notmatch 'The signature is timestamped') { Fail "$name has no timestamp" }
-"sign-windows: signed $kind $name (certificate $thumb, timestamp $timestampUrl)"
+Log "signed $kind $full (certificate $thumb, timestamp $timestampUrl)"
 exit 0

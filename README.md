@@ -342,9 +342,13 @@ are.
    app and uninstaller inside it carry a valid, timestamped signature of
    that certificate and no third-party file does.
 
-If SimplySign is logged out, the build stops with "certificate ... not
-found in Cert:\CurrentUser\My"; if `signtool` waits for a login or PIN
-prompt, it is stopped after three minutes. Log in again and rebuild.
+`scripts/sign-windows.ps1` appends each decision (signed, skipped,
+failed) to `target/sign-windows.log`. Tauri reports a failing signing
+step only as "failed to run powershell.exe" (the script's own message
+appears with `tauri build --verbose`), so look there first. If SimplySign
+is logged out, the log says "certificate ... not found in
+Cert:\CurrentUser\My"; if `signtool` waits for a login or PIN prompt, it
+is stopped after three minutes. Log in again and rebuild.
 
 To check a setup (or the installed `desktop-tauri.exe` / `uninstall.exe`):
 
