@@ -865,7 +865,10 @@ export const CSS = `
   .titleDrag { flex:1; min-width:0; display:flex; align-items:center; justify-content:center; }
   .titleDrag span { font-size:0.78rem; color:var(--text-3); white-space:nowrap; overflow:hidden;
                     text-overflow:ellipsis; pointer-events:none; padding:0 0.6rem; }
-  .winControls { display:flex; align-items:stretch; }
+  /* Full bar height like the settings button (.winBtn): the title bar
+     centers its items, so without align-self the hover color only covered
+     a strip around the icon (#44). */
+  .winControls { display:flex; align-items:stretch; align-self:stretch; }
   .winControls button { width:44px; border:none; background:transparent; color:var(--text-2);
                         padding:0; display:inline-flex; align-items:center; justify-content:center;
                         border-radius:0; cursor:default; font:inherit; }
