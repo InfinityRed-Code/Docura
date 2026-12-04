@@ -397,6 +397,48 @@ impl PdfiumEngine {
         let pdfium = pdfium_lock();
         Locked { inner: self.inner.lock(), _pdfium: pdfium }
     }
+
+    /// Render a page like [`PdfEngine::render`], but in horizontal strips of
+    /// `band_rows` rows, one engine call (and one hold of the PDFium lock)
+    /// each. For background jobs such as the PDF/A rasterizer: every other
+    /// engine, above all the viewer's, then waits for at most one strip
+    /// instead of a whole high-resolution page (#34). The strips are the
+    /// region renderer's (`render_region`, the same one the viewer uses for
+    /// tiles), stitched to the size `render` would return. Pages wider
+    /// than the region renderer allows are rendered whole.
+    pub fn render_in_bands(&self, req: RenderRequest, band_rows: u32) -> CoreResult<RenderedPage> {
+        const MAX_REGION: u32 = 8192;
+        let size = self.page_size(req.document, req.page)?;
+        let (dw, dh) = match req.rotation {
+            Rotation::R90 | Rotation::R270 => (size.height_pt, size.width_pt),
+            Rotation::R0 | Rotation::R180 => (size.width_pt, size.height_pt),
+        };
+        // Same rounding as `render` (pdfium-render) and `render_region`.
+        let w = (dw * req.zoom.0).round();
+        let h = (dh * req.zoom.0).round();
+        let band = band_rows.min(MAX_REGION);
+        if band == 0 || !(1.0..=MAX_REGION as f32).contains(&w) || h <= band as f32 {
+            return self.render(req);
+        }
+        // Anti-aliased edges that cross a strip's first or last row come out
+        // slightly different there (the rasteriser clips at the bitmap), so
+        // every strip is drawn with a few rows of overlap that are dropped.
+        const OVERLAP: u32 = 4;
+        let (w, h) = (w as u32, h as u32);
+        let row_bytes = w as usize * 4;
+        let mut rgba = Vec::with_capacity(row_bytes * h as usize);
+        let mut y = 0;
+        while y < h {
+            let rows = band.min(h - y);
+            let top = y.saturating_sub(OVERLAP);
+            let bottom = (y + rows + OVERLAP).min(h);
+            let strip = self.render_region(req, 0, top as i32, w, bottom - top)?;
+            let skip = (y - top) as usize * row_bytes;
+            rgba.extend_from_slice(&strip.rgba[skip..skip + rows as usize * row_bytes]);
+            y += rows;
+        }
+        Ok(RenderedPage { width_px: w, height_px: h, rgba })
+    }
 }
 
 impl Drop for PdfiumEngine {

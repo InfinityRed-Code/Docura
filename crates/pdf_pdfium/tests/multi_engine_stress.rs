@@ -343,16 +343,36 @@ fn stats(label: &str, mut ms: Vec<f64>) {
     );
 }
 
+/// The PDF/A rasterizer's work for one page at 300 DPI (open, render,
+/// text, close), as one render call or (`band_rows` > 0) in strips with
+/// `render_in_bands`. Returns (whole page ms, render ms).
+fn background_page(e: &PdfiumEngine, pdf: &[u8], band_rows: u32) -> (f64, f64) {
+    let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1000.0;
+    let t = std::time::Instant::now();
+    let d = e.open_bytes(pdf.to_vec()).unwrap();
+    let r = req(d, 0, 300.0 / 72.0);
+    let tr = std::time::Instant::now();
+    let page = if band_rows == 0 { e.render(r) } else { e.render_in_bands(r, band_rows) }.unwrap();
+    let render_ms = ms(tr);
+    assert_eq!((page.width_px, page.height_px), (2550, 3300));
+    let _ = e.page_text_layout(d, PageIndex(0)).unwrap();
+    e.close(d).unwrap();
+    (ms(t), render_ms)
+}
+
 /// Timing, not a pass/fail test:
 /// `cargo test -p pdf_pdfium --test multi_engine_stress -- --ignored --nocapture timing`
 ///
 /// 1. Single-engine rendering (the viewer alone): the lock is uncontended.
-/// 2. Viewer renders while a second engine renders the heavy page at
-///    300 DPI in a loop (the PDF/A fallback): how long the viewer waits.
+/// 2. Viewer renders while a second engine works through pages at 300 DPI
+///    in a loop (the PDF/A fallback): how long the viewer waits.
+///    `DOCURA_TIMING_SINGLE_ONLY` skips this part (for builds without the
+///    global lock, where it would crash).
 #[test]
 #[ignore]
 fn timing_viewer_render_with_and_without_background_engine() {
     let viewer_pdf = sample_pdf("VIEW");
+    let light = sample_pdf("BACK");
     let heavy = heavy_pdf();
     let viewer = PdfiumEngine::new().unwrap();
     let doc = viewer.open_bytes(viewer_pdf).unwrap();
@@ -365,41 +385,82 @@ fn timing_viewer_render_with_and_without_background_engine() {
     for p in 0..10 {
         render_viewer(p);
     }
-    stats("single engine, viewer page at 150%", (0..300).map(render_viewer).collect());
+    stats("viewer alone: page at 150%", (0..300).map(render_viewer).collect());
 
-    // The background job alone: one heavy page at 300 DPI, as the PDF/A
-    // rasterizer does it (open, render, text, close).
     let bg = PdfiumEngine::new().unwrap();
-    let bg_page = |e: &PdfiumEngine| {
-        let t = std::time::Instant::now();
-        let d = e.open_bytes(heavy.clone()).unwrap();
-        let r = e.render(req(d, 0, 300.0 / 72.0)).unwrap();
-        let _ = e.page_text_layout(d, PageIndex(0)).unwrap();
-        e.close(d).unwrap();
-        assert!(r.width_px > 2000);
-        t.elapsed().as_secs_f64() * 1000.0
-    };
-    stats("background page alone (heavy, 300 DPI, open+render+text+close)", (0..10).map(|_| bg_page(&bg)).collect());
-
-    if std::env::var("DOCURA_TIMING_SINGLE_ONLY").is_ok() {
-        return;
-    }
-    let stop = std::sync::atomic::AtomicBool::new(false);
-    thread::scope(|s| {
-        s.spawn(|| {
-            let mut n = Vec::new();
-            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
-                n.push(bg_page(&bg));
-            }
-            stats("background page while the viewer renders", n);
-        });
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        let mut lat = Vec::new();
-        for p in 0..150 {
-            lat.push(render_viewer(p));
-            std::thread::sleep(std::time::Duration::from_millis(15));
+    let jobs: [(&str, &[u8], u32); 4] = [
+        ("light page, one render call", &light, 0),
+        ("light page, strips of 384 rows", &light, 384),
+        ("heavy page, one render call", &heavy, 0),
+        ("heavy page, strips of 384 rows", &heavy, 384),
+    ];
+    for (name, pdf, bands) in jobs {
+        let alone: Vec<(f64, f64)> = (0..8).map(|_| background_page(&bg, pdf, bands)).collect();
+        stats(&format!("background alone, {name}: whole page"), alone.iter().map(|a| a.0).collect());
+        stats(&format!("background alone, {name}: render"), alone.iter().map(|a| a.1).collect());
+        if std::env::var("DOCURA_TIMING_SINGLE_ONLY").is_ok() {
+            continue;
         }
-        stop.store(true, std::sync::atomic::Ordering::Relaxed);
-        stats("viewer page at 150% while the background engine renders", lat);
-    });
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        thread::scope(|s| {
+            s.spawn(|| {
+                let mut n = Vec::new();
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    n.push(background_page(&bg, pdf, bands).0);
+                }
+                stats(&format!("  background {name} while the viewer renders: whole page"), n);
+            });
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            let mut lat = Vec::new();
+            for p in 0..60 {
+                lat.push(render_viewer(p));
+                std::thread::sleep(std::time::Duration::from_millis(15));
+            }
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            stats(&format!("  viewer page at 150% while background renders {name}"), lat);
+        });
+    }
+}
+
+/// The strips `render_in_bands` stitches are the page `render` draws:
+/// same size and the same pixels (text, transparency, sticky-note icon),
+/// also for rotated views and strip heights that do not divide the page.
+/// At the PDF/A rasterizer's setting (300 DPI, upright) they are identical;
+/// at odd zooms a few pixels where transparency is composited in an
+/// intermediate bitmap may differ by a few levels, which is all this
+/// tolerates.
+#[test]
+fn banded_render_matches_the_full_render() {
+    let engine = PdfiumEngine::new().expect("pdfium");
+    for pdf in [sample_pdf("BAND"), heavy_pdf()] {
+        let doc = engine.open_bytes(pdf).unwrap();
+        for (zoom, rotation, rows, exact) in [
+            (300.0 / 72.0, Rotation::R0, 512, true),
+            (300.0 / 72.0, Rotation::R0, 333, true),
+            (1.37, Rotation::R90, 100, false),
+            (2.0, Rotation::R180, 7, false),
+            (2.0, Rotation::R270, 4096, true),
+        ] {
+            let r = RenderRequest { document: doc, page: PageIndex(0), zoom: ZoomLevel(zoom), rotation };
+            let full = engine.render(r).unwrap();
+            let banded = engine.render_in_bands(r, rows).unwrap();
+            assert_eq!((banded.width_px, banded.height_px), (full.width_px, full.height_px), "{zoom} {rotation:?}");
+            let diffs: Vec<u8> = full.rgba.iter().zip(&banded.rgba).map(|(a, b)| a.abs_diff(*b)).filter(|&d| d > 0).collect();
+            let worst = diffs.iter().copied().max().unwrap_or(0);
+            let visible = diffs.iter().filter(|&&d| d > 2).count();
+            let case = format!(
+                "zoom {zoom} {rotation:?}, {rows} rows: {} of {} bytes differ, {visible} by more than 2, by up to {worst}",
+                diffs.len(),
+                full.rgba.len()
+            );
+            println!("{case}");
+            if exact {
+                // Rounding only.
+                assert!(worst <= 1, "{case}");
+            } else {
+                assert!(worst <= 16 && visible * 10_000 <= full.rgba.len(), "{case}");
+            }
+        }
+        engine.close(doc).unwrap();
+    }
 }

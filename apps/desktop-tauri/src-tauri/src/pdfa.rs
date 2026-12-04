@@ -101,6 +101,10 @@ pub struct PdfaSaved {
 
 /// Renders pages with PDFium for the converter's fallback paths
 /// (PDF/A-1 transparency, JPEG 2000, unrepairable fonts).
+///
+/// Its engine shares PDFium with the viewer's (one process-wide lock, #34),
+/// so pages are rendered in strips of [`RASTER_BAND_ROWS`] rows: the viewer
+/// then waits for at most one strip, not a whole 300-DPI page.
 pub struct PdfiumRasterizer {
     engine: pdf_pdfium::PdfiumEngine,
 }
@@ -111,16 +115,19 @@ impl PdfiumRasterizer {
     }
 }
 
+/// Rows per render call of the rasterizer: an A4 page at 300 DPI is ten
+/// strips. A strip of a page full of transparency took ~40 ms in the
+/// timing test (`pdf_pdfium` `multi_engine_stress`), the whole page ~350 ms.
+const RASTER_BAND_ROWS: u32 = 384;
+
 impl pdf_pdfa::Rasterizer for PdfiumRasterizer {
     fn render_page(&self, pdf: &[u8], page: u32, dpi: f32) -> Result<pdf_pdfa::RasterPage, String> {
         let doc = self.engine.open_bytes(pdf.to_vec()).map_err(|e| e.to_string())?;
         let zoom = (dpi / 72.0).clamp(ZoomLevel::MIN, ZoomLevel::MAX);
-        let rendered = self.engine.render(RenderRequest {
-            document: doc,
-            page: PageIndex(page),
-            zoom: ZoomLevel(zoom),
-            rotation: Rotation::R0,
-        });
+        let rendered = self.engine.render_in_bands(
+            RenderRequest { document: doc, page: PageIndex(page), zoom: ZoomLevel(zoom), rotation: Rotation::R0 },
+            RASTER_BAND_ROWS,
+        );
         let runs = self.engine.page_text_layout(doc, PageIndex(page)).unwrap_or_default();
         let _ = self.engine.close(doc);
         let r = rendered.map_err(|e| e.to_string())?;
