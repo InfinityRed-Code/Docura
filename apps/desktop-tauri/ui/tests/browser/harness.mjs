@@ -32,9 +32,12 @@ export function findBrowser() {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Starts Vite and a headless browser on the viewer test page. Returns
- * null when no browser is installed. */
-export async function startViewerPage({ width = 900, height = 700 } = {}) {
+/** Starts Vite and a headless browser on a test page (default: the 3D
+ * viewer page) and waits until the page sets `window[ready] === true`.
+ * Returns null when no browser is installed. */
+export async function startViewerPage({
+  width = 900, height = 700, page = "/tests/browser/harness.html", ready = "viewerTestReady",
+} = {}) {
   const browserPath = findBrowser();
   if (!browserPath) return null;
   const { createServer } = await import("vite");
@@ -110,17 +113,19 @@ export async function startViewerPage({ width = 900, height = 700 } = {}) {
 
   await send("Page.enable");
   await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
-  await send("Page.navigate", { url: `${origin}/tests/browser/harness.html` });
+  await send("Page.navigate", { url: `${origin}${page}` });
   // The first load lets Vite pre-bundle three.js, which can take a while.
   for (let i = 0; ; i++) {
-    const ok = await evaluate("return window.viewerTestReady === true").catch(() => false);
+    const ok = await evaluate(`return window.${ready} === true`).catch(() => false);
     if (ok) break;
-    if (i > 1200) { await close(); throw new Error("viewer test page did not load"); }
+    if (i > 1200) { await close(); throw new Error(`test page ${page} did not load`); }
     await sleep(100);
   }
 
   return {
     evaluate,
+    /** Raw DevTools call (input events and the like). */
+    send,
     /** The page as the user would see it: a decoded RGBA screenshot. */
     async screenshot(clip) {
       const r = await send("Page.captureScreenshot", { format: "png", ...(clip ? { clip: { ...clip, scale: 1 } } : {}) });
