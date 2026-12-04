@@ -11,6 +11,16 @@ scope each tag landed.
 
 ## [Unreleased]
 
+### Fixed
+- **Title bar buttons: hover color over the full bar height (#44).**
+  Minimize, maximize and close only colored a strip around the icon on
+  hover (close: a red band in the middle of the bar), while the settings
+  button next to them filled the whole height. All four now color the full
+  title bar height, like the Windows caption buttons; close stays red and
+  reaches the top and right edge of the window. Browser test
+  `tests/browser/titlebar.test.mjs` checks size and hover color in the
+  light, dark and Docura themes.
+
 ## [1.7.0] — 2026-12-04
 
 Docura shows whether a document is saved, and confirms each save with a
