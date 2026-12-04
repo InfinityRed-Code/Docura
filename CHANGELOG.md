@@ -22,8 +22,9 @@ scope each tag landed.
   document properties, watermark and signature dialogs had the same
   effect on a smaller scale (the tabs after the selected one moved by 1 to
   3 px); they now stay put as well, also when the ribbon tabs wrap in a
-  narrow window. In a narrow window the buttons of the virtual printer
-  settings wrap instead of being cut off at the left. Browser test
+  narrow window. In a narrow window the buttons of the PDF/A and virtual
+  printer settings move to a second row instead of being cut off at the
+  left. Browser test
   `tests/browser/menuwidth.test.mjs`.
 
 ## [1.7.1] — 2026-12-04

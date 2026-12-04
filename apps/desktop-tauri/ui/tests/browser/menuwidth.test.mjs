@@ -100,7 +100,7 @@ for (const width of [1100, 520]) {
   });
 }
 
-test("settings menu, 520 px window: the printer buttons wrap instead of being cut off", { skip }, async () => {
+test("settings menu, 520 px window: the PDF/A and printer buttons wrap instead of being cut off", { skip }, async () => {
   await viewport(520);
   await overlay("settingsOverlay", true);
   try {

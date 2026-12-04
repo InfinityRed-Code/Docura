@@ -1645,8 +1645,11 @@ export const CSS = `
   .settingsSection + .settingsSection { border-top:1px solid var(--border); }
   .settingsSection label.settingsCheck { flex-direction:row; align-items:center; gap:0.5rem; cursor:pointer; margin:0.3rem 0; }
   .settingsSection label.settingsCheck input { width:auto; }
-  /* Narrow window: the printer buttons wrap instead of being cut off at the left. */
+  /* Button rows (PDF/A, printer, updates) share one row and narrow down
+     (labels wrap inside) as long as they fit; in a narrow window buttons
+     move to a second row instead of being cut off at the left. */
   .settingsSection .wmActions { flex-wrap:wrap; }
+  .settingsSection .wmActions > button { flex:1 1 0; max-width:max-content; }
   .propsRow { display:flex; gap:0.6rem; padding:0.25rem 0; font-size:0.88rem; }
   .propsRow .k { width: 10rem; color:var(--text-3); }
   .propsRow .v { flex:1; color:var(--text); word-break: break-word; }
