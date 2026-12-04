@@ -97,6 +97,8 @@ pub struct PdfaSaved {
     pub label: String,
     pub engine: String,
     pub notes: Vec<NoteDto>,
+    /// Revision of the document that was converted (see `save_pdf_as`).
+    pub revision: u64,
 }
 
 /// Renders pages with PDFium for the converter's fallback paths
@@ -171,6 +173,7 @@ pub fn convert_builtin(bytes: &[u8], level: &str, lang: Option<String>) -> Resul
         label: lvl.label(),
         engine: PdfaEngine::Builtin.id().into(),
         notes: out.report.notes.iter().map(|n| NoteDto { code: n.code.into(), detail: n.detail.clone() }).collect(),
+        revision: 0,
     };
     Ok((out.bytes, saved))
 }

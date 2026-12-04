@@ -8,7 +8,7 @@ import { state, callbacks } from "./state";
 import { t } from "./i18n";
 import { dom, setStatus } from "./dom";
 import { refreshIcons } from "./icons";
-import { applyDocSnapshot, markDirty, refreshUndoUi } from "./doc";
+import { applyDocSnapshot, refreshUndoUi } from "./doc";
 import {
   effectiveRotation, goToPage, navigateTo, refreshPageBitmaps, rotateRectToSlot, setWheelZoomMode, slotIsCurrent,
 } from "./viewer";
@@ -1370,7 +1370,7 @@ async function writeFormField(name: string, value: string, reloadAll = false) {
     if (reloadAll) await refreshFormFields();
     // The page draws the field: render it again with the new value.
     refreshPageBitmaps();
-    markDirty();
+    // Saved/unsaved follows the document revision (doc-revision event).
     void refreshUndoUi();
     setStatus(t("form.fieldSaved", { name }));
   } catch (e) {

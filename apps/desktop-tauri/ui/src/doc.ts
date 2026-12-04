@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { isBuiltin, pdfaErrorText, pdfaLang, pdfaNotesText, type PdfaSaved } from "./pdfa";
 import { open, save, message, confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
 import type {
@@ -9,6 +10,8 @@ import { state, callbacks } from "./state";
 import { dom, setStatus } from "./dom";
 import { t } from "./i18n";
 import { refreshIcons } from "./icons";
+import { SaveTracker, describeSaveError, type RevisionReport } from "./savestate";
+import { renderSaveBadge, showSaveToast } from "./saveui";
 import {
   invalidateRenders, navigateTo, rebuildSlots, refreshWindowTitle,
   scheduleRender, setWindowTitle, updateChrome,
@@ -69,17 +72,71 @@ function initPasswordModal() {
   });
 }
 
-// ---------- Unsaved changes ----------
+// ---------- Saved / unsaved (issue #40) ----------
+//
+// The tracker (savestate.ts) compares the revision the backend reports for
+// the open document with the revision last written to its file. Every
+// edit, undo and redo reaches it as a `doc-revision` event, whichever
+// command made it; `refreshUndoUi` asks again after each change.
 
-export function markDirty() {
-  if (!state.currentDoc || state.dirty) return;
-  state.dirty = true;
-  refreshWindowTitle();
+export const saveTracker = new SaveTracker();
+/** File the "saved" tooltip names: the open file, or the copy the last
+ * save wrote (a PDF/A "Save as" keeps the working file's path). */
+let savedName = "";
+
+function docFileName(): string {
+  return state.currentDocPath && !state.docIsTemp
+    ? fileNameFromPath(state.currentDocPath)
+    : `${docBaseName()}.pdf`;
 }
 
-function markClean() {
-  state.dirty = false;
+/** Brings everything that shows the save state up to date: the badge in
+ * the title bar, the dot on the Save button, the "•" in the window title
+ * and `state.dirty` (asked before closing or opening another file). */
+export function syncSaveUi() {
+  state.dirty = saveTracker.dirty;
   refreshWindowTitle();
+  const badge = document.getElementById("saveBadge");
+  if (badge) {
+    renderSaveBadge(badge, saveTracker.view, {
+      name: savedName || docFileName(),
+      neverSaved: saveTracker.neverSaved,
+      error: saveTracker.error,
+    });
+  }
+  document.getElementById("saveBtn")?.classList.toggle("unsaved", saveTracker.dirty);
+}
+
+/** A change the undo history does not cover (password protection): the
+ * document stays unsaved until the next save. Edits of the document bytes
+ * need no call, their revision says it. */
+export function markDirty() {
+  if (!state.currentDoc) return;
+  saveTracker.markChanged();
+  syncSaveUi();
+}
+
+function announceSaved(title: string, path: string) {
+  const host = document.getElementById("saveToast");
+  if (host) showSaveToast(host, { kind: "ok", title, path });
+}
+
+/** Shows the failure message; returns the reason in plain words. `reason`
+ * replaces the reason derived from `raw` (PDF/A errors come translated). */
+function announceSaveFailed(path: string, raw: string, reason?: string): string {
+  const why = describeSaveError(raw, path);
+  const text = reason ?? t(why.key);
+  const host = document.getElementById("saveToast");
+  if (host) {
+    showSaveToast(host, {
+      kind: "error",
+      title: t("save.toast.failed", { name: fileNameFromPath(path) }),
+      reason: text,
+      detail: reason === undefined ? why.detail : undefined,
+      path,
+    });
+  }
+  return text;
 }
 
 /**
@@ -129,29 +186,55 @@ export async function confirmFormsLostInPdfa(level: string): Promise<boolean> {
 }
 
 async function writePlain(dest: string): Promise<boolean> {
+  const token = saveTracker.beginSave();
+  if (!token) return false;
+  syncSaveUi();
   setStatus(t("st.saving"));
   try {
-    await invoke("save_pdf_as", { document: state.currentDoc, path: dest });
+    const revision = await invoke<number>("save_pdf_as", { document: token.doc, path: dest });
+    saveTracker.saveSucceeded(token, revision);
+    if (token.doc === state.currentDoc) savedName = fileNameFromPath(dest);
     setStatus(t("st.saved", { path: dest }));
+    announceSaved(t("save.toast.saved", { name: fileNameFromPath(dest) }), dest);
     return true;
   } catch (e) {
+    saveTracker.saveFailed(token, announceSaveFailed(dest, String(e)));
     setStatus(t("st.saveError", { e: String(e) }));
     return false;
+  } finally {
+    syncSaveUi();
   }
+}
+
+let saveRunning: Promise<boolean> | null = null;
+
+/** One save at a time: Ctrl+S while a save runs joins that save instead
+ * of writing the same file twice at once. */
+function oneSaveAtATime(run: () => Promise<boolean>): Promise<boolean> {
+  if (saveRunning) return saveRunning;
+  const p = run().finally(() => { saveRunning = null; });
+  saveRunning = p;
+  return p;
 }
 
 /** Save over the original file (Ctrl+S). Documents that only exist in a
  * temp file (merge result, images → PDF, …) ask for a destination. */
-export async function saveDocument(): Promise<boolean> {
-  if (!state.currentDoc) return false;
-  if (!state.currentDocPath || state.docIsTemp) return await saveDocumentAs();
-  const ok = await writePlain(state.currentDocPath);
-  if (ok) markClean();
-  return ok;
+export function saveDocument(): Promise<boolean> {
+  return oneSaveAtATime(saveInner);
 }
 
 /** "Save as" (Ctrl+Shift+S). Honors the default PDF/A level from Settings. */
-export async function saveDocumentAs(): Promise<boolean> {
+export function saveDocumentAs(): Promise<boolean> {
+  return oneSaveAtATime(saveAsInner);
+}
+
+async function saveInner(): Promise<boolean> {
+  if (!state.currentDoc) return false;
+  if (!state.currentDocPath || state.docIsTemp) return await saveAsInner();
+  return await writePlain(state.currentDocPath);
+}
+
+async function saveAsInner(): Promise<boolean> {
   if (!state.currentDoc) return false;
   const suggestion = state.currentDocPath && !state.docIsTemp
     ? state.currentDocPath
@@ -172,10 +255,13 @@ export async function saveDocumentAs(): Promise<boolean> {
     return ok;
   }
   if (level !== "off") {
+    const token = saveTracker.beginSave();
+    if (!token) return false;
+    syncSaveUi();
     setStatus(t("st.savingPdfa", { level }));
     try {
       const res = await invoke<PdfaSaved>("save_as_pdfa", {
-        document: state.currentDoc,
+        document: token.doc,
         args: { path: dest, level, lang: pdfaLang() },
       });
       const label = res.label;
@@ -191,12 +277,19 @@ export async function saveDocumentAs(): Promise<boolean> {
       if (notes) suffix += ` · ${notes}`;
       setStatus(t("st.savedPdfa", { label, path: dest }) + suffix);
       // The PDF/A copy differs from the working document, so the working
-      // document keeps its own path; the changes count as saved though.
-      markClean();
+      // document keeps its own path; the changes count as saved though
+      // (the "saved" tooltip names the copy).
+      saveTracker.saveSucceeded(token, res.revision);
+      if (token.doc === state.currentDoc) savedName = fileNameFromPath(dest);
+      announceSaved(t("save.toast.savedPdfa", { label, name: fileNameFromPath(dest) }), dest);
       return true;
     } catch (e) {
-      setStatus(t("st.pdfaError", { e: pdfaErrorText(e) }));
+      const text = pdfaErrorText(e);
+      setStatus(t("st.pdfaError", { e: text }));
+      saveTracker.saveFailed(token, announceSaveFailed(dest, String(e), text));
       return false;
+    } finally {
+      syncSaveUi();
     }
   }
   const ok = await writePlain(dest);
@@ -209,7 +302,7 @@ function adoptSavedPath(dest: string) {
   state.currentDocPath = dest;
   state.docIsTemp = false;
   setWindowTitle(fileNameFromPath(dest));
-  markClean();
+  syncSaveUi();
   void invoke("push_recent", { path: dest }).catch(() => {});
 }
 
@@ -231,7 +324,8 @@ export function applyOpenedDoc(doc: OpenedDocument, label: string, opts: { temp?
     state.currentDocPath = /\.pdf$/i.test(label) ? label : null;
     state.docIsTemp = !!opts.temp;
     // A temp document (merge result, conversion) has never been saved.
-    state.dirty = !!opts.temp;
+    saveTracker.open(doc.id, { neverSaved: !!opts.temp });
+    savedName = "";
     state.contentGen++;
     clearSelection();
     if (prior && prior !== doc.id) {
@@ -264,6 +358,7 @@ export function applyOpenedDoc(doc: OpenedDocument, label: string, opts: { temp?
     setStatus(doc.protected ? `${base} · ${t("st.protectedSuffix")}` : base);
     updateChrome();
     setWindowTitle(name);
+    syncSaveUi();
     // Decoupled listeners (e.g. the OCR "scanned document?" banner).
     document.dispatchEvent(new CustomEvent("docura:doc-opened"));
     void refreshUndoUi();
@@ -622,7 +717,8 @@ export function applyDocSnapshot(snap: DocSnapshot) {
   }
   renderThumbsShell();
   updateChrome();
-  markDirty();
+  // Saved or not follows from the revision (an edit: a new one; undo back
+  // to the saved state: the saved one), see syncSaveUi.
   void refreshUndoUi();
   void callbacks.notifyAnnotationsChanged();
 }
@@ -633,13 +729,19 @@ export async function refreshUndoUi() {
     dom.redoBtn.disabled = true;
     return;
   }
+  const doc = state.currentDoc;
   try {
-    const s = await invoke<UndoStatus>("undo_status", { document: state.currentDoc });
+    const s = await invoke<UndoStatus>("undo_status", { document: doc });
+    if (doc !== state.currentDoc) return;
     dom.undoBtn.disabled = s.undo === 0;
     dom.redoBtn.disabled = s.redo === 0;
+    if (saveTracker.report({ document: doc, revision: s.revision, seq: s.seq })) syncSaveUi();
   } catch {
+    if (doc !== state.currentDoc) return;
     dom.undoBtn.disabled = true;
     dom.redoBtn.disabled = true;
+    // State unknown: never claim "saved".
+    markDirty();
   }
 }
 
@@ -753,6 +855,12 @@ export async function renderWelcomeRecent() {
 
 export function initDoc() {
   initPasswordModal();
+
+  // Revision of the open document after every edit / undo / redo.
+  void listen<RevisionReport>("doc-revision", (ev) => {
+    if (saveTracker.report(ev.payload)) syncSaveUi();
+  }).catch(() => {});
+  syncSaveUi();
 
   // Open button
   document.getElementById("open")!.addEventListener("click", () => void openWithDialog());

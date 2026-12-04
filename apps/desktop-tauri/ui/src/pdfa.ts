@@ -11,7 +11,8 @@ export const GS_LEVELS = ["1b", "2b", "3b"];
 export type PdfaEngineId = "builtin" | "ghostscript";
 
 export type PdfaNote = { code: string; detail: string };
-export type PdfaSaved = { label: string; engine: PdfaEngineId; notes: PdfaNote[] };
+/** `revision`: the document revision that was converted (see save_pdf_as). */
+export type PdfaSaved = { label: string; engine: PdfaEngineId; notes: PdfaNote[]; revision: number };
 
 /**
  * The built-in converter is in use: always, unless Ghostscript was chosen

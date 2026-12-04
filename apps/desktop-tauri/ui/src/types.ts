@@ -118,7 +118,8 @@ export type OpenErr = {
   kind: "PasswordRequired" | "PasswordIncorrect" | "Other";
   value?: string;
 };
-export type UndoStatus = { undo: number; redo: number };
+/** `revision` / `seq`: see savestate.ts. */
+export type UndoStatus = { undo: number; redo: number; revision: number; seq: number };
 
 export type PanState = {
   pointerId: number;

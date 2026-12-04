@@ -22,50 +22,116 @@ use pdf_types::{
     SearchQuery, TextRun, ZoomLevel,
 };
 use serde::{Deserialize, Serialize};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 const UNDO_CAP: usize = 50;
 
+/// Undo/redo history of one open document, plus the revision of the bytes
+/// the engine holds right now.
 #[derive(Default)]
 struct DocUndo {
-    undo: VecDeque<Vec<u8>>,
-    redo: VecDeque<Vec<u8>>,
+    /// Earlier states, oldest first, each with the revision it had.
+    undo: VecDeque<(Vec<u8>, u64)>,
+    redo: VecDeque<(Vec<u8>, u64)>,
+    /// Revision of the current bytes. 0 = as opened. Every recorded
+    /// mutation gives the document a fresh revision; undo/redo bring back
+    /// the revision the restored bytes had. The UI keeps the revision it
+    /// last wrote to disk and compares: equal = saved, so undoing back to
+    /// the saved state shows "saved" again.
+    revision: u64,
+    /// `UndoStacks::seq` of this document's last change (0 = none yet).
+    seq: u64,
 }
+
+/// What the UI learns about a document's revision (`doc-revision` event,
+/// `undo_status`). `seq` orders reports: an event and a command reply can
+/// arrive in either order, and the UI keeps the one with the higher `seq`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+struct RevisionInfo {
+    document: DocumentId,
+    revision: u64,
+    seq: u64,
+}
+
+type RevisionListener = Box<dyn Fn(RevisionInfo) + Send + Sync>;
 
 #[derive(Default)]
 struct UndoStacks {
     map: HashMap<DocumentId, DocUndo>,
+    /// Source of fresh revisions. Never reused, so one revision always
+    /// names exactly one state of the bytes.
+    last_revision: u64,
+    /// Bumped on every change of any document.
+    seq: u64,
+    /// Told about every change (the app emits `doc-revision` to the UI).
+    listener: Option<RevisionListener>,
 }
 
 impl UndoStacks {
     fn entry(&mut self, id: DocumentId) -> &mut DocUndo {
         self.map.entry(id).or_default()
     }
+    /// Every mutation of the engine bytes ends here: `pre` are the bytes
+    /// before it. The document gets a fresh revision.
     fn record(&mut self, id: DocumentId, pre: Vec<u8>) {
+        self.last_revision += 1;
+        let fresh = self.last_revision;
         let e = self.entry(id);
-        e.undo.push_back(pre);
+        let before = std::mem::replace(&mut e.revision, fresh);
+        e.undo.push_back((pre, before));
         while e.undo.len() > UNDO_CAP {
             e.undo.pop_front();
         }
         e.redo.clear();
+        self.changed(id);
     }
     fn pop_undo(&mut self, id: DocumentId, current: Vec<u8>) -> Option<Vec<u8>> {
         let e = self.entry(id);
-        let prev = e.undo.pop_back()?;
-        e.redo.push_back(current);
+        let (prev, prev_rev) = e.undo.pop_back()?;
+        let cur_rev = std::mem::replace(&mut e.revision, prev_rev);
+        e.redo.push_back((current, cur_rev));
         while e.redo.len() > UNDO_CAP {
             e.redo.pop_front();
         }
+        self.changed(id);
         Some(prev)
     }
     fn pop_redo(&mut self, id: DocumentId, current: Vec<u8>) -> Option<Vec<u8>> {
         let e = self.entry(id);
-        let next = e.redo.pop_back()?;
-        e.undo.push_back(current);
+        let (next, next_rev) = e.redo.pop_back()?;
+        let cur_rev = std::mem::replace(&mut e.revision, next_rev);
+        e.undo.push_back((current, cur_rev));
         while e.undo.len() > UNDO_CAP {
             e.undo.pop_front();
         }
+        self.changed(id);
         Some(next)
+    }
+    /// The engine could not load the bytes `pop_undo` / `pop_redo` handed
+    /// out, so it still holds the bytes it had before. Take back the entry
+    /// the pop pushed (those bytes) and its revision. The popped state
+    /// itself is gone from the history.
+    fn rollback_pop(&mut self, id: DocumentId, was_redo: bool) {
+        let e = self.entry(id);
+        let pushed = if was_redo { e.undo.pop_back() } else { e.redo.pop_back() };
+        if let Some((_, rev)) = pushed {
+            e.revision = rev;
+            self.changed(id);
+        }
+    }
+    fn changed(&mut self, id: DocumentId) {
+        self.seq += 1;
+        let seq = self.seq;
+        let Some(e) = self.map.get_mut(&id) else { return };
+        e.seq = seq;
+        let info = RevisionInfo { document: id, revision: e.revision, seq };
+        if let Some(listener) = &self.listener {
+            listener(info);
+        }
+    }
+    fn revision(&self, id: DocumentId) -> RevisionInfo {
+        let (revision, seq) = self.map.get(&id).map(|e| (e.revision, e.seq)).unwrap_or((0, 0));
+        RevisionInfo { document: id, revision, seq }
     }
     fn clear_doc(&mut self, id: DocumentId) {
         self.map.remove(&id);
@@ -631,12 +697,19 @@ async fn save_attachment_cmd(
         .map_err(|e| e.to_string())?
 }
 
+/// Writes the open document to `path`. Returns the revision written (see
+/// `DocUndo::revision`): the UI marks exactly that state as saved.
 #[tauri::command]
 async fn save_pdf_as(
     state: tauri::State<'_, AppState>,
     document: DocumentId,
     path: String,
-) -> Result<(), String> {
+) -> Result<u64, String> {
+    // Read the revision before the bytes. A mutation reloads the bytes
+    // first and records its revision after, so a racing edit can only make
+    // this revision older than the bytes (the UI then shows "unsaved"),
+    // never newer.
+    let revision = state.undo.lock().revision(document).revision;
     let engine = state.engine.clone();
     let crypto = state.doc_crypto.lock().get(&document).cloned();
     let bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
@@ -667,7 +740,7 @@ async fn save_pdf_as(
         .map_err(|e| e.to_string())?
         .map_err(|e| format!("write {path}: {e}"))?;
     tracing::info!("save_pdf_as: wrote {len} bytes to {path}");
-    Ok(())
+    Ok(revision)
 }
 
 /// Write `bytes` to `dest` without ever leaving a half-written file behind:
@@ -2899,6 +2972,8 @@ async fn save_as_pdfa(
     document: DocumentId,
     args: PdfaArgs,
 ) -> Result<pdfa::PdfaSaved, String> {
+    // As in `save_pdf_as`: the revision first, then the bytes.
+    let revision = state.undo.lock().revision(document).revision;
     if use_builtin_pdfa().await {
         let engine = state.engine.clone();
         let bytes = tokio::task::spawn_blocking(move || plain_document_bytes(&engine, document))
@@ -2906,8 +2981,9 @@ async fn save_as_pdfa(
             .map_err(|e| e.to_string())??;
         let (level, lang, path) = (args.level.clone(), args.lang.clone(), args.path.clone());
         return tokio::task::spawn_blocking(move || -> Result<pdfa::PdfaSaved, String> {
-            let (out, saved) = pdfa::convert_builtin(&bytes, &level, lang)?;
+            let (out, mut saved) = pdfa::convert_builtin(&bytes, &level, lang)?;
             std::fs::write(&path, out).map_err(|e| pdfa::ui_error("write", format!("{path}: {e}")))?;
+            saved.revision = revision;
             Ok(saved)
         })
         .await
@@ -2967,7 +3043,7 @@ async fn save_as_pdfa(
             return Err(format!("gs failed: {}", stderr.trim()));
         }
         tracing::info!("save_as_pdfa level={compat_label} in {:?}", t.elapsed());
-        Ok(pdfa::PdfaSaved { label: compat_label.to_string(), engine: pdfa::PdfaEngine::Ghostscript.id().into(), notes: Vec::new() })
+        Ok(pdfa::PdfaSaved { label: compat_label.to_string(), engine: pdfa::PdfaEngine::Ghostscript.id().into(), notes: Vec::new(), revision })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -3095,12 +3171,17 @@ async fn convert_files_to_pdfa(
 struct UndoStatus {
     undo: usize,
     redo: usize,
+    /// See `DocUndo::revision` / `RevisionInfo`.
+    revision: u64,
+    seq: u64,
 }
 
 #[tauri::command]
 fn undo_status(state: tauri::State<'_, AppState>, document: DocumentId) -> UndoStatus {
-    let (u, r) = state.undo.lock().lengths(document);
-    UndoStatus { undo: u, redo: r }
+    let g = state.undo.lock();
+    let (u, r) = g.lengths(document);
+    let rev = g.revision(document);
+    UndoStatus { undo: u, redo: r, revision: rev.revision, seq: rev.seq }
 }
 
 async fn apply_swap(
@@ -3130,13 +3211,20 @@ async fn apply_swap(
     state.cache.lock().remove_document(document);
 
     let engine = state.engine.clone();
-    tokio::task::spawn_blocking(move || {
+    let reloaded = tokio::task::spawn_blocking(move || {
         engine
             .reload_bytes(document, target)
             .map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| e.to_string())??;
+    .map_err(|e| e.to_string())
+    .and_then(|r| r);
+    if let Err(e) = reloaded {
+        // The engine kept the bytes it had: so must the revision, or the
+        // UI could show "saved" for bytes that were never written.
+        state.undo.lock().rollback_pop(document, direction_redo);
+        return Err(e);
+    }
 
     snapshot_doc(state, document).await.map(Some)
 }
@@ -3930,6 +4018,13 @@ pub fn run() {
                     .set_budget_mb(s.cache_mb.unwrap_or(DEFAULT_CACHE_MB));
             }
             *state.settings_path.lock() = settings_path;
+            // Every change of a document's revision (edit, undo, redo) goes
+            // to the UI, whichever command made it: the saved/unsaved
+            // indicator must not depend on each caller remembering to ask.
+            let handle = app.handle().clone();
+            state.undo.lock().listener = Some(Box::new(move |info| {
+                let _ = handle.emit("doc-revision", info);
+            }));
             // Bound the on-disk thumbnail cache (best-effort, off the UI path).
             if let Ok(dir) = thumb_cache_dir(app.handle()) {
                 std::thread::spawn(move || prune_thumb_cache(&dir, THUMB_CACHE_MAX_BYTES));
@@ -4139,6 +4234,136 @@ impl PdfEngine for NullEngine {
         _: DocumentId,
     ) -> pdf_core::CoreResult<Vec<pdf_types::FormFieldInfo>> {
         Err(pdf_core::CoreError::Engine("pdfium not loaded".into()))
+    }
+}
+
+#[cfg(test)]
+mod undo_revision_tests {
+    use super::*;
+    use std::sync::{Arc, Mutex as StdMutex};
+
+    /// Stable ids for the test documents 1 and 2.
+    fn doc(n: usize) -> DocumentId {
+        static IDS: std::sync::OnceLock<[DocumentId; 2]> = std::sync::OnceLock::new();
+        IDS.get_or_init(|| [DocumentId::new(), DocumentId::new()])[n - 1]
+    }
+
+    #[test]
+    fn opened_document_is_revision_zero() {
+        let u = UndoStacks::default();
+        assert_eq!(u.revision(doc(1)), RevisionInfo { document: doc(1), revision: 0, seq: 0 });
+    }
+
+    #[test]
+    fn edits_get_fresh_revisions_and_undo_redo_restore_them() {
+        let mut u = UndoStacks::default();
+        let d = doc(1);
+        u.record(d, b"v0".to_vec());
+        let r1 = u.revision(d).revision;
+        u.record(d, b"v1".to_vec());
+        let r2 = u.revision(d).revision;
+        assert!(r1 != 0 && r2 != 0 && r1 != r2);
+        // Undo twice: back to the opened state, revision 0 again.
+        assert_eq!(u.pop_undo(d, b"v2".to_vec()), Some(b"v1".to_vec()));
+        assert_eq!(u.revision(d).revision, r1);
+        assert_eq!(u.pop_undo(d, b"v1".to_vec()), Some(b"v0".to_vec()));
+        assert_eq!(u.revision(d).revision, 0);
+        assert_eq!(u.pop_undo(d, b"v0".to_vec()), None);
+        // Redo brings back exactly the revisions the states had.
+        assert_eq!(u.pop_redo(d, b"v0".to_vec()), Some(b"v1".to_vec()));
+        assert_eq!(u.revision(d).revision, r1);
+        assert_eq!(u.pop_redo(d, b"v1".to_vec()), Some(b"v2".to_vec()));
+        assert_eq!(u.revision(d).revision, r2);
+    }
+
+    #[test]
+    fn a_new_edit_after_undo_never_reuses_a_revision() {
+        let mut u = UndoStacks::default();
+        let d = doc(1);
+        u.record(d, b"v0".to_vec());
+        let r1 = u.revision(d).revision;
+        u.pop_undo(d, b"v1".to_vec());
+        // A different edit from the same starting point: not r1, although
+        // the history has the same length as after the first edit.
+        u.record(d, b"v0".to_vec());
+        let r1b = u.revision(d).revision;
+        assert_ne!(r1b, r1);
+        assert_ne!(r1b, 0);
+        assert_eq!(u.lengths(d), (1, 0));
+    }
+
+    #[test]
+    fn revisions_survive_the_undo_cap() {
+        let mut u = UndoStacks::default();
+        let d = doc(1);
+        for i in 0..(UNDO_CAP + 5) {
+            u.record(d, vec![i as u8]);
+        }
+        assert_eq!(u.lengths(d).0, UNDO_CAP);
+        // Undo all the way: the oldest kept state is not the opened one,
+        // so the revision never becomes 0 (a document saved at open time
+        // must not look saved).
+        let mut cur = vec![255u8];
+        while let Some(prev) = u.pop_undo(d, cur.clone()) {
+            cur = prev;
+            assert_ne!(u.revision(d).revision, 0);
+        }
+    }
+
+    #[test]
+    fn failed_reload_rolls_the_revision_back() {
+        let mut u = UndoStacks::default();
+        let d = doc(1);
+        u.record(d, b"v0".to_vec());
+        let r1 = u.revision(d).revision;
+        u.pop_undo(d, b"v1".to_vec());
+        assert_eq!(u.revision(d).revision, 0);
+        u.rollback_pop(d, false);
+        assert_eq!(u.revision(d).revision, r1);
+        assert_eq!(u.lengths(d), (0, 0));
+        // Same for redo.
+        u.record(d, b"v1".to_vec());
+        let r2 = u.revision(d).revision;
+        u.pop_undo(d, b"v2".to_vec());
+        let r_back = u.revision(d).revision;
+        u.pop_redo(d, b"v1".to_vec());
+        assert_eq!(u.revision(d).revision, r2);
+        u.rollback_pop(d, true);
+        assert_eq!(u.revision(d).revision, r_back);
+    }
+
+    #[test]
+    fn listener_sees_every_change_in_order_per_document() {
+        let seen: Arc<StdMutex<Vec<RevisionInfo>>> = Arc::default();
+        let sink = seen.clone();
+        let mut u = UndoStacks::default();
+        u.listener = Some(Box::new(move |info| sink.lock().unwrap().push(info)));
+        let (a, b) = (doc(1), doc(2));
+        u.record(a, b"a0".to_vec());
+        u.record(b, b"b0".to_vec());
+        u.pop_undo(a, b"a1".to_vec());
+        u.pop_undo(a, b"a0".to_vec()); // nothing to undo: no event
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 3);
+        assert_eq!(seen[0].document, a);
+        assert_eq!(seen[1].document, b);
+        assert_eq!(seen[2], RevisionInfo { document: a, revision: 0, seq: 3 });
+        assert!(seen.windows(2).all(|w| w[0].seq < w[1].seq));
+        // Documents have their own revisions.
+        assert_eq!(u.revision(a).revision, 0);
+        assert_ne!(u.revision(b).revision, 0);
+        assert_eq!(u.revision(a).seq, 3);
+        assert_eq!(u.revision(b).seq, 2);
+    }
+
+    #[test]
+    fn closing_forgets_the_document() {
+        let mut u = UndoStacks::default();
+        let d = doc(1);
+        u.record(d, b"v0".to_vec());
+        u.clear_doc(d);
+        assert_eq!(u.revision(d).revision, 0);
+        assert_eq!(u.lengths(d), (0, 0));
     }
 }
 

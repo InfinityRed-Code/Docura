@@ -39,7 +39,7 @@ export function buildHtml(): string {
         <button id="undoBtn" title="${t("tip.undo")}" disabled><i data-lucide="undo-2"></i></button>
         <button id="redoBtn" title="${t("tip.redo")}" disabled><i data-lucide="redo-2"></i></button>
       </div>
-      <div class="titleDrag" data-tauri-drag-region><span id="titlebarTitle">Docura PDF</span></div>
+      <div class="titleDrag" data-tauri-drag-region><span id="titlebarTitle">Docura PDF</span><div id="saveBadge" class="saveBadge hidden"></div></div>
       <button id="settingsBtnTop" class="winBtn" title="${t("tip.settings")}"><i data-lucide="settings"></i></button>
       <div class="winControls">
         <button id="winMin" title="${t("tip.winMin")}" tabindex="-1"><i data-lucide="minus"></i></button>
@@ -417,6 +417,7 @@ export function buildHtml(): string {
       <button id="fitPageBtn" class="sbBtn" title="${t("tip.fitPage")}"><i data-lucide="rectangle-vertical"></i></button>
     </div>
   </footer>
+  <div id="saveToast" class="saveToast hidden" aria-live="polite"></div>
   <div id="updateHint" class="updateHint hidden" role="status" aria-live="polite">
     <div class="updateHintHead">
       <i data-lucide="arrow-down-to-line"></i>
@@ -1141,6 +1142,57 @@ export const CSS = `
   .updateHintNotes:empty { display:none; }
   .updateHintActions { display:flex; gap:0.4rem; justify-content:flex-end; margin-top:0.2rem; }
   #updateDownloadBtn.hidden { display:none; }
+  /* Saved / unsaved (issue #40): badge next to the document name, a dot on
+     the Save button, and one short message after saving. Each state has
+     its own symbol and word, not only its own color. */
+  :root { --save-ok:#2c7a2c; --save-warn:#a35a00; --save-fail-bg:#c93636; --save-fail-fg:#ffffff; }
+  body.theme-dark { --save-ok:#6cc070; --save-warn:#e0a040; --save-fail-bg:#b33434; --save-fail-fg:#ffffff; }
+  body.theme-contrast { --save-ok:#5cff5c; --save-warn:#ffb000; --save-fail-bg:#ff5a5a; --save-fail-fg:#000000; }
+  .saveBadge { flex:none; display:inline-flex; align-items:center; gap:0.25rem; font-size:0.72rem; line-height:1;
+    padding:0.15rem 0.45rem 0.15rem 0.3rem; border:1px solid currentColor; border-radius:999px;
+    white-space:nowrap; pointer-events:auto; cursor:default; margin-left:-0.25rem; }
+  .saveBadge.hidden { display:none; }
+  .titleDrag .saveBadge .saveBadgeText { padding:0; pointer-events:none; color:inherit; font-size:inherit; overflow:visible; }
+  .saveBadge .saveIco { width:13px; height:13px; flex:none; }
+  .saveBadge.saved { color:var(--save-ok); }
+  .saveBadge.unsaved { color:var(--save-warn); }
+  .saveBadge.saving { color:var(--accent); }
+  .saveBadge.saving .saveIco { animation:saveSpin 0.9s linear infinite; }
+  .saveBadge.failed { color:var(--save-fail-fg); background:var(--save-fail-bg); border-color:var(--save-fail-bg); }
+  @keyframes saveSpin { to { transform:rotate(360deg); } }
+  @media (max-width: 720px) {
+    .titleDrag .saveBadge .saveBadgeText { display:none; }
+    .saveBadge { padding:0.15rem; }
+  }
+  #saveBtn { position:relative; }
+  #saveBtn.unsaved::after { content:""; position:absolute; top:3px; right:3px; width:6px; height:6px;
+    border-radius:50%; background:var(--save-warn); box-shadow:0 0 0 1.5px var(--bg-2); pointer-events:none; }
+  /* Above the status bar, centered (the update hint sits at the right),
+     below dialogs (z-index 40). */
+  .saveToast { position:fixed; left:50%; bottom:42px; transform:translateX(-50%); z-index:36;
+    display:flex; align-items:flex-start; gap:0.5rem; width:max-content; max-width:min(32rem, calc(100vw - 28px));
+    box-sizing:border-box; background:var(--bg); color:var(--text); border:1px solid var(--border-2);
+    border-radius:8px; padding:0.5rem 0.75rem; box-shadow:0 6px 24px rgba(0,0,0,0.28); font-size:0.85rem;
+    animation:saveToastIn 0.16s ease-out; }
+  .saveToast.hidden { display:none; }
+  .saveToast.ok { pointer-events:none; }
+  .saveToast.error { border-left:4px solid var(--danger); padding-right:0.4rem; }
+  .saveToastIcon { display:inline-flex; padding-top:1px; }
+  .saveToastIcon .saveIco { width:17px; height:17px; }
+  .saveToast.ok .saveToastIcon { color:var(--save-ok); }
+  .saveToast.error .saveToastIcon { color:var(--danger); }
+  .saveToastBody { min-width:0; overflow-wrap:anywhere; }
+  .saveToast.error .saveToastTitle { font-weight:600; }
+  .saveToastReason { color:var(--text-2); margin-top:0.15rem; }
+  .saveToastDetail { color:var(--text-3); font-size:0.75rem; margin-top:0.15rem; font-family:Consolas, "Cascadia Mono", monospace; }
+  .saveToastClose { flex:none; background:transparent; border:none; color:var(--text-2); cursor:pointer;
+    padding:0 0.25rem; font-size:0.9rem; line-height:1.3; border-radius:4px; }
+  .saveToastClose:hover { color:var(--text); background:var(--hover); }
+  body.presentation .saveToast { bottom:16px; }
+  @keyframes saveToastIn { from { opacity:0; transform:translate(-50%, 6px); } to { opacity:1; transform:translate(-50%, 0); } }
+  @media (prefers-reduced-motion: reduce) {
+    .saveBadge.saving .saveIco, .saveToast { animation:none; }
+  }
   /* Welcome screen (no document open). */
   /* margin:auto on the card (not align-items:center) keeps it scrollable
      when the window is shorter than the card. */
