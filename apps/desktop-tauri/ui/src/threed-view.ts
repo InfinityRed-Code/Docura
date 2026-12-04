@@ -61,6 +61,8 @@ type PackedHeader = {
   units_m: number | null;
   warnings: string[];
   triangles: number;
+  /** Bodies left out because their geometry could not be decoded reliably. */
+  missing_bodies?: number;
 };
 
 /** A texture layer of a material (pdf_3d::render::RenderLayer). */

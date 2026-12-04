@@ -19,9 +19,16 @@ pub async fn list_3d(state: tauri::State<'_, AppState>, document: DocumentId) ->
     .map_err(|e| e.to_string())?
 }
 
+/// How PRC models whose highly compressed meshes cannot all be decoded
+/// reliably are shown: `false` = not at all (poster and hint), `true` =
+/// without those bodies, with a hint how many are missing.
+const PRC_PARTIAL: bool = false;
+
 /// The model of a 3D annotation, decoded and packed for the viewer
 /// (`pdf_3d::render::pack`). Errors starting with `unsupported-format:`
-/// name a format the viewer cannot show (e.g. PRC).
+/// name a format the viewer cannot show; errors starting with
+/// `prc-unavailable:` name why a PRC model cannot be shown
+/// (`pdf_3d::prc::PrcError::code`), followed by `:` and details.
 #[tauri::command]
 pub async fn load_3d_scene(
     state: tauri::State<'_, AppState>,
@@ -35,20 +42,30 @@ pub async fn load_3d_scene(
         let bytes = engine.document_bytes(document).map_err(|e| e.to_string())?;
         let mdoc = pdf_mutate::MutableDoc::from_bytes(&bytes).map_err(|e| e.to_string())?;
         let (format, model) = mdoc.model_3d(page, &id).map_err(|e| e.to_string())?;
-        if format != "U3D" {
-            return Err(format!("unsupported-format:{format}"));
-        }
-        let scene = pdf_3d::u3d::parse(&model).map_err(|e| e.to_string())?;
-        let prepared = pdf_3d::render::prepare(&scene);
+        let prepared = match format.as_str() {
+            "U3D" => {
+                let scene = pdf_3d::u3d::parse(&model).map_err(|e| e.to_string())?;
+                pdf_3d::render::prepare(&scene)
+            }
+            "PRC" => {
+                let options = pdf_3d::prc::LoadOptions { partial: PRC_PARTIAL };
+                let m = pdf_3d::prc::load_with(&model, &options).map_err(|e| {
+                    tracing::info!("load_3d_scene page={page} PRC {}KB not shown: {e}", model.len() / 1024);
+                    format!("prc-unavailable:{}:{e}", e.code())
+                })?;
+                m.scene
+            }
+            other => return Err(format!("unsupported-format:{other}")),
+        };
         let packed = pdf_3d::render::pack(&prepared);
         tracing::info!(
-            "load_3d_scene page={page} {}KB model → {} triangles, {} instances, {}KB packed in {:?}; warnings {:?}",
+            "load_3d_scene page={page} {format} {}KB model → {} triangles, {} instances, {}KB packed in {:?}; warnings {:?}",
             model.len() / 1024,
             prepared.triangle_count(),
             prepared.instances.len(),
             packed.len() / 1024,
             t.elapsed(),
-            scene.warnings
+            prepared.warnings
         );
         Ok(tauri::ipc::Response::new(packed))
     })

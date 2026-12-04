@@ -41,7 +41,23 @@ function annotations(): Promise<ThreeDAnnot[]> {
   return listPromise;
 }
 
-const supported = (a: ThreeDAnnot) => a.format === "U3D";
+const supported = (a: ThreeDAnnot) => a.format === "U3D" || a.format === "PRC";
+
+/** Models the backend could not show, by key|id: the reason code of
+ * `prc-unavailable:<code>:<details>` (see load_3d_scene). */
+const unavailable = new Map<string, string>();
+
+function unavailableReason(e: unknown): string | null {
+  const m = /prc-unavailable:([a-z-]+):/.exec(String(e));
+  return m ? m[1] : null;
+}
+
+function unavailableText(a: ThreeDAnnot, code: string | undefined): string {
+  if (!code) return t("3d.unsupported", { format: a.format });
+  const key = `3d.prc.${code}`;
+  const reason = t(key);
+  return t("3d.prc.unavailable", { reason: reason === key ? code : reason });
+}
 
 // ---------- Models and previews ----------
 
@@ -87,8 +103,10 @@ function requestPreview(a: ThreeDAnnot) {
       const view = a.default_view !== null ? a.views[a.default_view] ?? null : null;
       previews.set(key, mod.renderPoster(model, view, Math.round(w * s), Math.round(h * s), w, h));
       model.dispose();
-    } catch {
+    } catch (e) {
       previews.set(key, "");
+      const code = unavailableReason(e);
+      if (code) unavailable.set(key, code);
     } finally {
       previewPending.delete(key);
     }
@@ -112,9 +130,13 @@ function deactivate() {
   callbacks.render3dFor(a.annot.page);
 }
 
-async function activate(a: ThreeDAnnot) {
+async function activate(a: ThreeDAnnot, box?: HTMLDivElement) {
   if (!supported(a)) return;
   const key = `${currentKey()}|${a.id}`;
+  if (unavailable.has(key)) {
+    if (box) hint(a, box);
+    return;
+  }
   if (active?.key === key || activating === key) return;
   deactivate();
   activating = key;
@@ -143,9 +165,22 @@ async function activate(a: ThreeDAnnot) {
     viewer.applyView(true);
     refreshIcons();
     const n = model.header.triangles;
-    setStatus(t("3d.loaded", { n: n.toLocaleString() }));
+    const missing = model.header.missing_bodies ?? 0;
+    setStatus(
+      missing > 0
+        ? `${t("3d.loaded", { n: n.toLocaleString() })} – ${t("3d.missingBodies", { n: missing })}`
+        : t("3d.loaded", { n: n.toLocaleString() }),
+    );
   } catch (e) {
-    setStatus(t("3d.loadError", { e: String(e) }));
+    const code = unavailableReason(e);
+    if (code) {
+      unavailable.set(key, code);
+      setStatus(unavailableText(a, code));
+      callbacks.render3dFor(a.page);
+      if (box?.isConnected) hint(a, box);
+    } else {
+      setStatus(t("3d.loadError", { e: String(e) }));
+    }
   } finally {
     if (activating === key) activating = null;
   }
@@ -177,7 +212,7 @@ function hint(a: ThreeDAnnot, box: HTMLDivElement) {
   const pop = document.createElement("div");
   pop.className = "threeDHint";
   const msg = document.createElement("p");
-  msg.textContent = t("3d.unsupported", { format: a.format });
+  msg.textContent = supported(a) ? unavailableText(a, unavailable.get(`${currentKey()}|${a.id}`)) : t("3d.unsupported", { format: a.format });
   const btn = document.createElement("button");
   btn.type = "button";
   btn.textContent = t("3d.export");
@@ -236,13 +271,14 @@ async function render3dFor(idx: number) {
     const badge = document.createElement("button");
     badge.type = "button";
     badge.className = "threeDBadge";
-    badge.innerHTML = `<i data-lucide="rotate-3d"></i><span>${supported(a) ? t("3d.badge") : `3D · ${a.format}`}</span>`;
-    badge.title = supported(a) ? t("3d.activate") : t("3d.unsupported", { format: a.format });
+    const shown = supported(a) && !unavailable.has(`${currentKey()}|${a.id}`);
+    badge.innerHTML = `<i data-lucide="rotate-3d"></i><span>${shown ? t("3d.badge") : `3D · ${a.format}`}</span>`;
+    badge.title = shown ? t("3d.activate") : supported(a) ? unavailableText(a, unavailable.get(`${currentKey()}|${a.id}`)) : t("3d.unsupported", { format: a.format });
     box.appendChild(badge);
     box.title = a.contents ?? "";
     const go = (e: Event) => {
       e.stopPropagation();
-      if (supported(a)) void activate(a);
+      if (supported(a)) void activate(a, box);
       else hint(a, box);
     };
     badge.addEventListener("click", go);
@@ -254,7 +290,7 @@ async function render3dFor(idx: number) {
     });
     layer.appendChild(box);
     // Activation on page open / page visible (ISO 32000 /3DA /A).
-    if ((a.activation === "PO" || a.activation === "PV") && supported(a) && !active && !activating && idx === state.currentPage) {
+    if ((a.activation === "PO" || a.activation === "PV") && shown && !active && !activating && idx === state.currentPage) {
       void activate(a);
     }
   }

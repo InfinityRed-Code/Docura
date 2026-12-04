@@ -124,6 +124,9 @@ pub struct RenderScene {
     pub bounds: Option<([f32; 3], [f32; 3])>,
     pub units_m: Option<f64>,
     pub warnings: Vec<String>,
+    /// Bodies of the model that are not shown because their geometry could
+    /// not be decoded reliably (PRC highly compressed meshes).
+    pub missing_bodies: usize,
 }
 
 impl RenderScene {
@@ -455,6 +458,7 @@ struct Header<'a> {
     units_m: Option<f64>,
     warnings: &'a [String],
     triangles: usize,
+    missing_bodies: usize,
 }
 
 /// Binary layout: `"D3S2"`, u32 header length, UTF-8 JSON header, zero
@@ -501,6 +505,7 @@ pub fn pack(s: &RenderScene) -> Vec<u8> {
         bounds: s.bounds,
         units_m: s.units_m,
         warnings: &s.warnings,
+        missing_bodies: s.missing_bodies,
         triangles: s.triangle_count(),
     };
     let json = serde_json::to_vec(&header).expect("serialize header");
