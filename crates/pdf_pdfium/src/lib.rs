@@ -408,6 +408,10 @@ impl PdfiumEngine {
     /// than the region renderer allows are rendered whole.
     pub fn render_in_bands(&self, req: RenderRequest, band_rows: u32) -> CoreResult<RenderedPage> {
         const MAX_REGION: u32 = 8192;
+        // Anti-aliased edges that cross a strip's first or last row come out
+        // slightly different there (the rasteriser clips at the bitmap), so
+        // every strip is drawn with a few rows of overlap that are dropped.
+        const OVERLAP: u32 = 4;
         let size = self.page_size(req.document, req.page)?;
         let (dw, dh) = match req.rotation {
             Rotation::R90 | Rotation::R270 => (size.height_pt, size.width_pt),
@@ -416,14 +420,10 @@ impl PdfiumEngine {
         // Same rounding as `render` (pdfium-render) and `render_region`.
         let w = (dw * req.zoom.0).round();
         let h = (dh * req.zoom.0).round();
-        let band = band_rows.min(MAX_REGION);
+        let band = band_rows.min(MAX_REGION - 2 * OVERLAP);
         if band == 0 || !(1.0..=MAX_REGION as f32).contains(&w) || h <= band as f32 {
             return self.render(req);
         }
-        // Anti-aliased edges that cross a strip's first or last row come out
-        // slightly different there (the rasteriser clips at the bitmap), so
-        // every strip is drawn with a few rows of overlap that are dropped.
-        const OVERLAP: u32 = 4;
         let (w, h) = (w as u32, h as u32);
         let row_bytes = w as usize * 4;
         let mut rgba = Vec::with_capacity(row_bytes * h as usize);
