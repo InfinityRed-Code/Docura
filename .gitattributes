@@ -1,1 +1,2 @@
 crates/pdf_ps/tests/corpus/*.ps -text
+apps/desktop-tauri/src-tauri/printer-driver/* -text
