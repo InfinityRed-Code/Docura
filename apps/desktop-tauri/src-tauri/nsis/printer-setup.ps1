@@ -16,7 +16,8 @@
   signed catalog docurapdf.cat, DocuraPDF.ppd, manifest; built by
   scripts/build-printer-driver.ps1). It renders with Microsoft's PS class
   driver but offers every ISO, ANSI and architectural size up to A0 and
-  free sizes. The import never shows a dialog (non-interactive), so a
+  free sizes from XPS programs (not from GDI ones, see #50). The import
+  never shows a dialog (non-interactive), so a
   silent setup cannot hang. If the package cannot be installed (not signed,
   signer not trusted, other architecture, Windows Protected Print Mode ...)
   the printer gets the "Microsoft PS Class Driver" of Windows as before
@@ -303,7 +304,7 @@ function Install-DocuraPrinter {
         if ($printer.DriverName -eq $OldPdfDriver) {
             Write-Log "Migration: printer '$PrinterName' is on '$OldPdfDriver' (test build 1.4.90); moving it back to '$Target' and '$PortPath'"
         } elseif ($printer.DriverName -eq $DriverName -and $Target -eq $OwnDriver) {
-            Write-Log "Migration: printer '$PrinterName' is on '$DriverName' (Letter/A4 only); moving it to '$OwnDriver' (all sizes up to A0, free sizes)"
+            Write-Log "Migration: printer '$PrinterName' is on '$DriverName' (Letter/A4 only); moving it to '$OwnDriver' (all sizes up to A0)"
         }
         if ($printer.DriverName -ne $Target) {
             # Driver and port change together: each driver writes its own

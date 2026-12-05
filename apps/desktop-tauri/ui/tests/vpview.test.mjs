@@ -144,8 +144,8 @@ test("every text exists in English and German", () => {
   for (const key of keys) assert.equal(values(key).length, 2, `${key} in English and German`);
   assert.deepEqual(values("vp.converter.builtin"), ["Built-in", "Integriert"]);
   assert.deepEqual(values("vp.converter.ghostscript"), ["Ghostscript", "Ghostscript"]);
-  // The hint is honest about paper sizes: the driver offers Letter and A4.
-  for (const text of values("set.vpConverterHint")) assert.match(text, /Letter/);
+  // The hint is honest about paper sizes: up to A0, Letter/A4 as fallback.
+  for (const text of values("set.vpConverterHint")) assert.match(text, /A0.*Letter/);
   // No text claims any more that something needs Ghostscript by default.
   for (const text of values("set.pdfaHint")) assert.doesNotMatch(text, /still needs|weiterhin/);
 });

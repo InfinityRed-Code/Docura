@@ -13,14 +13,16 @@ pub const PS_DRIVER: &str = "Microsoft PS Class Driver";
 
 /// Our own v4 driver package (issue #31, `printer-driver/docurapdf.inf`):
 /// the same Microsoft PostScript filter, but our PPD with every ISO, ANSI
-/// and architectural size up to A0 and free sizes. The setup script falls
-/// back to [`PS_DRIVER`] where Windows does not accept the package.
+/// and architectural size up to A0 (free sizes only from XPS programs, #50).
+/// The setup script falls back to [`PS_DRIVER`] where Windows does not
+/// accept the package.
 pub const DOCURA_DRIVER: &str = "Docura PDF Driver";
 
 /// Whether the installer and the "repair" button install [`DOCURA_DRIVER`].
-/// Off until the package has passed an elevated install test; must match
-/// `DOCURA_PRINTER_DRIVER_PACKAGE` in nsis/hooks.nsi (a test checks it).
-pub const DRIVER_PACKAGE: bool = false;
+/// On since the elevated install test of 05.12.2026 (docs/printer-driver.md);
+/// must match `DOCURA_PRINTER_DRIVER_PACKAGE` in nsis/hooks.nsi (a test
+/// checks it).
+pub const DRIVER_PACKAGE: bool = true;
 
 /// What turns the PostScript of a print job into a PDF.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

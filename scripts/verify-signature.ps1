@@ -78,6 +78,26 @@ try {
     Test-OwnSignature 'app (desktop-tauri.exe)' (Join-Path $tmp 'desktop-tauri.exe')
     Test-OwnSignature 'uninstaller (uninstall.exe)' (Join-Path $tmp 'uninstall.exe')
 
+    # Printer driver package (#31): Windows installs it only with a valid
+    # catalog signature; unsigned, the printer silently stays on Letter/A4.
+    $cat = Get-ChildItem -LiteralPath $tmp -Recurse -File -Filter 'docurapdf.cat' | Select-Object -First 1
+    if (-not $cat) {
+        $failures.Add('printer driver package: docurapdf.cat missing in the setup')
+    } else {
+        Test-OwnSignature 'printer driver catalog (docurapdf.cat)' $cat.FullName
+        foreach ($f in 'docurapdf.inf', 'DocuraPDF-manifest.ini', 'DocuraPDF.ppd') {
+            if (-not (Test-Path -LiteralPath (Join-Path $cat.DirectoryName $f))) { $failures.Add("printer driver package: $f missing") }
+        }
+        # The setup script trusts only the signers it lists.
+        $setupScript = Get-ChildItem -LiteralPath $tmp -Recurse -File -Filter 'printer-setup.ps1' | Select-Object -First 1
+        $signer = (Get-AuthenticodeSignature -LiteralPath $cat.FullName).SignerCertificate
+        if (-not $setupScript) {
+            $failures.Add('printer-setup.ps1 missing in the setup')
+        } elseif ($signer -and (Get-Content -LiteralPath $setupScript.FullName -Raw) -notmatch [regex]::Escape($signer.Thumbprint)) {
+            $failures.Add("printer-setup.ps1 does not list the catalog signer $($signer.Thumbprint) in `$TrustedSigners")
+        }
+    }
+
     if ($Thumbprint) {
         $own = @('desktop-tauri.exe', 'uninstall.exe')
         $other = Get-ChildItem -LiteralPath $tmp -Recurse -File -Include '*.exe', '*.dll' |

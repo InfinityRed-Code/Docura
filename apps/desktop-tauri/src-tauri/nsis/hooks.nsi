@@ -10,7 +10,7 @@
 ;            register the "Docura PDF" virtual printer (#5) with the
 ;            "Microsoft PS Class Driver" that is part of Windows, or, with
 ;            DOCURA_PRINTER_DRIVER_PACKAGE 1, with our own driver package
-;            "Docura PDF Driver" (#31: all sizes up to A0, free sizes; the
+;            "Docura PDF Driver" (#31: all named sizes up to A0; the
 ;            script falls back to the class driver if Windows refuses it).
 ; Update:   the same setup run over an installed copy (installer.nsi, our
 ;            template, sets $UpdateMode, #4): files are overwritten in place,
@@ -29,12 +29,12 @@
 ; directory of the generated installer.nsi instead of this file's.
 !define DOCURA_PRINTER_PS1 "${__FILEDIR__}\printer-setup.ps1"
 !define DOCURA_TESSERACT_SRC "${__FILEDIR__}\..\..\..\..\vendor\tesseract"
-; Own printer driver package (#31). Off until the package has passed an
-; elevated install test; must match vprinter::DRIVER_PACKAGE (a test checks
+; Own printer driver package (#31). On since the elevated install test of
+; 05.12.2026; must match vprinter::DRIVER_PACKAGE (a test checks
 ; it). When on, the installer ships target\printer-driver (made by
 ; scripts\build-printer-driver.ps1, signed when DOCURA_SIGN_THUMBPRINT is
 ; set) to $INSTDIR\printer-driver, and printer-setup.ps1 installs it.
-!define DOCURA_PRINTER_DRIVER_PACKAGE 0
+!define DOCURA_PRINTER_DRIVER_PACKAGE 1
 !define DOCURA_PRINTER_DRIVER_SRC "${__FILEDIR__}\..\..\..\..\target\printer-driver"
 
 ; An installer without Tesseract would ship OCR broken again (#6): refuse to

@@ -1,11 +1,10 @@
 # Eigenes Druckertreiberpaket „Docura PDF Driver“ (Issue #31)
 
-Stand: 05.12.2026. Der Test mit Adminrechten ist gelaufen (Ergebnisse
-unten): Paket installiert still mit dem Certum-Zertifikat, alle benannten
-Formate bis A0 kommen exakt an, auch aus Word und Excel; freie Formate
-nur über den XPS-Weg, aus Word kommen sie als Letter.
-Vertrauensweg **A** ist entschieden. Alles Neue liegt noch hinter einem
-Schalter, der aus ist: Installer und App verhalten sich wie in 1.7.
+Stand: 05.12.2026, **eingeschaltet**. Der Test mit Adminrechten und der
+Word/Excel-Test sind gelaufen (Ergebnisse unten): Das Paket installiert
+still mit dem Certum-Zertifikat (Vertrauensweg **A**), alle benannten
+Formate bis A0 kommen exakt an, auch aus Word und Excel. Freie Formate nur
+über den XPS-Weg; aus Word kommen sie als Letter (Folge-Issue #50).
 
 ## Problem
 
@@ -136,7 +135,7 @@ third-party printer drivers“, „Windows protected print mode“.
   liefert `target\printer-driver` nach `$INSTDIR\printer-driver` und ruft
   das Skript mit `-DriverPackage`) und `vprinter::DRIVER_PACKAGE` (App:
   „Drucker reparieren“ mit Paket; Einstellungen zeigen den Treiber und bei
-  Klassentreiber den Hinweis samt erneutem Versuch). Beide `0`/`false`; ein
+  Klassentreiber den Hinweis samt erneutem Versuch). Beide an (`1`/`true`, seit 05.12.2026); ein
   Test hält sie gleich.
 - Beide Treiber gelten in der App als „eingerichtet“.
 
@@ -226,16 +225,21 @@ Testskripte geben die Handles frei.
 
 ## Offen
 
-1. Entscheidung: Paket mit benannten Formaten ausliefern und freie Größen
-   nicht versprechen (empfohlen), oder freie Größen als eigenes Vorhaben
-   (eigener Treiber / IPP) angehen.
-2. Schalter an, `scripts/verify-signature.ps1` so erweitern, dass ein
-   Release mit unsigniertem Treiberkatalog scheitert, Texte „nur Letter und
-   A4“ in den Einstellungen anpassen, Installer bauen und das Update von
-   1.7 auf diesem Rechner mit dem Owner prüfen (setzt „Docura PDF“ um).
-3. Ende-zu-Ende-Tests über Word/Excel (A3–A0), Windows 10, Verhalten unter
-   WPP; README/CHANGELOG.
+1. Update auf diesem Rechner mit dem signierten Installer (setzt „Docura
+   PDF“ um), stille Installation, Deinstallation; danach schwerer Inhalt
+   (Transparenz, Bilder, viele Seiten) auf A0 gegen Ghostscript messen.
+2. Windows 10, Verhalten unter WPP.
+3. Freie Seitengrößen aus GDI-Programmen: #50 (eigenes Paket mit eigenem
+   Code oder IPP-Drucker; mindestens so schnell wie Ghostscript).
 
+## Performance
+
+Vorgabe: der Druckweg ist mindestens so schnell wie Ghostscript.
+`just printer-bench` auf den 33 Aufträgen der Tests (alle Formate bis A0,
+freie Größen, Word, Excel; Ghostscript 10.07.1, 5 Läufe): eingebauter
+Konverter 1–8 ms je Auftrag (erster Auftrag eines Prozesses 23–32 ms, mit
+dem Einlesen der Schriften), Ghostscript 154–174 ms; PDFs gleich groß oder
+kleiner. Die Seitengröße ändert daran nichts.
 ## Bekannte Punkte
 
 - Nur x64; ARM64 und S-Modus behalten Letter/A4.
