@@ -1,10 +1,10 @@
 # Eigenes Druckertreiberpaket „Docura PDF Driver“ (Issue #31)
 
-Stand: 04.12.2026, **pausiert** (Entscheidung des Owners). Recherche und
-Bausteine sind fertig und ohne Adminrechte getestet; der Test mit
-Adminrechten (Installation des Pakets) hat **noch nicht** stattgefunden.
-Alles Neue liegt hinter einem Schalter, der aus ist: Installer und App
-verhalten sich wie in 1.6.
+Stand: 05.12.2026. Der Test mit Adminrechten ist gelaufen (Ergebnisse
+unten): Paket installiert still mit dem Certum-Zertifikat, alle benannten
+Formate bis A0 kommen exakt an; freie Formate nur über den XPS-Weg.
+Vertrauensweg **A** ist entschieden. Alles Neue liegt noch hinter einem
+Schalter, der aus ist: Installer und App verhalten sich wie in 1.7.
 
 ## Problem
 
@@ -113,7 +113,7 @@ third-party printer drivers“, „Windows protected print mode“.
 | B | einmaliger Windows-Sicherheitsdialog im interaktiven Setup; bei `/S` Rückfall auf den Klassentreiber | kein Eingriff in den Zertifikatspeicher, außer der Benutzer setzt „immer vertrauen“; zusätzlicher, ungewohnter Dialog; Firmenverteilungen (still) bekommen nur Letter/A4 (außer das Zertifikat kommt per Gruppenrichtlinie) |
 | C | Microsoft-Signatur (Attestation/WHQL über Partner Center) | braucht EV-Zertifikat; für neue Druckertreiber signiert Microsoft seit 15.01.2026 nur noch im Einzelfall |
 
-Entscheidung des Owners steht aus.
+**Entschieden (05.12.2026): Option A.**
 
 ## Setup (`nsis/printer-setup.ps1`), Installer, App
 
@@ -156,33 +156,59 @@ Entscheidung des Owners steht aus.
   „Zugriff verweigert“, ohne Dialog und ohne UAC.
 - UI: `vpview.test.mjs` (Treiberzeile, Hinweis, Texte DE/EN), `tsc`.
 
+## Test mit Adminrechten (`scripts/printer-driver-admin-test.ps1`)
+
+Vorbereitung ohne Rechte: `just printer-driver` mit `DOCURA_SIGN_THUMBPRINT`
+(Paket 1.0.0.0), dasselbe mit erhöhter `DriverVer` nach
+`target\printer-driver-1001` und ohne Thumbprint nach
+`target\printer-driver-unsigned`. Das Skript läuft nach einer UAC-Abfrage
+(Aufruf im Kopf des Skripts), kopiert alle Eingaben in einen Ordner nur für
+Administratoren und prüft ihre SHA-256 gegen `-Hashes`. Es arbeitet auf der
+Warteschlange „Docura Admin Test“ (eigener BaseDir, „Docura PDF“ bleibt
+unberührt), druckt mit `testdata/print-sizes.ps1` und räumt am Ende alles
+weg, auch nach einem Fehler. Ausgabe: `result.json`, `admin-test.log`,
+`print-capabilities.xml`, `jobs\*.ps` (Umwandlung danach ohne Rechte mit
+`cargo run -p pdf_ps --example ps2pdf`).
+
+Ergebnisse 05.12.2026 (Windows 11 26300, x64, HVCI an; fünf Läufe, Belege
+in `Documents\rustpdf-evidence\issue-31\admin-test-2026-12-05*`):
+
+| Frage | Ergebnis |
+|---|---|
+| Unsigniertes Paket, nicht-interaktiv | abgelehnt, `0x800B0100` (keine Signatur) |
+| Signiert, Herausgeber nicht vertraut, nicht-interaktiv | abgelehnt, `0xE0000242`, kein Dialog |
+| Signiert, Zertifikat in `TrustedPublisher` | **still angenommen** (`oemNN.inf`), 1 s |
+| `RequiredClass` (Variante A) | funktioniert: v4-Treiber mit `PrintConfig.dll`, unserer PPD, `MSxpsPS.dll`, `MSxpsPS-pipelineconfig.xml` aus dem Klassentreiber. B/C nicht nötig |
+| GDI-Papierliste | alle 29 Formate („A0 841 x 1189 mm“ usw.) und „Benutzerdefinierte Seitengröße für PostScript“; zusätzlich die Windows-Standardformate (A2–A6, Letter …) mit ihren DMPAPER-Nummern |
+| XPS-PrintCapabilities | alle 29 Formate (`ns0000:A0` …, Namensraum MSxpsPS), `psk:PSCustomMediaSize` 1–200″, Farbe `Monochrome`/`Color`, bedruckbarer Bereich ab 0,0 |
+| Rand / Farbe in GDI | `HardMargin 0,0`, `Color True` |
+| A0, A1, A2, A3, A4, Arch D, ANSI E (GDI) | **exakt** (`/PageSize` und `MediaBox` auf 1 pt); auch wenn das Programm die Größe nur als Maße schickt, rastet der Treiber auf das passende Format ein |
+| A3 quer (GDI) | Seite A3 hoch + `-90 rotate`, `pdf_ps` setzt `/Rotate 90`: korrekt quer |
+| A0 per XPS-Ticket mit `ns0000:A0` | exakt |
+| Freie Größe per GDI (`DMPAPER_USER` oder Form 32767 mit Maßen) | **kommt als Letter** (wie beim Klassentreiber) |
+| Freie Größe per XPS, Ticket nur mit Maßen | kommt als A4 |
+| Freie Größe per XPS, Ticket `psk:PSCustomMediaSize` | `*CustomPageSize`-Code, `pdf_ps` übernimmt ihn. Der Filter gibt die Maße immer **kurze Kante zuerst** und den Parameter Orientation unverändert weiter; der Inhalt wird nicht gedreht. 300 × 500 mm exakt; 500 × 300 mm (Seite quer ohne Querformat-Angabe) wird eine Hochformatseite 300 × 500, Inhalt beschnitten |
+| Setup: Klassentreiber → Paket | Migration wie geplant, Protokoll `Migration: …` |
+| Setup: Wiederholung | nichts geändert |
+| Setup: Update 1.0.0.0 → 1.0.0.1 | neues Paket importiert, Treiber zeigt auf das neue; das alte bleibt bis zur Deinstallation im Treiberspeicher („wird von Geräten verwendet“), der Setup versucht es und protokolliert es |
+| Setup: Deinstallation | Drucker, Anschluss, Treiber, beide Pakete und Zertifikat weg |
+
+Nebenbefund: Ein Prozess, der die Warteschlange per `System.Printing`
+öffnet und nicht freigibt, verhindert das Löschen (Drucker bleibt „wird
+gelöscht“, Anschluss „wird verwendet“), bis der Prozess endet. Die
+Testskripte geben die Handles frei.
+
 ## Offen
 
-1. **Der eine Test mit Adminrechten** (vorbereitet, gesichert in
-   `Documents\rustpdf-evidence\issue-31\elevated-test\`, eine UAC-Abfrage,
-   höchstens 50 Minuten, räumt alles weg). Er muss beantworten:
-   - Lehnt Windows das unsignierte Paket und das signierte bei unbekanntem
-     Herausgeber **nicht-interaktiv** ab (Fehlercode)? Erscheint bei
-     `pnputil /add-driver` der Vertrauensdialog?
-   - Wird das signierte Paket mit dem Zertifikat in `TrustedPublisher`
-     **still** angenommen?
-   - Funktioniert `RequiredClass` mit Microsofts Klassentreiber (Varianten
-     A: nur RequiredClass, B: zusätzlich `RequiredFiles=MSxpsPS.dll`, C:
-     eigene Pipeline-Konfiguration ohne RequiredClass)? Welche Dateien hängen
-     am Treiber?
-   - Zeigen Programme die Formate (GDI-Papierliste, XPS-PrintCapabilities,
-     Farbe, Rand 0)? Kommen A0, A3, 500 × 300 mm, A2, A1, A3 quer, Arch D,
-     ANSI E, 1000 × 700 mm in genau der Größe an, ohne Beschnitt, Text
-     durchsuchbar? Wie schreibt der Filter die freie Größe?
-   - Der echte `printer-setup.ps1`-Ablauf: Klassentreiber → Paket
-     (Migration), Wiederholung, Paket-Update 1.0.0.0 → 1.0.0.1,
-     Deinstallation entfernt Treiber, Pakete und Zertifikat.
-2. Entscheidung Vertrauensweg A/B (oben).
-3. Ergebnisse einarbeiten (Manifest-Variante, ggf. PPD), Schalter an,
-   `scripts/verify-signature.ps1` so erweitern, dass ein Release mit
-   unsigniertem Treiberkatalog scheitert, Installer bauen und das Update von
-   1.6.0 auf diesem Rechner mit dem Owner prüfen (setzt „Docura PDF“ um).
-4. Ende-zu-Ende-Tests über Word/Excel (A3–A0), Windows 10, Verhalten unter
+1. Freie Größen über GDI (Word, Excel): Word mit eigener Seitengröße
+   gegen das installierte Paket prüfen; ggf. PPD-Code für den Parameter
+   Orientation (1/3 = Breite und Höhe tauschen) und Querformat-Freigrößen.
+   Bis dahin: freie Größen in der Doku und den Texten nicht versprechen.
+2. Schalter an, `scripts/verify-signature.ps1` so erweitern, dass ein
+   Release mit unsigniertem Treiberkatalog scheitert, Texte „nur Letter und
+   A4“ in den Einstellungen anpassen, Installer bauen und das Update von
+   1.7 auf diesem Rechner mit dem Owner prüfen (setzt „Docura PDF“ um).
+3. Ende-zu-Ende-Tests über Word/Excel (A3–A0), Windows 10, Verhalten unter
    WPP; README/CHANGELOG.
 
 ## Bekannte Punkte

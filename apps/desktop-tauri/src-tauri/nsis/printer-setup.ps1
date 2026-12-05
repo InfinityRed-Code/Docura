@@ -228,6 +228,13 @@ function Install-OwnDriver {
     }
     if (-not (Get-PrinterDriver -Name $OwnDriver -ErrorAction SilentlyContinue)) { return "'$OwnDriver' is not registered after Add-PrinterDriver" }
     Write-Log "Driver '$OwnDriver' registered"
+    # After an update the driver uses the new package; older versions of it
+    # stay in the driver store until removed.
+    $current = Split-Path -Leaf $oem
+    foreach ($old in Get-OwnOemInfs | Where-Object { $_ -ne $current }) {
+        try { Invoke-Native 'pnputil.exe' @('/delete-driver', $old); Write-Log "Removed older driver package $old from the driver store" }
+        catch { Write-Log "Older driver package $old stays in the driver store until uninstall (still in use)" }
+    }
     return $null
 }
 
