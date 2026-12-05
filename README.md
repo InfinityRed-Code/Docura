@@ -77,8 +77,12 @@ full inventory lives in [`docs/roadmap.md`](docs/roadmap.md).
   and nothing else has to be installed. The file is named after the print
   job and opens right away, as PDF/A when a default level is set.
   Ghostscript, if installed, can be chosen as converter instead and takes
-  over jobs the built-in one cannot process. The printer offers Letter and
-  A4 (larger formats need a driver package of our own, #31). Optional
+  over jobs the built-in one cannot process. The printer has a driver of
+  its own ("Docura PDF Driver", #31) with every ISO, ANSI and architectural
+  paper size up to A0, no margins, in colour; Word, Excel and other programs
+  offer these sizes. Free page sizes come through from XPS programs only;
+  from Word they arrive as Letter (#50). Where Windows does not accept the
+  driver (ARM64, S mode) the printer keeps Letter and A4. Optional
   system-tray / autostart mode keeps the spool watcher running in the
   background without an open window. Scope, comparison with Ghostscript and
   limits: `docs/replace-ghostscript.md`.
@@ -224,7 +228,13 @@ saved signatures (`%APPDATA%\com.docura.pdf`), shortcuts, autostart and the
 virtual printer stay (the printer step only checks and repairs it). A running
 Docura PDF is closed after asking. The same version installs again in place
 (repair); an older version (downgrade) asks before it replaces a newer one.
-The "Docura PDF" printer keeps its driver ("Microsoft PS Class Driver"). A
+The "Docura PDF" printer moves from "Microsoft PS Class Driver" to the
+signed driver package "Docura PDF Driver" (all sizes up to A0, #31): the
+setup adds the signing certificate to the computer's "Trusted Publishers"
+store so that Windows installs the package without a prompt, also with
+`/S`, and removes it again on uninstall (`docs/printer-driver.md`). If
+Windows does not accept the package, the printer stays on the class driver
+and the log says why. A
 printer that a test build 1.4.90 switched to "Microsoft Print To PDF" is
 moved back by the setup, which notes that in
 `%ProgramData%\DocuraPDF\printer-setup.log`. The installer no longer asks
@@ -313,8 +323,9 @@ logged in to SimplySign Desktop; it is never exported, and no PIN or token
 belongs in this repository, in scripts or in environment variables.
 
 Signed are Docura's own binaries: the app (`desktop-tauri.exe`), the
-uninstaller (`uninstall.exe`) and the setup, with SHA-256 and an RFC 3161
-timestamp, so the signatures stay valid after the certificate expires.
+uninstaller (`uninstall.exe`), the setup and the catalog of the printer
+driver package (`docurapdf.cat`, `just printer-driver`), with SHA-256 and an
+RFC 3161 timestamp, so the signatures stay valid after the certificate expires.
 Third-party files (`pdfium.dll`, Tesseract, the NSIS plugins) ship as they
 are.
 
@@ -341,7 +352,8 @@ are.
 4. `just release` then runs `just verify-signature`
    (`scripts/verify-signature.ps1`), which fails unless the setup and the
    app and uninstaller inside it carry a valid, timestamped signature of
-   that certificate and no third-party file does.
+   that certificate, the printer driver catalog is signed by it and listed
+   in `printer-setup.ps1`, and no third-party file does.
 
 `scripts/sign-windows.ps1` appends each decision (signed, skipped,
 failed) to `target/sign-windows.log`. Tauri reports a failing signing

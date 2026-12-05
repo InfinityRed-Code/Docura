@@ -391,6 +391,7 @@ async function refreshVirtualPrinter() {
   dom.vpStatusEl.textContent = t("set.vpChecking");
   dom.vpStatusEl.style.color = "";
   dom.vpPathRowEl.classList.add("hidden");
+  dom.vpDriverRowEl.classList.add("hidden");
   dom.vpWarnEl.classList.add("hidden");
   try {
     const info = await invoke<VirtualPrinterInfo>("virtual_printer_status");
@@ -407,6 +408,10 @@ async function refreshVirtualPrinter() {
     }
     dom.vpConverterEl.value = info.converter;
     dom.vpGsHintEl.classList.toggle("hidden", !view.showGhostscriptHint);
+    if (view.driver) {
+      dom.vpDriverRowEl.textContent = t(view.driver.key, { name: view.driver.name });
+      dom.vpDriverRowEl.classList.remove("hidden");
+    }
     dom.vpPathRowEl.textContent = t("vp.port", { path: info.port_path });
     dom.vpPathRowEl.classList.remove("hidden");
     dom.vpOutRowEl.textContent = t("vp.out", { path: info.output_dir });

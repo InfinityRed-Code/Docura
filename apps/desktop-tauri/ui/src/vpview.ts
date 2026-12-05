@@ -10,7 +10,12 @@ export type VirtualPrinterView = {
   /** Label of the install button: install, or repair a printer that is on another driver or port. */
   installLabel: "btn.installPrinter" | "btn.repairPrinter";
   /** i18n keys of the warnings to show. */
-  warnings: Array<"set.vpRepairHint" | "set.vpGsMissing">;
+  warnings: Array<"set.vpRepairHint" | "set.vpGsMissing" | "set.vpClassDriverHint">;
+  /**
+   * Which driver the printer uses and what that means for paper sizes; only
+   * with our driver package switched on (`driver_package`).
+   */
+  driver: { key: "vp.driver.docura" | "vp.driver.class" | "vp.driver.other"; name: string } | null;
   /**
    * Ghostscript can be chosen as converter: while it is installed, or while
    * it is what is chosen (so the select can show it).
@@ -46,11 +51,16 @@ export function printJobFailedMessage(f: PrintJobFailed): Array<{ key: string; p
   ];
 }
 
+/** Our own driver package (vprinter::DOCURA_DRIVER, #31): every named size up to A0. */
+export const DOCURA_DRIVER = "Docura PDF Driver";
+/** The class driver of Windows it falls back to (vprinter::PS_DRIVER): Letter and A4 only. */
+export const PS_CLASS_DRIVER = "Microsoft PS Class Driver";
+
 export function virtualPrinterView(info: VirtualPrinterInfo): VirtualPrinterView {
   if (!info.supported) {
     return {
       status: "vp.onlyWindows", ok: false, canInstall: false, canUninstall: false, installLabel: "btn.installPrinter", warnings: [],
-      ghostscriptSelectable: false, showGhostscriptHint: false,
+      driver: null, ghostscriptSelectable: false, showGhostscriptHint: false,
     };
   }
   // On another driver or port (a test build put it on "Microsoft Print To
@@ -58,15 +68,26 @@ export function virtualPrinterView(info: VirtualPrinterInfo): VirtualPrinterView
   const repair = info.installed && info.needs_repair;
   const warnings: VirtualPrinterView["warnings"] = [];
   if (repair) warnings.push("set.vpRepairHint");
+  // With our driver package, a printer left on the class driver means
+  // Windows refused the package at setup: say so and offer to try again.
+  let driver: VirtualPrinterView["driver"] = null;
+  let retryPackage = false;
+  if (info.driver_package && info.installed && info.driver) {
+    const key = info.driver === DOCURA_DRIVER ? "vp.driver.docura" : info.driver === PS_CLASS_DRIVER ? "vp.driver.class" : "vp.driver.other";
+    driver = { key, name: info.driver };
+    retryPackage = key === "vp.driver.class" && !repair;
+    if (retryPackage) warnings.push("set.vpClassDriverHint");
+  }
   // Chosen but gone: the built-in converter does the work.
   if (info.converter === "ghostscript" && !info.ghostscript_available) warnings.push("set.vpGsMissing");
   return {
     status: !info.installed ? "vp.notInstalled" : repair ? "vp.needsRepair" : "vp.installed",
     ok: info.installed && !repair,
-    canInstall: !info.installed || repair,
+    canInstall: !info.installed || repair || retryPackage,
     canUninstall: info.installed,
-    installLabel: repair ? "btn.repairPrinter" : "btn.installPrinter",
+    installLabel: repair || retryPackage ? "btn.repairPrinter" : "btn.installPrinter",
     warnings,
+    driver,
     ghostscriptSelectable: info.ghostscript_available || info.converter === "ghostscript",
     showGhostscriptHint: !info.ghostscript_available,
   };

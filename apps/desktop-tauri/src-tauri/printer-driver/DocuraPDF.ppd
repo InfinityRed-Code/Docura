@@ -1,0 +1,238 @@
+*PPD-Adobe: "4.3"
+
+*% Docura PDF virtual printer (https://github.com/InfinityRed-Code/Docura)
+*% Data file of the v4 driver package "Docura PDF Driver". Rendering is
+*% done by the "Microsoft PS Class Driver" (RequiredClass in the
+*% manifest); this file only describes the device: every ISO, ANSI and
+*% architectural size up to A0 / ARCH E, free sizes up to 200 x 200 in,
+*% no unprintable margin, colour. Derived from MSxpsPS.ppd of Windows.
+*% Checked by apps/desktop-tauri/src-tauri/tests/printer_driver.rs.
+*% Keep it ASCII-only with CRLF line ends.
+
+*FileVersion:           "1.0"
+*FormatVersion:         "4.3"
+*LanguageEncoding:      ISOLatin1
+*LanguageVersion:       English
+*Manufacturer:          "Docura"
+*ModelName:             "Docura PDF Driver"
+*NickName:              "Docura PDF Driver"
+*PCFileName:            "DOCURA.PPD"
+*Product:               "(Docura PDF Driver)"
+*PSVersion:             "(3010.01) 1"
+*ShortNickName:         "Docura PDF Driver"
+
+*MSIsXPSDriver: True
+*MSXPSMaxCopies: "999"
+*LanguageLevel: "3"
+*ColorDevice: True
+*DefaultColorSpace: RGB
+*TTRasterizer: Type42
+
+*MSPrintSchemaPrivateNamespaceURI: "http://schemas.microsoft.com/windows/2006/06/printing/printschemakeywords/MSxpsPS"
+
+*%******************************************************************************
+*%                              Resolution
+*%******************************************************************************
+
+*OpenUI *Resolution/Resolution: PickOne
+*OrderDependency: 10 PageSetup *Resolution
+*DefaultResolution: 600dpi
+*Resolution 300dpi:   "<< /HWResolution [300 300] >> setpagedevice"
+*Resolution 600dpi:   "<< /HWResolution [600 600] >> setpagedevice"
+*CloseUI: *Resolution
+
+*%******************************************************************************
+*%                            Paper Size
+*%******************************************************************************
+
+*% Page Size
+*OpenUI *PageSize: PickOne
+*OrderDependency: 40 PageSetup *PageSize
+*DefaultPageSize: Letter
+*PageSize A0/A0 841 x 1189 mm:                   "featurebegin{<< /PageSize [2384 3370] >> setpagedevice}featurecleanup"
+*PageSize A1/A1 594 x 841 mm:                    "featurebegin{<< /PageSize [1684 2384] >> setpagedevice}featurecleanup"
+*PageSize A2/A2 420 x 594 mm:                    "featurebegin{<< /PageSize [1191 1684] >> setpagedevice}featurecleanup"
+*PageSize A3/A3 297 x 420 mm:                    "featurebegin{<< /PageSize [842 1191] >> setpagedevice}featurecleanup"
+*PageSize A4/A4 210 x 297 mm:                    "featurebegin{<< /PageSize [595 842] >> setpagedevice}featurecleanup"
+*PageSize A5/A5 148 x 210 mm:                    "featurebegin{<< /PageSize [420 595] >> setpagedevice}featurecleanup"
+*PageSize A6/A6 105 x 148 mm:                    "featurebegin{<< /PageSize [297 420] >> setpagedevice}featurecleanup"
+*PageSize ISOB1/B1 (ISO) 707 x 1000 mm:          "featurebegin{<< /PageSize [2004 2835] >> setpagedevice}featurecleanup"
+*PageSize ISOB2/B2 (ISO) 500 x 707 mm:           "featurebegin{<< /PageSize [1417 2004] >> setpagedevice}featurecleanup"
+*PageSize ISOB3/B3 (ISO) 353 x 500 mm:           "featurebegin{<< /PageSize [1001 1417] >> setpagedevice}featurecleanup"
+*PageSize ISOB4/B4 (ISO) 250 x 353 mm:           "featurebegin{<< /PageSize [709 1001] >> setpagedevice}featurecleanup"
+*PageSize ISOB5/B5 (ISO) 176 x 250 mm:           "featurebegin{<< /PageSize [499 709] >> setpagedevice}featurecleanup"
+*PageSize B4/B4 (JIS) 257 x 364 mm:              "featurebegin{<< /PageSize [729 1032] >> setpagedevice}featurecleanup"
+*PageSize B5/B5 (JIS) 182 x 257 mm:              "featurebegin{<< /PageSize [516 729] >> setpagedevice}featurecleanup"
+*PageSize Letter/Letter 8.5 x 11 in:             "featurebegin{<< /PageSize [612 792] >> setpagedevice}featurecleanup"
+*PageSize Legal/Legal 8.5 x 14 in:               "featurebegin{<< /PageSize [612 1008] >> setpagedevice}featurecleanup"
+*PageSize Executive/Executive 7.25 x 10.5 in:    "featurebegin{<< /PageSize [522 756] >> setpagedevice}featurecleanup"
+*PageSize Statement/Statement 5.5 x 8.5 in:      "featurebegin{<< /PageSize [396 612] >> setpagedevice}featurecleanup"
+*PageSize Tabloid/Tabloid (ANSI B) 11 x 17 in:   "featurebegin{<< /PageSize [792 1224] >> setpagedevice}featurecleanup"
+*PageSize Ledger/Ledger 17 x 11 in:              "featurebegin{<< /PageSize [1224 792] >> setpagedevice}featurecleanup"
+*PageSize AnsiC/ANSI C 17 x 22 in:               "featurebegin{<< /PageSize [1224 1584] >> setpagedevice}featurecleanup"
+*PageSize AnsiD/ANSI D 22 x 34 in:               "featurebegin{<< /PageSize [1584 2448] >> setpagedevice}featurecleanup"
+*PageSize AnsiE/ANSI E 34 x 44 in:               "featurebegin{<< /PageSize [2448 3168] >> setpagedevice}featurecleanup"
+*PageSize ARCHA/Arch A 9 x 12 in:                "featurebegin{<< /PageSize [648 864] >> setpagedevice}featurecleanup"
+*PageSize ARCHB/Arch B 12 x 18 in:               "featurebegin{<< /PageSize [864 1296] >> setpagedevice}featurecleanup"
+*PageSize ARCHC/Arch C 18 x 24 in:               "featurebegin{<< /PageSize [1296 1728] >> setpagedevice}featurecleanup"
+*PageSize ARCHD/Arch D 24 x 36 in:               "featurebegin{<< /PageSize [1728 2592] >> setpagedevice}featurecleanup"
+*PageSize ARCHE1/Arch E1 30 x 42 in:             "featurebegin{<< /PageSize [2160 3024] >> setpagedevice}featurecleanup"
+*PageSize ARCHE/Arch E 36 x 48 in:               "featurebegin{<< /PageSize [2592 3456] >> setpagedevice}featurecleanup"
+*CloseUI: *PageSize
+
+*% Page Region
+*OpenUI *PageRegion: PickOne
+*OrderDependency: 40 PageSetup *PageRegion
+*DefaultPageRegion: Letter
+*PageRegion A0/A0 841 x 1189 mm:                 "featurebegin{<< /PageSize [2384 3370] >> setpagedevice}featurecleanup"
+*PageRegion A1/A1 594 x 841 mm:                  "featurebegin{<< /PageSize [1684 2384] >> setpagedevice}featurecleanup"
+*PageRegion A2/A2 420 x 594 mm:                  "featurebegin{<< /PageSize [1191 1684] >> setpagedevice}featurecleanup"
+*PageRegion A3/A3 297 x 420 mm:                  "featurebegin{<< /PageSize [842 1191] >> setpagedevice}featurecleanup"
+*PageRegion A4/A4 210 x 297 mm:                  "featurebegin{<< /PageSize [595 842] >> setpagedevice}featurecleanup"
+*PageRegion A5/A5 148 x 210 mm:                  "featurebegin{<< /PageSize [420 595] >> setpagedevice}featurecleanup"
+*PageRegion A6/A6 105 x 148 mm:                  "featurebegin{<< /PageSize [297 420] >> setpagedevice}featurecleanup"
+*PageRegion ISOB1/B1 (ISO) 707 x 1000 mm:        "featurebegin{<< /PageSize [2004 2835] >> setpagedevice}featurecleanup"
+*PageRegion ISOB2/B2 (ISO) 500 x 707 mm:         "featurebegin{<< /PageSize [1417 2004] >> setpagedevice}featurecleanup"
+*PageRegion ISOB3/B3 (ISO) 353 x 500 mm:         "featurebegin{<< /PageSize [1001 1417] >> setpagedevice}featurecleanup"
+*PageRegion ISOB4/B4 (ISO) 250 x 353 mm:         "featurebegin{<< /PageSize [709 1001] >> setpagedevice}featurecleanup"
+*PageRegion ISOB5/B5 (ISO) 176 x 250 mm:         "featurebegin{<< /PageSize [499 709] >> setpagedevice}featurecleanup"
+*PageRegion B4/B4 (JIS) 257 x 364 mm:            "featurebegin{<< /PageSize [729 1032] >> setpagedevice}featurecleanup"
+*PageRegion B5/B5 (JIS) 182 x 257 mm:            "featurebegin{<< /PageSize [516 729] >> setpagedevice}featurecleanup"
+*PageRegion Letter/Letter 8.5 x 11 in:           "featurebegin{<< /PageSize [612 792] >> setpagedevice}featurecleanup"
+*PageRegion Legal/Legal 8.5 x 14 in:             "featurebegin{<< /PageSize [612 1008] >> setpagedevice}featurecleanup"
+*PageRegion Executive/Executive 7.25 x 10.5 in:  "featurebegin{<< /PageSize [522 756] >> setpagedevice}featurecleanup"
+*PageRegion Statement/Statement 5.5 x 8.5 in:    "featurebegin{<< /PageSize [396 612] >> setpagedevice}featurecleanup"
+*PageRegion Tabloid/Tabloid (ANSI B) 11 x 17 in: "featurebegin{<< /PageSize [792 1224] >> setpagedevice}featurecleanup"
+*PageRegion Ledger/Ledger 17 x 11 in:            "featurebegin{<< /PageSize [1224 792] >> setpagedevice}featurecleanup"
+*PageRegion AnsiC/ANSI C 17 x 22 in:             "featurebegin{<< /PageSize [1224 1584] >> setpagedevice}featurecleanup"
+*PageRegion AnsiD/ANSI D 22 x 34 in:             "featurebegin{<< /PageSize [1584 2448] >> setpagedevice}featurecleanup"
+*PageRegion AnsiE/ANSI E 34 x 44 in:             "featurebegin{<< /PageSize [2448 3168] >> setpagedevice}featurecleanup"
+*PageRegion ARCHA/Arch A 9 x 12 in:              "featurebegin{<< /PageSize [648 864] >> setpagedevice}featurecleanup"
+*PageRegion ARCHB/Arch B 12 x 18 in:             "featurebegin{<< /PageSize [864 1296] >> setpagedevice}featurecleanup"
+*PageRegion ARCHC/Arch C 18 x 24 in:             "featurebegin{<< /PageSize [1296 1728] >> setpagedevice}featurecleanup"
+*PageRegion ARCHD/Arch D 24 x 36 in:             "featurebegin{<< /PageSize [1728 2592] >> setpagedevice}featurecleanup"
+*PageRegion ARCHE1/Arch E1 30 x 42 in:           "featurebegin{<< /PageSize [2160 3024] >> setpagedevice}featurecleanup"
+*PageRegion ARCHE/Arch E 36 x 48 in:             "featurebegin{<< /PageSize [2592 3456] >> setpagedevice}featurecleanup"
+*CloseUI: *PageRegion
+
+*% No unprintable margin: the whole page is imageable.
+*DefaultImageableArea: Letter
+*ImageableArea A0/A0 841 x 1189 mm:              "0 0 2384 3370"
+*ImageableArea A1/A1 594 x 841 mm:               "0 0 1684 2384"
+*ImageableArea A2/A2 420 x 594 mm:               "0 0 1191 1684"
+*ImageableArea A3/A3 297 x 420 mm:               "0 0 842 1191"
+*ImageableArea A4/A4 210 x 297 mm:               "0 0 595 842"
+*ImageableArea A5/A5 148 x 210 mm:               "0 0 420 595"
+*ImageableArea A6/A6 105 x 148 mm:               "0 0 297 420"
+*ImageableArea ISOB1/B1 (ISO) 707 x 1000 mm:     "0 0 2004 2835"
+*ImageableArea ISOB2/B2 (ISO) 500 x 707 mm:      "0 0 1417 2004"
+*ImageableArea ISOB3/B3 (ISO) 353 x 500 mm:      "0 0 1001 1417"
+*ImageableArea ISOB4/B4 (ISO) 250 x 353 mm:      "0 0 709 1001"
+*ImageableArea ISOB5/B5 (ISO) 176 x 250 mm:      "0 0 499 709"
+*ImageableArea B4/B4 (JIS) 257 x 364 mm:         "0 0 729 1032"
+*ImageableArea B5/B5 (JIS) 182 x 257 mm:         "0 0 516 729"
+*ImageableArea Letter/Letter 8.5 x 11 in:        "0 0 612 792"
+*ImageableArea Legal/Legal 8.5 x 14 in:          "0 0 612 1008"
+*ImageableArea Executive/Executive 7.25 x 10.5 in: "0 0 522 756"
+*ImageableArea Statement/Statement 5.5 x 8.5 in: "0 0 396 612"
+*ImageableArea Tabloid/Tabloid (ANSI B) 11 x 17 in: "0 0 792 1224"
+*ImageableArea Ledger/Ledger 17 x 11 in:         "0 0 1224 792"
+*ImageableArea AnsiC/ANSI C 17 x 22 in:          "0 0 1224 1584"
+*ImageableArea AnsiD/ANSI D 22 x 34 in:          "0 0 1584 2448"
+*ImageableArea AnsiE/ANSI E 34 x 44 in:          "0 0 2448 3168"
+*ImageableArea ARCHA/Arch A 9 x 12 in:           "0 0 648 864"
+*ImageableArea ARCHB/Arch B 12 x 18 in:          "0 0 864 1296"
+*ImageableArea ARCHC/Arch C 18 x 24 in:          "0 0 1296 1728"
+*ImageableArea ARCHD/Arch D 24 x 36 in:          "0 0 1728 2592"
+*ImageableArea ARCHE1/Arch E1 30 x 42 in:        "0 0 2160 3024"
+*ImageableArea ARCHE/Arch E 36 x 48 in:          "0 0 2592 3456"
+
+*% Paper Dimension
+*DefaultPaperDimension: Letter
+*PaperDimension A0/A0 841 x 1189 mm:             "2384 3370"
+*PaperDimension A1/A1 594 x 841 mm:              "1684 2384"
+*PaperDimension A2/A2 420 x 594 mm:              "1191 1684"
+*PaperDimension A3/A3 297 x 420 mm:              "842 1191"
+*PaperDimension A4/A4 210 x 297 mm:              "595 842"
+*PaperDimension A5/A5 148 x 210 mm:              "420 595"
+*PaperDimension A6/A6 105 x 148 mm:              "297 420"
+*PaperDimension ISOB1/B1 (ISO) 707 x 1000 mm:    "2004 2835"
+*PaperDimension ISOB2/B2 (ISO) 500 x 707 mm:     "1417 2004"
+*PaperDimension ISOB3/B3 (ISO) 353 x 500 mm:     "1001 1417"
+*PaperDimension ISOB4/B4 (ISO) 250 x 353 mm:     "709 1001"
+*PaperDimension ISOB5/B5 (ISO) 176 x 250 mm:     "499 709"
+*PaperDimension B4/B4 (JIS) 257 x 364 mm:        "729 1032"
+*PaperDimension B5/B5 (JIS) 182 x 257 mm:        "516 729"
+*PaperDimension Letter/Letter 8.5 x 11 in:       "612 792"
+*PaperDimension Legal/Legal 8.5 x 14 in:         "612 1008"
+*PaperDimension Executive/Executive 7.25 x 10.5 in: "522 756"
+*PaperDimension Statement/Statement 5.5 x 8.5 in: "396 612"
+*PaperDimension Tabloid/Tabloid (ANSI B) 11 x 17 in: "792 1224"
+*PaperDimension Ledger/Ledger 17 x 11 in:        "1224 792"
+*PaperDimension AnsiC/ANSI C 17 x 22 in:         "1224 1584"
+*PaperDimension AnsiD/ANSI D 22 x 34 in:         "1584 2448"
+*PaperDimension AnsiE/ANSI E 34 x 44 in:         "2448 3168"
+*PaperDimension ARCHA/Arch A 9 x 12 in:          "648 864"
+*PaperDimension ARCHB/Arch B 12 x 18 in:         "864 1296"
+*PaperDimension ARCHC/Arch C 18 x 24 in:         "1296 1728"
+*PaperDimension ARCHD/Arch D 24 x 36 in:         "1728 2592"
+*PaperDimension ARCHE1/Arch E1 30 x 42 in:       "2160 3024"
+*PaperDimension ARCHE/Arch E 36 x 48 in:         "2592 3456"
+
+*% Free sizes: 1 x 1 in up to 200 x 200 in (the largest page PDF allows
+*% without UserUnit), no margins.
+*VariablePaperSize: True
+*HWMargins: 0 0 0 0
+*MaxMediaWidth: "14400"
+*MaxMediaHeight: "14400"
+*CenterRegistered: False
+*CustomPageSize True: "pop pop pop << /PageSize [5 -2 roll] /ImagingBBox null >> setpagedevice"
+*ParamCustomPageSize Width: 1 points 72 14400
+*ParamCustomPageSize Height: 2 points 72 14400
+*ParamCustomPageSize WidthOffset: 3 points 0 0
+*ParamCustomPageSize HeightOffset: 4 points 0 0
+*ParamCustomPageSize Orientation: 5 int 0 3
+
+*LandscapeOrientation: Plus90
+*RequiresPageRegion All: True
+
+*%******************************************************************************
+*%                             Orientation
+*%******************************************************************************
+*OpenUI *PageOrientation: PickOne
+*DefaultPageOrientation: Portrait
+*PageOrientation Portrait: ""
+*PageOrientation Landscape: ""
+*CloseUI: *PageOrientation
+
+*MSPrintSchemaKeywordMap: PageOrientation  *PageOrientation
+*MSPrintSchemaKeywordMap: PageOrientation Portrait *PageOrientation Portrait
+*MSPrintSchemaKeywordMap: PageOrientation Landscape *PageOrientation Landscape
+
+*%******************************************************************************
+*%                            Media Type
+*%******************************************************************************
+*OpenUI *MediaType: PickOne
+*DefaultMediaType: Plain
+*MediaType Plain: ""
+*CloseUI: *MediaType
+
+*MSPrintSchemaKeywordMap: PageMediaType  *MediaType
+*MSPrintSchemaKeywordMap: PageMediaType Plain  *MediaType Plain
+
+*%******************************************************************************
+*%                              N-up
+*%******************************************************************************
+*OpenUI *NUp: PickOne
+*DefaultNUp: 1
+*NUp 1: ""
+*NUp 2: ""
+*NUp 4: ""
+*NUp 6: ""
+*NUp 9: ""
+*NUp 16: ""
+*CloseUI: *NUp
+
+*MSPrintSchemaKeywordMap: DocumentNUp    *NUp
+
+*% End of DocuraPDF.ppd

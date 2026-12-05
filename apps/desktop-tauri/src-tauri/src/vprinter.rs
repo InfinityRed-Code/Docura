@@ -8,8 +8,21 @@ use tauri::{AppHandle, Emitter};
 pub const PRINTER_NAME: &str = "Docura PDF";
 
 /// Driver of the printer, part of Windows: it writes each job as PostScript
-/// to our port.
+/// to our port. Its PPD offers only Letter and A4.
 pub const PS_DRIVER: &str = "Microsoft PS Class Driver";
+
+/// Our own v4 driver package (issue #31, `printer-driver/docurapdf.inf`):
+/// the same Microsoft PostScript filter, but our PPD with every ISO, ANSI
+/// and architectural size up to A0 (free sizes only from XPS programs, #50).
+/// The setup script falls back to [`PS_DRIVER`] where Windows does not
+/// accept the package.
+pub const DOCURA_DRIVER: &str = "Docura PDF Driver";
+
+/// Whether the installer and the "repair" button install [`DOCURA_DRIVER`].
+/// On since the elevated install test of 05.12.2026 (docs/printer-driver.md);
+/// must match `DOCURA_PRINTER_DRIVER_PACKAGE` in nsis/hooks.nsi (a test
+/// checks it).
+pub const DRIVER_PACKAGE: bool = true;
 
 /// What turns the PostScript of a print job into a PDF.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,6 +118,11 @@ pub struct VirtualPrinterInfo {
     /// 1.4.90 put it on "Microsoft Print To PDF"): installing it again
     /// repairs it.
     pub needs_repair: bool,
+    /// Driver of the installed printer.
+    pub driver: Option<String>,
+    /// [`DRIVER_PACKAGE`]: the settings tell which driver is in use and
+    /// offer to retry the package when the printer is on the class driver.
+    pub driver_package: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -614,6 +632,8 @@ pub async fn virtual_printer_status() -> VirtualPrinterInfo {
         supported,
         converter: converter().id().to_string(),
         needs_repair: state.installed && !state.is_ours(&port_path()),
+        driver: state.driver.clone(),
+        driver_package: DRIVER_PACKAGE,
     }
 }
 
@@ -675,9 +695,10 @@ struct PrinterState {
 }
 
 impl PrinterState {
-    /// On our driver and the port `port`.
+    /// On one of our drivers (ours or the class driver it falls back to)
+    /// and the port `port`.
     fn is_ours(&self, port: &Path) -> bool {
-        self.driver.as_deref() == Some(PS_DRIVER) && self.port.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(&port.to_string_lossy()))
+        matches!(self.driver.as_deref(), Some(PS_DRIVER | DOCURA_DRIVER)) && self.port.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(&port.to_string_lossy()))
     }
 }
 
@@ -723,11 +744,28 @@ fn setup_script_path() -> Option<PathBuf> {
     (cfg!(debug_assertions) && source.is_file()).then_some(source)
 }
 
-/// Arguments for powershell.exe to run the setup script `script`.
-fn setup_script_args(script: &Path, action: &str) -> Vec<String> {
+/// The driver package next to the setup script (the installer puts it in
+/// `printer-driver` of the program directory; a development build uses
+/// `target/printer-driver` from scripts/build-printer-driver.ps1).
+fn driver_package_dir(script: &Path) -> Option<PathBuf> {
+    let dir = script.parent()?.join("printer-driver");
+    if dir.join("docurapdf.inf").is_file() {
+        return Some(dir);
+    }
+    let built = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/printer-driver");
+    (cfg!(debug_assertions) && built.join("docurapdf.inf").is_file()).then_some(built)
+}
+
+/// Arguments for powershell.exe to run the setup script `script`, with the
+/// driver package `package` if there is one.
+fn setup_script_args(script: &Path, action: &str, package: Option<&Path>) -> Vec<String> {
     let mut args: Vec<String> = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"].iter().map(|s| s.to_string()).collect();
     args.push(script.to_string_lossy().to_string());
     args.extend(["-Action", action].iter().map(|s| s.to_string()));
+    if let Some(dir) = package {
+        args.push("-DriverPackage".to_string());
+        args.push(dir.to_string_lossy().to_string());
+    }
     args
 }
 
@@ -749,7 +787,8 @@ fn elevated_launcher(args: &[String]) -> String {
 async fn install_with_setup_script() -> Result<(), String> {
     let script = setup_script_path().ok_or("printer-setup.ps1 is missing in the program directory; run the Docura PDF installer again")?;
     std::fs::create_dir_all(output_dir()).map_err(|e| e.to_string())?;
-    let launcher = elevated_launcher(&setup_script_args(&script, "Install"));
+    let package = if DRIVER_PACKAGE { driver_package_dir(&script) } else { None };
+    let launcher = elevated_launcher(&setup_script_args(&script, "Install", package.as_deref()));
     let failed = run_powershell_capture(&launcher).await.err();
     let state = printer_state().await.unwrap_or_default();
     if state.is_ours(&port_path()) {
@@ -852,6 +891,12 @@ mod tests {
         assert!(script.contains(&format!("[string] $PrinterName = '{PRINTER_NAME}'")));
         assert!(hooks.contains(&format!("!define DOCURA_PRINTER_NAME \"{PRINTER_NAME}\"")));
         assert!(script.contains(&format!("$DriverName  = '{PS_DRIVER}'")));
+        // Our driver package (#31): same name everywhere, and installer and
+        // app switch it on together.
+        assert!(script.contains(&format!("$OwnDriver   = '{DOCURA_DRIVER}'")));
+        assert!(include_str!("../printer-driver/docurapdf.inf").contains(&format!("\"{DOCURA_DRIVER}\" = DOCURA_PDF,")));
+        assert!(hooks.contains(&format!("!define DOCURA_PRINTER_DRIVER_PACKAGE {}", u8::from(DRIVER_PACKAGE))));
+        assert!(hooks.contains("-DriverPackage \"$INSTDIR\\printer-driver\""));
 
         let name = |p: &Path| p.file_name().unwrap().to_string_lossy().into_owned();
         let spool = spool_dir();
@@ -1185,8 +1230,15 @@ mod tests {
         let script = printer_state_script("It's");
         assert!(script.contains("Get-Printer -Name 'It''s'") && script.contains("'{0}|{1}|{2}' -f"), "{script}");
 
-        let args = setup_script_args(Path::new(r"C:\Program Files\Docura PDF\printer-setup.ps1"), "Install");
+        // Our own driver counts as ours too; a foreign one does not.
+        let own = parse_printer_state(r"True|Docura PDF Driver|C:\ProgramData\DocuraPDF\spool\docura-spool.ps");
+        assert!(own.is_ours(port) && own.driver.as_deref() == Some(DOCURA_DRIVER));
+        assert!(!parse_printer_state(r"True|Docura PDF Driver X|C:\ProgramData\DocuraPDF\spool\docura-spool.ps").is_ours(port));
+
+        let args = setup_script_args(Path::new(r"C:\Program Files\Docura PDF\printer-setup.ps1"), "Install", None);
         assert_eq!(&args[4..], ["-File", r"C:\Program Files\Docura PDF\printer-setup.ps1", "-Action", "Install"]);
+        let with_package = setup_script_args(Path::new(r"C:\Program Files\Docura PDF\printer-setup.ps1"), "Install", Some(Path::new(r"C:\Program Files\Docura PDF\printer-driver")));
+        assert_eq!(&with_package[8..], ["-DriverPackage", r"C:\Program Files\Docura PDF\printer-driver"]);
         let launcher = elevated_launcher(&args);
         assert!(launcher.contains(r#"'"C:\Program Files\Docura PDF\printer-setup.ps1"','"-Action"','"Install"'"#), "{launcher}");
         assert!(launcher.contains("-Verb RunAs") && launcher.contains("exit 1"));
@@ -1251,7 +1303,7 @@ mod tests {
 
         /// A queue that does not exist yet.
         fn new(tag: &str) -> TestQueue {
-            TestQueue { name: format!("Docura PDF Test {tag}{}", std::process::id()), base: temp_dir(tag), default_printer: default_printer() }
+            TestQueue { name: format!("Docura Test {tag}{}", std::process::id()), base: temp_dir(tag), default_printer: default_printer() }
         }
 
         fn install(tag: &str) -> TestQueue {
@@ -1473,6 +1525,31 @@ mod tests {
         assert!(code == 0 && log.contains("already installed") && !log.contains("Migration"), "{log}");
         assert_eq!(run(&["-Action", "Uninstall"]).0, 0);
         assert_eq!((state(), ports()), (String::new(), String::new()));
+
+        // Our driver package where Windows does not take it (#31), here an
+        // unsigned development build: the class driver, the log says why,
+        // and the setup does not fail.
+        let package = queue.base.join("printer-driver");
+        let built = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../scripts/build-printer-driver.ps1"))
+            .arg("-OutDir")
+            .arg(&package)
+            .env_remove("PSModulePath")
+            .env_remove("DOCURA_SIGN_THUMBPRINT")
+            .output()
+            .unwrap();
+        if built.status.success() {
+            let (code, log) = run(&["-Action", "Install", "-DriverPackage", &package.to_string_lossy()]);
+            assert_eq!(code, 0, "{log}");
+            assert_eq!(state(), ours);
+            assert!(log.contains(&format!("NOTE: '{DOCURA_DRIVER}' could not be installed: the driver package is not signed")), "{log}");
+            assert!(log.contains(&format!("Result: printer '{}' uses '{PS_DRIVER}'", queue.name)), "{log}");
+            assert_eq!(run(&["-Action", "Uninstall"]).0, 0);
+            assert_eq!((state(), ports()), (String::new(), String::new()));
+        } else {
+            eprintln!("skipped the driver package: build-printer-driver.ps1 failed (Windows SDK missing?): {}", String::from_utf8_lossy(&built.stderr));
+        }
 
         // The printer as a test build 1.4.90 left it: "Microsoft Print To
         // PDF" on the .pdf port, the route noted, a job not collected yet.

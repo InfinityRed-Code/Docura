@@ -1,0 +1,56 @@
+; Docura PDF virtual printer: v4 printer driver package "Docura PDF Driver".
+;
+; No code of its own. The manifest (DocuraPDF-manifest.ini) links the
+; "Microsoft PS Class Driver" of Windows (RequiredClass): its XPS-to-
+; PostScript filter renders the jobs, exactly as for the printer up to 1.6.
+; Ours is only the device description DocuraPDF.ppd: all ISO, ANSI and
+; architectural sizes up to A0 / ARCH E, free sizes, no margins.
+;
+; Installed by nsis/printer-setup.ps1 (pnputil /add-driver, then
+; Add-PrinterDriver "Docura PDF Driver"). The catalog docurapdf.cat is made
+; and signed by scripts/build-printer-driver.ps1. Bump DriverVer whenever a
+; file of the package changes, otherwise Windows keeps the old package.
+; x64 only: other architectures accept only WHQL-signed packages and keep
+; the class driver (Letter/A4).
+;
+; Keep this file ASCII-only.
+
+[Version]
+Signature="$Windows NT$"
+Provider=%Provider%
+ClassGUID={4D36E979-E325-11CE-BFC1-08002BE10318}
+Class=Printer
+CatalogFile=docurapdf.cat
+ClassVer=4.0
+PnpLockdown=1
+DriverVer=12/04/2026,1.0.0.0
+
+[Manufacturer]
+%Provider%=Docura,NTamd64
+
+[Docura.NTamd64]
+"Docura PDF Driver" = DOCURA_PDF,{4CADAB08-9371-4D8D-A678-EF8208CB3D6E}
+
+[DOCURA_PDF]
+CopyFiles=DOCURA_PDF_FILES
+
+[DOCURA_PDF.Services]
+AddService = , 0x00000002   ; null service install
+
+[DOCURA_PDF_FILES]
+DocuraPDF.ppd
+DocuraPDF-manifest.ini
+
+[DestinationDirs]
+DefaultDestDir=66000
+
+[SourceDisksNames]
+1 = %Disk%,,,""
+
+[SourceDisksFiles]
+DocuraPDF.ppd          = 1
+DocuraPDF-manifest.ini = 1
+
+[Strings]
+Provider="Docura"
+Disk="Docura PDF printer driver"

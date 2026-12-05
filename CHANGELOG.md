@@ -11,6 +11,30 @@ scope each tag landed.
 
 ## [Unreleased]
 
+### Added
+- **Virtual printer: paper sizes up to A0 (#31).** "Docura PDF" gets a
+  driver of its own, "Docura PDF Driver": a signed v4 driver package
+  without code of its own that renders with Microsoft's PostScript filter
+  like before, but offers all ISO (A0–A6, B1–B5), JIS (B4, B5), ANSI
+  (Letter … E) and architectural (Arch A–E1) sizes, no unprintable margin
+  and colour. Word, Excel and other programs offer these sizes; A3, A0,
+  Arch D, ANSI E and the others arrive exactly at that size, landscape
+  pages upright. Free page sizes come through from XPS programs, from Word
+  they still arrive as Letter (follow-up #50). The setup adds the signing
+  certificate to the computer's "Trusted Publishers" store, imports the
+  package without any prompt (also with `/S`), moves an existing printer
+  from the class driver, removes driver, packages and certificate on
+  uninstall, and falls back to the class driver (Letter/A4, as before) with
+  the reason in `printer-setup.log` where Windows does not accept the
+  package (ARM64, S mode). The settings show which driver the printer uses
+  and offer a new attempt on the class driver. The built-in converter stays
+  faster than Ghostscript on large pages: five heavy A0 pages (photo,
+  gradient, transparency) in 0.7 s against 4.3 s, simple pages in
+  1–8 ms against 155–175 ms. `just printer-driver` builds and signs the
+  package; `scripts/verify-signature.ps1` fails a release with an unsigned
+  catalog; `scripts/printer-driver-admin-test.ps1` is the elevated install
+  test (`docs/printer-driver.md`).
+
 ### Fixed
 - **Settings menu no longer shifts when "Virtual printer (Print to PDF)"
   is selected (#48).** The selected entry turns semibold; that entry is the

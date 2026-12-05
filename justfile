@@ -38,8 +38,12 @@ stop:
 tesseract:
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-tesseract.ps1
 
+# Printer driver package "Docura PDF Driver" into target/printer-driver (#31); the catalog is signed when DOCURA_SIGN_THUMBPRINT is set, unsigned otherwise
+printer-driver:
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-printer-driver.ps1
+
 # Release build of desktop app (NSIS installer); with DOCURA_SIGN_THUMBPRINT set it signs the app, the uninstaller and the setup (scripts/sign-windows.ps1), without it the build is unsigned
-build: pdfium tesseract
+build: pdfium tesseract printer-driver
     cd {{tauri_dir}}; if ($env:DOCURA_SIGN_THUMBPRINT) { & ./ui/node_modules/.bin/tauri.CMD build --config src-tauri/tauri.signing.conf.json } else { & ./ui/node_modules/.bin/tauri.CMD build }
 
 # Fail unless the newest setup is signed and timestamped (setup, app, uninstaller) and no third-party file carries the release signature

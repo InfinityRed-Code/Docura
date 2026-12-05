@@ -56,6 +56,7 @@ class DomRefs {
   pdfaLevelEl!: HTMLSelectElement;
   pdfaEngineEl!: HTMLSelectElement;
   vpStatusEl!: HTMLDivElement;
+  vpDriverRowEl!: HTMLDivElement;
   vpPathRowEl!: HTMLDivElement;
   vpOutRowEl!: HTMLDivElement;
   vpWarnEl!: HTMLDivElement;
@@ -135,6 +136,7 @@ export function initDom() {
   dom.pdfaLevelEl = document.getElementById("pdfaLevel") as HTMLSelectElement;
   dom.pdfaEngineEl = document.getElementById("pdfaEngine") as HTMLSelectElement;
   dom.vpStatusEl = document.getElementById("vpStatus") as HTMLDivElement;
+  dom.vpDriverRowEl = document.getElementById("vpDriverRow") as HTMLDivElement;
   dom.vpPathRowEl = document.getElementById("vpPathRow") as HTMLDivElement;
   dom.vpOutRowEl = document.getElementById("vpOutRow") as HTMLDivElement;
   dom.vpWarnEl = document.getElementById("vpWarn") as HTMLDivElement;
