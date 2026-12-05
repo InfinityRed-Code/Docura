@@ -27,9 +27,10 @@ scope each tag landed.
   uninstall, and falls back to the class driver (Letter/A4, as before) with
   the reason in `printer-setup.log` where Windows does not accept the
   package (ARM64, S mode). The settings show which driver the printer uses
-  and offer a new attempt on the class driver. The converter is not slower
-  for large pages: built-in 7–8 ms per page against 155–175 ms with
-  Ghostscript on the same jobs. `just printer-driver` builds and signs the
+  and offer a new attempt on the class driver. The built-in converter stays
+  faster than Ghostscript on large pages: five heavy A0 pages (photo,
+  gradient, transparency) in 0.7 s against 4.3 s, simple pages in
+  1–8 ms against 155–175 ms. `just printer-driver` builds and signs the
   package; `scripts/verify-signature.ps1` fails a release with an unsigned
   catalog; `scripts/printer-driver-admin-test.ps1` is the elevated install
   test (`docs/printer-driver.md`).

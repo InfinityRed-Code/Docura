@@ -225,21 +225,44 @@ Testskripte geben die Handles frei.
 
 ## Offen
 
-1. Update auf diesem Rechner mit dem signierten Installer (setzt „Docura
-   PDF“ um), stille Installation, Deinstallation; danach schwerer Inhalt
-   (Transparenz, Bilder, viele Seiten) auf A0 gegen Ghostscript messen.
-2. Windows 10, Verhalten unter WPP.
-3. Freie Seitengrößen aus GDI-Programmen: #50 (eigenes Paket mit eigenem
+1. Windows 10, Verhalten unter WPP.
+2. Freie Seitengrößen aus GDI-Programmen: #50 (eigenes Paket mit eigenem
    Code oder IPP-Drucker; mindestens so schnell wie Ghostscript).
+
+## Update auf dem Entwicklungsrechner (05.12.2026)
+
+Signierter Setup (`just build` mit `DOCURA_SIGN_THUMBPRINT`,
+`just verify-signature` grün) mit `/S` über die installierte 1.7.1: 10 s,
+Exit 0, ohne Dialog. Das Protokoll zeigt Zertifikat eingetragen, Paket als
+`oem38.inf`, `Migration: printer 'Docura PDF' is on 'Microsoft PS Class
+Driver' …`, `Result: printer 'Docura PDF' uses 'Docura PDF Driver'`. Das
+installierte `uninstall.exe` ist signiert mit Zeitstempel (7-Zip 25 entpackt
+es nicht mehr aus dem Setup; `verify-signature.ps1` nimmt dann den Eintrag
+in `target\sign-windows.log`). Die Deinstallation hat der Admin-Test
+abgedeckt (Treiber, Pakete, Zertifikat weg).
 
 ## Performance
 
 Vorgabe: der Druckweg ist mindestens so schnell wie Ghostscript.
-`just printer-bench` auf den 33 Aufträgen der Tests (alle Formate bis A0,
-freie Größen, Word, Excel; Ghostscript 10.07.1, 5 Läufe): eingebauter
-Konverter 1–8 ms je Auftrag (erster Auftrag eines Prozesses 23–32 ms, mit
-dem Einlesen der Schriften), Ghostscript 154–174 ms; PDFs gleich groß oder
-kleiner. Die Seitengröße ändert daran nichts.
+`just printer-bench`, Ghostscript 10.07.1, 5 Läufe:
+
+- 33 Aufträge der Tests (alle Formate bis A0, freie Größen, Word, Excel,
+  eine Seite, wenig Inhalt): eingebaut 1–8 ms je Auftrag (erster Auftrag
+  eines Prozesses 23–32 ms, mit dem Einlesen der Schriften), Ghostscript
+  154–174 ms; PDFs gleich groß oder kleiner.
+- Schwerer Inhalt (5 Seiten mit Foto-Bitmap, Verlauf, Transparenz, 400
+  Linien, Fließtext), über das installierte Paket gedruckt:
+
+  | Auftrag | PS | Ghostscript | eingebaut | PDF GS / eingebaut |
+  |---|---|---|---|---|
+  | A4 | 2,9 MB | 1223 ms | 183 ms | 474 / 411 KB |
+  | A3 quer | 5,2 MB | 2158 ms | 318 ms | 823 / 698 KB |
+  | A0 | 3,5 MB | 4257 ms | 697 ms | 534 / 456 KB |
+
+  Große Seiten kosten beide Konverter mehr (der Filter rastert Verlauf und
+  Transparenz in Seitengröße); der eingebaute bleibt rund sechsmal
+  schneller.
+
 ## Bekannte Punkte
 
 - Nur x64; ARM64 und S-Modus behalten Letter/A4.

@@ -76,7 +76,24 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "7-Zip failed to unpack $Setup (exit $LASTEXITCODE)" }
 
     Test-OwnSignature 'app (desktop-tauri.exe)' (Join-Path $tmp 'desktop-tauri.exe')
-    Test-OwnSignature 'uninstaller (uninstall.exe)' (Join-Path $tmp 'uninstall.exe')
+    $uninstaller = Join-Path $tmp 'uninstall.exe'
+    if (Test-Path -LiteralPath $uninstaller) {
+        Test-OwnSignature 'uninstaller (uninstall.exe)' $uninstaller
+    } else {
+        # 7-Zip 25 no longer unpacks the uninstaller NSIS writes at install
+        # time. makensis stops the build when signing it fails (installer.nsi,
+        # !uninstfinalize ... = 0), so the setup being built at all means it
+        # was signed; sign-windows.log names that signing. Check the
+        # installed uninstall.exe after a test install as well.
+        $log = Join-Path $repo 'target\sign-windows.log'
+        $built = (Get-Item -LiteralPath $Setup).LastWriteTime
+        $signed = if (Test-Path -LiteralPath $log) {
+            Get-Content -LiteralPath $log | Where-Object { $_ -match '^(\S+ \S+) signed uninstaller .*certificate (\w+)' } |
+                Where-Object { [datetime]$Matches[1] -le $built -and [datetime]$Matches[1] -ge $built.AddMinutes(-30) -and (-not $Thumbprint -or $Matches[2] -eq $Thumbprint) }
+        }
+        if ($signed) { Write-Host "ok: uninstaller (not unpacked by this 7-Zip) signed during this build: $(@($signed)[-1])" }
+        else { $failures.Add('uninstaller (uninstall.exe): not in the unpacked setup and no signing of it in target\sign-windows.log for this build') }
+    }
 
     # Printer driver package (#31): Windows installs it only with a valid
     # catalog signature; unsigned, the printer silently stays on Letter/A4.
@@ -99,7 +116,8 @@ try {
     }
 
     if ($Thumbprint) {
-        $own = @('desktop-tauri.exe', 'uninstall.exe')
+        # Own files: the app, the uninstaller and the printer driver catalog.
+        $own = @('desktop-tauri.exe', 'uninstall.exe', 'printer-driver\docurapdf.cat')
         $other = Get-ChildItem -LiteralPath $tmp -Recurse -File -Include '*.exe', '*.dll' |
             Where-Object { $own -notcontains $_.FullName.Substring($tmp.Length + 1) }
         foreach ($f in $other) {
