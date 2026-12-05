@@ -36,7 +36,12 @@
 #>
 param(
     [Parameter(Mandatory = $true)] [string] $Out,
-    [Parameter(Mandatory = $true)] [string] $Hashes
+    [Parameter(Mandatory = $true)] [string] $Hashes,
+    # Install: put the package on the queue "Docura Kept Test" and leave it
+    # there (tests with Word, Excel ... without rights); Uninstall: remove
+    # it again. Full (default): the whole test, nothing stays.
+    [ValidateSet('Full', 'Install', 'Uninstall')]
+    [string] $Only = 'Full'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -44,7 +49,8 @@ $Repo = Split-Path -Parent $PSScriptRoot
 $Work = Join-Path $env:ProgramData 'DocuraDriverAdminTest'
 $In = Join-Path $Work 'in'
 $TestBase = Join-Path $Work 'base'
-$Queue = 'Docura Admin Test'
+if ($Only -ne 'Full') { $TestBase = Join-Path $env:ProgramData 'DocuraDriverKeptTest' }
+$Queue = if ($Only -eq 'Full') { 'Docura Admin Test' } else { 'Docura Kept Test' }
 $OwnDriver = 'Docura PDF Driver'
 $ClassDriver = 'Microsoft PS Class Driver'
 $Thumb = 'EF4EDEFE87C77553B6068A663BD43C3097984F84'
@@ -154,6 +160,21 @@ try {
     }
     Write-Log "Inputs copied to $In, $($files.Count) hashes match"
 
+    if ($Only -eq 'Install') {
+        $r = Invoke-Setup @('-Action', 'Install', '-DriverPackage', (Join-Path $In 'printer-driver'))
+        $r.TrustedAfter = Test-Trusted
+        Set-Step 'kept-install' $r
+        $Result.Outcome = 'installed'
+        return
+    }
+    if ($Only -eq 'Uninstall') {
+        $r = Invoke-Setup @('-Action', 'Uninstall')
+        Set-Step 'kept-uninstall' $r
+        Remove-Item -LiteralPath $TestBase -Recurse -Force -ErrorAction SilentlyContinue
+        $Result.Outcome = 'uninstalled'
+        return
+    }
+
     # 1a. Unsigned package, non-interactive.
     $r = Import-Quietly (Join-Path $In 'printer-driver-unsigned\docurapdf.inf')
     Set-Step '1a-unsigned-import' $r
@@ -231,7 +252,7 @@ try {
     Write-Log "ERROR: $($_.Exception.Message) at $($_.InvocationInfo.ScriptLineNumber)"
     $Result.Outcome = "error: $($_.Exception.Message)"
 } finally {
-    Remove-Everything
+    if ($Only -ne 'Install') { Remove-Everything }
     $Result.After = [ordered]@{
         Queue = [bool](Get-Printer -Name $Queue -ErrorAction SilentlyContinue)
         Driver = [bool](Get-PrinterDriver -Name $OwnDriver -ErrorAction SilentlyContinue)

@@ -2,7 +2,8 @@
 
 Stand: 05.12.2026. Der Test mit Adminrechten ist gelaufen (Ergebnisse
 unten): Paket installiert still mit dem Certum-Zertifikat, alle benannten
-Formate bis A0 kommen exakt an; freie Formate nur über den XPS-Weg.
+Formate bis A0 kommen exakt an, auch aus Word und Excel; freie Formate
+nur über den XPS-Weg, aus Word kommen sie als Letter.
 Vertrauensweg **A** ist entschieden. Alles Neue liegt noch hinter einem
 Schalter, der aus ist: Installer und App verhalten sich wie in 1.7.
 
@@ -193,6 +194,31 @@ in `Documents\rustpdf-evidence\issue-31\admin-test-2026-12-05*`):
 | Setup: Update 1.0.0.0 → 1.0.0.1 | neues Paket importiert, Treiber zeigt auf das neue; das alte bleibt bis zur Deinstallation im Treiberspeicher („wird von Geräten verwendet“), der Setup versucht es und protokolliert es |
 | Setup: Deinstallation | Drucker, Anschluss, Treiber, beide Pakete und Zertifikat weg |
 
+### Word und Excel (05.12.2026)
+
+`printer-driver-admin-test.ps1 -Only Install` legt die Warteschlange
+„Docura Kept Test“ mit dem Paket an und lässt sie stehen, dann ohne Rechte
+`testdata/print-office.ps1` (Word/Excel per COM), danach `-Only Uninstall`.
+Belege in `Documents\rustpdf-evidence\issue-31\word-test-2026-12-05`.
+
+| Programm, Seite | Ergebnis |
+|---|---|
+| Word A3, A4 | exakt |
+| Word A3 quer | exakt, quer (`/Rotate 90`) |
+| Word freie Größen 300 × 500, 500 × 300, 400 × 550, 123 × 456 mm (Papier „Benutzerdefiniert“) | **Letter** |
+| Excel A3, A0 (Papier 258), ANSI E (280) | exakt |
+
+Text in allen PDFs durchsuchbar. Word lässt höchstens 55,87 cm (22″) zu;
+A1/A0 gehen aus Word ohnehin nicht, aus Excel schon.
+
+**Freie Größen über GDI gehen mit diesem Ansatz nicht.** `PrintConfig.dll`
+übersetzt `DMPAPER_USER` (und die öffentlichen Maße bei Form 32767) nicht
+in `PSCustomMediaSize`, sondern nimmt das Standardformat Letter. Eine
+PostScript-Sondergröße entsteht nur über ein PrintTicket (XPS-Programme,
+Treiberdialog). Genauso verhält sich „Microsoft Print to PDF“ (feste Liste).
+Abhilfe wäre ein eigener Treiber (Rendering in eigenem Code) oder ein
+IPP-/Print-Support-App-Drucker; beides ist ein eigenes Vorhaben.
+
 Nebenbefund: Ein Prozess, der die Warteschlange per `System.Printing`
 öffnet und nicht freigibt, verhindert das Löschen (Drucker bleibt „wird
 gelöscht“, Anschluss „wird verwendet“), bis der Prozess endet. Die
@@ -200,10 +226,9 @@ Testskripte geben die Handles frei.
 
 ## Offen
 
-1. Freie Größen über GDI (Word, Excel): Word mit eigener Seitengröße
-   gegen das installierte Paket prüfen; ggf. PPD-Code für den Parameter
-   Orientation (1/3 = Breite und Höhe tauschen) und Querformat-Freigrößen.
-   Bis dahin: freie Größen in der Doku und den Texten nicht versprechen.
+1. Entscheidung: Paket mit benannten Formaten ausliefern und freie Größen
+   nicht versprechen (empfohlen), oder freie Größen als eigenes Vorhaben
+   (eigener Treiber / IPP) angehen.
 2. Schalter an, `scripts/verify-signature.ps1` so erweitern, dass ein
    Release mit unsigniertem Treiberkatalog scheitert, Texte „nur Letter und
    A4“ in den Einstellungen anpassen, Installer bauen und das Update von
