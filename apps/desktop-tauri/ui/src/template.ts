@@ -39,7 +39,7 @@ export function buildHtml(): string {
         <button id="undoBtn" title="${t("tip.undo")}" disabled><i data-lucide="undo-2"></i></button>
         <button id="redoBtn" title="${t("tip.redo")}" disabled><i data-lucide="redo-2"></i></button>
       </div>
-      <div class="titleDrag" data-tauri-drag-region><span id="titlebarTitle">Docura PDF</span></div>
+      <div class="titleDrag" data-tauri-drag-region><span id="titlebarTitle">Docura PDF</span><div id="saveBadge" class="saveBadge hidden"></div></div>
       <button id="settingsBtnTop" class="winBtn" title="${t("tip.settings")}"><i data-lucide="settings"></i></button>
       <div class="winControls">
         <button id="winMin" title="${t("tip.winMin")}" tabindex="-1"><i data-lucide="minus"></i></button>
@@ -417,6 +417,7 @@ export function buildHtml(): string {
       <button id="fitPageBtn" class="sbBtn" title="${t("tip.fitPage")}"><i data-lucide="rectangle-vertical"></i></button>
     </div>
   </footer>
+  <div id="saveToast" class="saveToast hidden" aria-live="polite"></div>
   <div id="updateHint" class="updateHint hidden" role="status" aria-live="polite">
     <div class="updateHintHead">
       <i data-lucide="arrow-down-to-line"></i>
@@ -792,6 +793,14 @@ export function buildHtml(): string {
 `;
 }
 
+/** Nav entries and tabs that turn semibold when active. applyTemplate puts
+ * the label into a span and copies it to `data-label`; CSS stacks a hidden
+ * semibold copy (`::after`) in the same grid cell as the label, so each
+ * entry always has room for its semibold label (width and, when tabs wrap
+ * in a narrow window, height). Highlighting an entry then never resizes it,
+ * moves its neighbours or widens its menu (#48). */
+const BOLD_WHEN_ACTIVE = [".settingsNavItem", ".ribbonTab", ".propsTab"];
+
 export const CSS = `
   /* Base rule for every element toggled with classList "hidden". It comes
      first and is not !important, so the component rules below still win
@@ -865,7 +874,10 @@ export const CSS = `
   .titleDrag { flex:1; min-width:0; display:flex; align-items:center; justify-content:center; }
   .titleDrag span { font-size:0.78rem; color:var(--text-3); white-space:nowrap; overflow:hidden;
                     text-overflow:ellipsis; pointer-events:none; padding:0 0.6rem; }
-  .winControls { display:flex; align-items:stretch; }
+  /* Full bar height like the settings button (.winBtn): the title bar
+     centers its items, so without align-self the hover color only covered
+     a strip around the icon (#44). */
+  .winControls { display:flex; align-items:stretch; align-self:stretch; }
   .winControls button { width:44px; border:none; background:transparent; color:var(--text-2);
                         padding:0; display:inline-flex; align-items:center; justify-content:center;
                         border-radius:0; cursor:default; font:inherit; }
@@ -1142,6 +1154,57 @@ export const CSS = `
   .updateHintNotes:empty { display:none; }
   .updateHintActions { display:flex; gap:0.4rem; justify-content:flex-end; margin-top:0.2rem; }
   #updateDownloadBtn.hidden { display:none; }
+  /* Saved / unsaved (issue #40): badge next to the document name, a dot on
+     the Save button, and one short message after saving. Each state has
+     its own symbol and word, not only its own color. */
+  :root { --save-ok:#2c7a2c; --save-warn:#a35a00; --save-fail-bg:#c93636; --save-fail-fg:#ffffff; }
+  body.theme-dark { --save-ok:#6cc070; --save-warn:#e0a040; --save-fail-bg:#b33434; --save-fail-fg:#ffffff; }
+  body.theme-contrast { --save-ok:#5cff5c; --save-warn:#ffb000; --save-fail-bg:#ff5a5a; --save-fail-fg:#000000; }
+  .saveBadge { flex:none; display:inline-flex; align-items:center; gap:0.25rem; font-size:0.72rem; line-height:1;
+    padding:0.15rem 0.45rem 0.15rem 0.3rem; border:1px solid currentColor; border-radius:999px;
+    white-space:nowrap; pointer-events:auto; cursor:default; margin-left:-0.25rem; }
+  .saveBadge.hidden { display:none; }
+  .titleDrag .saveBadge .saveBadgeText { padding:0; pointer-events:none; color:inherit; font-size:inherit; overflow:visible; }
+  .saveBadge .saveIco { width:13px; height:13px; flex:none; }
+  .saveBadge.saved { color:var(--save-ok); }
+  .saveBadge.unsaved { color:var(--save-warn); }
+  .saveBadge.saving { color:var(--accent); }
+  .saveBadge.saving .saveIco { animation:saveSpin 0.9s linear infinite; }
+  .saveBadge.failed { color:var(--save-fail-fg); background:var(--save-fail-bg); border-color:var(--save-fail-bg); }
+  @keyframes saveSpin { to { transform:rotate(360deg); } }
+  @media (max-width: 720px) {
+    .titleDrag .saveBadge .saveBadgeText { display:none; }
+    .saveBadge { padding:0.15rem; }
+  }
+  #saveBtn { position:relative; }
+  #saveBtn.unsaved::after { content:""; position:absolute; top:3px; right:3px; width:6px; height:6px;
+    border-radius:50%; background:var(--save-warn); box-shadow:0 0 0 1.5px var(--bg-2); pointer-events:none; }
+  /* Above the status bar, centered (the update hint sits at the right),
+     below dialogs (z-index 40). */
+  .saveToast { position:fixed; left:50%; bottom:42px; transform:translateX(-50%); z-index:36;
+    display:flex; align-items:flex-start; gap:0.5rem; width:max-content; max-width:min(32rem, calc(100vw - 28px));
+    box-sizing:border-box; background:var(--bg); color:var(--text); border:1px solid var(--border-2);
+    border-radius:8px; padding:0.5rem 0.75rem; box-shadow:0 6px 24px rgba(0,0,0,0.28); font-size:0.85rem;
+    animation:saveToastIn 0.16s ease-out; }
+  .saveToast.hidden { display:none; }
+  .saveToast.ok { pointer-events:none; }
+  .saveToast.error { border-left:4px solid var(--danger); padding-right:0.4rem; }
+  .saveToastIcon { display:inline-flex; padding-top:1px; }
+  .saveToastIcon .saveIco { width:17px; height:17px; }
+  .saveToast.ok .saveToastIcon { color:var(--save-ok); }
+  .saveToast.error .saveToastIcon { color:var(--danger); }
+  .saveToastBody { min-width:0; overflow-wrap:anywhere; }
+  .saveToast.error .saveToastTitle { font-weight:600; }
+  .saveToastReason { color:var(--text-2); margin-top:0.15rem; }
+  .saveToastDetail { color:var(--text-3); font-size:0.75rem; margin-top:0.15rem; font-family:Consolas, "Cascadia Mono", monospace; }
+  .saveToastClose { flex:none; background:transparent; border:none; color:var(--text-2); cursor:pointer;
+    padding:0 0.25rem; font-size:0.9rem; line-height:1.3; border-radius:4px; }
+  .saveToastClose:hover { color:var(--text); background:var(--hover); }
+  body.presentation .saveToast { bottom:16px; }
+  @keyframes saveToastIn { from { opacity:0; transform:translate(-50%, 6px); } to { opacity:1; transform:translate(-50%, 0); } }
+  @media (prefers-reduced-motion: reduce) {
+    .saveBadge.saving .saveIco, .saveToast { animation:none; }
+  }
   /* Welcome screen (no document open). */
   /* margin:auto on the card (not align-items:center) keeps it scrollable
      when the window is shorter than the card. */
@@ -1571,11 +1634,23 @@ export const CSS = `
   .settingsNavItem { text-align:left; background:transparent; color:var(--text-2); border:none; border-radius:6px; padding:0.45rem 0.7rem; cursor:pointer; font:inherit; font-size:0.88rem; }
   .settingsNavItem:hover { background:var(--hover); color:var(--text); }
   .settingsNavItem.active { background:var(--accent-tint); color:var(--accent); font-weight:600; }
+  /* Room for the semibold label in every state (BOLD_WHEN_ACTIVE, #48): the
+     label and its hidden semibold copy share one grid cell; the copy has an
+     empty alternative text, so screen readers read the label once. */
+  ${BOLD_WHEN_ACTIVE.join(", ")} { display:inline-grid; align-content:center; }
+  ${BOLD_WHEN_ACTIVE.map((s) => `${s} > span, ${s}::after`).join(", ")} { grid-area:1 / 1; }
+  ${BOLD_WHEN_ACTIVE.map((s) => `${s}::after`).join(", ")} {
+    content:attr(data-label) / ""; font-weight:600; visibility:hidden; pointer-events:none; user-select:none; }
   .settingsBody { flex:1; min-width:0; overflow-y:auto; overflow-x:hidden; }
   .settingsSection { padding:0.8rem 1rem; scroll-margin-top:0.4rem; }
   .settingsSection + .settingsSection { border-top:1px solid var(--border); }
   .settingsSection label.settingsCheck { flex-direction:row; align-items:center; gap:0.5rem; cursor:pointer; margin:0.3rem 0; }
   .settingsSection label.settingsCheck input { width:auto; }
+  /* Button rows (PDF/A, printer, updates) share one row and narrow down
+     (labels wrap inside) as long as they fit; in a narrow window buttons
+     move to a second row instead of being cut off at the left. */
+  .settingsSection .wmActions { flex-wrap:wrap; }
+  .settingsSection .wmActions > button { flex:1 1 0; max-width:max-content; }
   .propsRow { display:flex; gap:0.6rem; padding:0.25rem 0; font-size:0.88rem; }
   .propsRow .k { width: 10rem; color:var(--text-3); }
   .propsRow .v { flex:1; color:var(--text); word-break: break-word; }
@@ -1598,6 +1673,11 @@ export const CSS = `
 export function applyTemplate() {
   const app = document.getElementById("app")!;
   app.innerHTML = buildHtml();
+  app.querySelectorAll<HTMLElement>(BOLD_WHEN_ACTIVE.join(", ")).forEach((el) => {
+    const label = document.createElement("span");
+    label.textContent = el.dataset.label = el.textContent ?? "";
+    el.replaceChildren(label);
+  });
   const style = document.createElement("style");
   style.textContent = CSS;
   document.head.appendChild(style);

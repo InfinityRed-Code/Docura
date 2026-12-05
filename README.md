@@ -9,7 +9,7 @@ traits so the same binary plan applies once the Linux PDFium binary is in place.
 > The application is branded **Docura PDF** (`com.docura.pdf`). The repository,
 > crates, and internal keys stay named `rustpdf` for historical reasons.
 
-Current status: **v1.6.0** — milestones v0.1 through v1.0 (Reader, Navigation,
+Current status: **v1.7.1** — milestones v0.1 through v1.0 (Reader, Navigation,
 Organise, Export & Virtual printer, Annotation, Forms, Fill & Sign, Security &
 Redaction, Export & Conversion, OCR) are shipped; v1.1 "Performance & Polish"
 is largely done (simplified UI, render pool, caches, tray, accessibility —
@@ -23,7 +23,8 @@ full inventory lives in [`docs/roadmap.md`](docs/roadmap.md).
   captioned groups; a status bar for messages, page navigation and zoom; a
   welcome screen with "Open PDF", recent files and quick conversions. Save
   (Ctrl+S) / Save as with an unsaved-changes prompt before closing or opening
-  another file.
+  another file; a badge next to the document name shows saved / not saved /
+  saving / save failed, and a short message confirms each save.
 - **Reader.** Open via dialog, drop, recent files, file association, or the
   virtual printer. Continuous scroll, single page, two-page spread,
   fit-width/fit-page, rotate (per page / whole document), dark/invert mode,

@@ -11,6 +11,64 @@ scope each tag landed.
 
 ## [Unreleased]
 
+### Fixed
+- **Settings menu no longer shifts when "Virtual printer (Print to PDF)"
+  is selected (#48).** The selected entry turns semibold; that entry is the
+  longest, so its semibold label widened the menu on the left and pushed
+  the settings next to it about 8 px to the right whenever it was selected
+  by click, keyboard or by scrolling to its section. Every entry now keeps
+  room for its semibold label, so the menu keeps its size and position and
+  the full label stays readable. The ribbon tabs and the tabs in the
+  document properties, watermark and signature dialogs had the same
+  effect on a smaller scale (the tabs after the selected one moved by 1 to
+  3 px); they now stay put as well, also when the ribbon tabs wrap in a
+  narrow window. In a narrow window the buttons of the PDF/A and virtual
+  printer settings move to a second row instead of being cut off at the
+  left. Browser test
+  `tests/browser/menuwidth.test.mjs`.
+
+## [1.7.1] — 2026-12-04
+
+The window buttons in the title bar light up evenly again (#44).
+
+For users, in short:
+- **Minimize, maximize and close color the whole title bar height when
+  the mouse is over them (#44)**, like the settings button next to them
+  and the window buttons of other Windows programs. Before, only a strip
+  around the symbol changed color; close showed a red band in the middle
+  of the bar.
+
+### Fixed
+- **Title bar buttons: hover color over the full bar height (#44).**
+  Minimize, maximize and close only colored a strip around the icon on
+  hover (close: a red band in the middle of the bar), while the settings
+  button next to them filled the whole height. All four now color the full
+  title bar height, like the Windows caption buttons; close stays red and
+  reaches the top and right edge of the window. Browser test
+  `tests/browser/titlebar.test.mjs` checks size and hover color in the
+  light, dark and Docura themes.
+
+## [1.7.0] — 2026-12-04
+
+Docura shows whether a document is saved, and confirms each save with a
+short message (#40). Setup and program are digitally signed (publisher:
+Lukas Bastian).
+
+For users, in short:
+- **You can see at a glance whether the document is saved (#40).** Next to
+  the document name in the title bar a badge says "Saved", "Not saved",
+  "Saving…" or "Save failed". While there are unsaved changes, the Save
+  button has a dot and the window title (taskbar) a "•".
+- **A short message confirms each save** ("Saved: Invoice.pdf") and
+  disappears by itself. When saving fails, a message says why in plain
+  words, for example no write permission or the file is open in another
+  program, and stays until it is closed.
+- **Undo back to the saved state shows "Saved" again**, and pressing
+  Ctrl+S twice in quick succession no longer writes the file twice.
+- **Setup and program are digitally signed.** Windows names "Lukas
+  Bastian" as the publisher instead of "Unknown publisher", for example in
+  the administrator prompt of the setup and in the file properties.
+
 ### Added
 - **Signed setup and app.** Release builds sign the app
   (`desktop-tauri.exe`), the uninstaller and the setup with Authenticode
@@ -22,6 +80,31 @@ scope each tag landed.
   unsigned as before otherwise; `just release` fails when the setup is not
   signed (`just verify-signature`). The 1.6.0 setup was re-uploaded signed
   on 2026-12-04 (same commit and version). See README, "Code signing".
+- **Saved / unsaved indicator (#40).** Next to the document name in the
+  title bar a badge shows "Saved", "Not saved", "Saving…" or "Save failed",
+  each with its own symbol, word and tooltip; the Save button gets a dot and
+  the window title (taskbar) a "•" while there are unsaved changes. A new
+  or converted document counts as unsaved until it is written to a file.
+  After a save a short message ("Saved: Invoice.pdf") appears above the
+  status bar and disappears by itself without taking the focus; a failed
+  save shows a message that stays until it is closed and says why in plain
+  words (no write permission, file open in another program, disk full,
+  write-protected drive, folder missing) with the system error below.
+  The state follows a revision the backend gives every state of the
+  document (every edit a new one, undo/redo the one of the restored
+  state), so undoing back to the saved state shows "Saved" again. Only a
+  change of the password protection, which is not in the undo history,
+  stays unsaved until the next save.
+
+### Fixed
+- **Undo back to the saved state counted as unsaved (#40).** Every undo
+  marked the document as changed, even when it returned exactly to the
+  state last written to the file. Undo and redo now restore the revision
+  of that state, so the document counts as saved again.
+- **Pressing Ctrl+S during a running save wrote the file twice (#40).**
+  The second save started another write to the same file (same temporary
+  file, so renaming it could fail). Only one save runs at a time now;
+  Ctrl+S during a save joins the running one.
 
 ## [1.6.0] — 2026-12-04
 

@@ -205,7 +205,6 @@ async function sanitizeMetadata() {
   try {
     const removed = await invoke<number>("sanitize_metadata_cmd", { document: state.currentDoc });
     setStatus(t("sanitize.done", { n: removed }));
-    markDirty();
     void refreshUndoUi();
   } catch (e) {
     setStatus(`${t("sanitize.error")}: ${e}`);
