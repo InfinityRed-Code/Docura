@@ -11,6 +11,23 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.8.0] — 2026-12-05
+
+The virtual printer prints large paper sizes up to A0 (#31), and the
+settings menu stays in place (#48).
+
+For users, in short:
+- **"Docura PDF" offers every common paper size up to A0 (#31).** Word,
+  Excel and other programs now list A3, A2, A1, A0, the ISO B and JIS B
+  sizes, Tabloid/Ledger, ANSI C–E and the architectural sizes Arch A–E1,
+  and the PDF comes out in exactly that size, without margins and in
+  colour. Before, the printer only knew Letter and A4 and larger pages
+  were cut off. Free page sizes set in Word still arrive as Letter (#50).
+  The setup moves the existing printer over by itself, also when it runs
+  silently (`/S`); on Windows on ARM the printer keeps Letter and A4.
+- **The settings menu no longer jumps sideways (#48)** when "Virtual
+  printer (Print to PDF)" is selected.
+
 ### Added
 - **Virtual printer: paper sizes up to A0 (#31).** "Docura PDF" gets a
   driver of its own, "Docura PDF Driver": a signed v4 driver package
