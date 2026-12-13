@@ -14,7 +14,6 @@ before(async () => {
 });
 after(async () => { await page?.close(); });
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ev = (body) => page.evaluate(body);
 const badge = () => ev("return appTest.badge()");
 const toast = () => ev("return appTest.toast()");
@@ -52,12 +51,17 @@ test("save: 'saving', then saved and a short message that keeps the focus where 
     const input = document.getElementById("searchInput");
     input.closest(".hidden")?.classList.remove("hidden");
     input.value = ""; input.focus();
-    appTest.fake.saveDelay = 300;
+    appTest.holdNextSave();
     window.saving = appTest.doc.saveDocument();
+    await appTest.saveHeld();
   `);
-  await sleep(100);
-  assert.equal((await badge()).state, "saving");
-  assert.equal((await badge()).text, "Speichert…");
+  // The backend holds the save until the test lets it go: no race with a
+  // timer, however slow the machine is (issue #45). Let it go before
+  // checking, so a failed check does not leave the save hanging.
+  const during = await badge();
+  await ev("appTest.releaseSave()");
+  assert.equal(during.state, "saving");
+  assert.equal(during.text, "Speichert…");
   assert.equal(await ev("return await window.saving"), true);
   assert.equal((await badge()).state, "saved");
   assert.equal(await ev("return appTest.titles().window"), "Rechnung.pdf — Docura PDF");
@@ -76,9 +80,9 @@ test("save: 'saving', then saved and a short message that keeps the focus where 
     [["C:\\Docs\\Rechnung.pdf", true]],
   );
   // Gone by itself after a few seconds.
-  await sleep(3300);
+  await ev("await appTest.afterToastTime()");
   assert.equal((await toast()).visible, false);
-  await ev(`document.getElementById("searchInput").blur(); appTest.fake.saveDelay = 0;`);
+  await ev(`document.getElementById("searchInput").blur()`);
 });
 
 test("saving again and again: one message, not a pile, and one write at a time", { skip }, async () => {
@@ -130,7 +134,8 @@ test("failed save: 'save failed' with the reason; the message stays until closed
   assert.match(t.text, /„Rechnung\.pdf“ wurde nicht gespeichert/);
   assert.match(t.text, /Keine Schreibberechtigung für diesen Ort\./);
   assert.match(t.text, /Zugriff verweigert \(os error 5\)/);
-  await sleep(3500);
+  // Past the time a success message would have gone, even if timers fire late.
+  await ev("await appTest.afterToastTime()");
   assert.equal((await toast()).visible, true, "an error does not go away by itself");
   await ev(`document.querySelector(".saveToastClose").click()`);
   assert.equal((await toast()).visible, false);
