@@ -100,7 +100,8 @@ solchen Dateien nichts. Der progressive Decoder ist deshalb Pflicht für V1.
 
 ### 3.3 Bibliotheken und Lizenzen
 
-Lizenz von Docura: PolyForm Noncommercial 1.0.0 → nur permissive Lizenzen
+Lizenz von Docura: Apache-2.0 mit Commons Clause (bis 1.8.0: PolyForm
+Noncommercial 1.0.0) → nur permissive Lizenzen
 (MIT/Apache/BSD/MPL als separate Dateien) direkt nutzbar; LGPL nur als
 separat austauschbares Modul; GPL/AGPL nicht.
 

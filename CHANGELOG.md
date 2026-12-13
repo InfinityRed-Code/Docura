@@ -28,6 +28,11 @@ scope each tag landed.
   pnpm 10.34.10 and holds all former recipes as tasks (`mise run <task>`,
   same names). `rust-toolchain.toml` is pinned to 1.100.1 as well; CI
   installs its tools with mise.
+- **Relicensed to Apache-2.0 with the Commons Clause.** Using, changing and
+  sharing Docura PDF is now free for everyone, companies included. Selling
+  it, or a product or service whose value derives substantially from it,
+  is not allowed. Still source-available, not open source. Versions up to
+  1.8.0 keep the PolyForm Noncommercial License 1.0.0.
 
 ## [1.8.0] — 2026-12-05
 

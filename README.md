@@ -403,23 +403,27 @@ version, and the latest git tag track each other.
 
 ## Licensing
 
-This project is **source-available**, not OSI open source: the code is public,
-but use is restricted by field. It is dual-licensed:
+Docura PDF is licensed under the [Apache License 2.0 with the Commons Clause
+License Condition v1.0](LICENSE).
 
-- **Noncommercial use — free.** Released under the
-  [PolyForm Noncommercial License 1.0.0](LICENSE). Private individuals,
-  hobbyists, students, researchers, charities, schools, and other
-  noncommercial organisations may use, modify, and redistribute it at no cost.
-- **Commercial use — paid license required.** Any use by or on behalf of a
-  for-profit company (as defined under "Your company" in the PolyForm terms)
-  requires a separate commercial license.
+- **Use, change and share it freely.** Private individuals and companies
+  alike may use, modify and redistribute the software at no cost, under the
+  terms of the Apache License 2.0.
+- **Do not sell it.** The Commons Clause withholds the right to "Sell" the
+  software: you may not offer third parties, for a fee or other
+  consideration, a product or service whose value derives entirely or
+  substantially from the functionality of Docura PDF. That includes paid
+  hosting and paid consulting or support services for it. For anything like
+  that you need a separate agreement with the licensor.
 
-  > **Commercial licensing contact:** _TODO — add contact / purchase URL._
+  > **Licensing contact:** _TODO — add contact._
 
-Note on terminology: because the PolyForm Noncommercial License restricts
-commercial use, it does **not** meet the Open Source Definition (OSD §6, "No
-Discrimination Against Fields of Endeavor"). Describe the project as
-*source-available*, not *open source*.
+Note on terminology: because of the Commons Clause the license does **not**
+meet the Open Source Definition. Describe the project as *source-available*,
+not *open source*.
+
+Versions up to and including 1.8.0 were released under the PolyForm
+Noncommercial License 1.0.0 and keep that license.
 
 ### Third-party licenses
 
@@ -427,7 +431,7 @@ Bundled and dependency components keep their own permissive licenses, which are
 compatible with the above: PDFium is Apache-2.0 / BSD-3-Clause; lopdf,
 pdfium-render, image, lru and the other workspace crates are MIT / Apache-2.0.
 These permissive upstream licenses impose no restriction on the project's own
-noncommercial/commercial dual-licensing.
+license.
 
 The 3D support uses three.js (MIT, with the bundled fflate, MIT) for the view
 and the model import, and its progressive mesh decoder
@@ -440,7 +444,7 @@ the installer under `licenses/3d/`.
 
 The Windows installer also ships Tesseract OCR in `<install dir>\tesseract`
 as a separate program the app only starts; it is not covered by the
-PolyForm / commercial license above. The folder holds the unmodified
+Docura PDF license above. The folder holds the unmodified
 UB-Mannheim build with the DLLs it loads, mostly permissively licensed;
 `libjbig-0.dll` is GPL-2.0-or-later and `libiconv-2.dll` LGPL-2.1-or-later,
 so Tesseract as a whole is distributed under GPL-3.0-or-later. Full license
