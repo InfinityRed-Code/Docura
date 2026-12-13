@@ -65,7 +65,7 @@ full inventory lives in [`docs/roadmap.md`](docs/roadmap.md).
   private application data are dropped, photographs are stored as JPEG with
   a measured lower bound on quality (SSIM 0.98; "Keep images lossless" in
   the settings switches that off). Every level is validated with veraPDF
-  (`just pdfa-check`). Plan and details: `docs/pdfa-rewrite.md`.
+  (`mise run pdfa-check`). Plan and details: `docs/pdfa-rewrite.md`.
 - **OCR.** Tesseract-CLI OCR (parallelised across pages) with an invisible text
   layer over the image, UI-driven language packs (`tessdata_fast`), image
   preprocessing (deskew / despeckle / contrast), batch OCR, and an auto-detect
@@ -150,17 +150,24 @@ Full detail in [`docs/architecture.md`](docs/architecture.md).
 
 ## Prerequisites
 
-- Rust (rustup; the workspace pins via `rust-toolchain.toml`)
-- Node.js LTS + pnpm
+- [mise](https://mise.jdx.dev): pins Rust, Node.js and pnpm (`mise.toml`;
+  `mise install`) and runs the dev tasks (`mise tasks` lists them,
+  `mise run <task>`). Rust is also pinned in `rust-toolchain.toml` for plain
+  rustup and CI; keep both in step.
 - Git
 - Windows: MSVC C++ Build Tools + Windows SDK + WebView2 runtime
+- Linux (Fedora): everything lives in the toolbox `docura`, the host needs
+  nothing but toolbox. `scripts/linux/toolbox-setup.sh` creates it and
+  installs the packages from `scripts/linux/packages.txt`, mise and the pinned
+  tools. PDFium: `libpdfium.so` of the same build as the Windows DLL in
+  `vendor/pdfium/linux/x64/` (see `scripts/fetch-pdfium.md`).
 - Ghostscript (optional — nothing needs it. It is a second converter for the
   virtual printer and the PDF/A export, offered in the settings while it is
   installed, and the reference of the comparison tests in `crates/pdf_ps`).
-- veraPDF (optional — PDF/A conformance tests). `just pdfa-check` stages it
+- veraPDF (optional — PDF/A conformance tests). `mise run pdfa-check` stages it
   with a portable Java runtime into `vendor/verapdf`.
 - Tesseract (OCR). The Windows installer bundles it (UB-Mannheim build with
-  `deu` + `eng`); `just tesseract` stages it into `vendor/tesseract` and needs
+  `deu` + `eng`); `mise run tesseract` stages it into `vendor/tesseract` and needs
   7-Zip. At runtime the app prefers the bundled copy (debug builds: the staged
   one), then the `TESSERACT` env var, PATH, or a standard install.
 - LibreOffice (optional — Office → PDF conversion via `soffice --headless`).
@@ -192,11 +199,25 @@ The Tauri CLI must be invoked from `apps/desktop-tauri/` (not `ui/`); it only
 looks in subfolders of cwd for `tauri.conf.json`. Incremental rebuilds are
 ≈10 s; cold builds ≈1–2 min.
 
-Release bundle (NSIS installer):
+Release bundle (Windows: NSIS installer; Linux: AppImage, deb and rpm in
+`target/release/bundle/`, unsigned, settings in
+`src-tauri/tauri.linux.conf.json`):
 
 ```
-just build
+mise run build
 ```
+
+On Linux, inside the toolbox:
+
+```
+scripts/linux/toolbox-setup.sh      # once, on the host
+toolbox enter docura
+mise run setup && mise run build
+```
+
+The Windows-only parts (virtual printer, printer driver, bundled Tesseract,
+code signing) are not in the Linux packages; OCR uses a system Tesseract
+there.
 
 or by hand:
 
@@ -285,7 +306,7 @@ of the installer.
 
    ```
    $env:DOCURA_SIGN_THUMBPRINT = '<thumbprint>'   # see "Code signing"
-   just release          # = just build + just verify-signature + just tesseract-sources
+   mise run release      # = build + verify-signature + tesseract-sources
    gh release create v<version> -R InfinityRed-Code/rustpdf \
      "target/release/bundle/nsis/Docura PDF_<version>_x64-setup.exe" \
      dist/docura-pdf-tesseract-sources-5.4.0.20240606.zip
@@ -324,7 +345,7 @@ belongs in this repository, in scripts or in environment variables.
 
 Signed are Docura's own binaries: the app (`desktop-tauri.exe`), the
 uninstaller (`uninstall.exe`), the setup and the catalog of the printer
-driver package (`docurapdf.cat`, `just printer-driver`), with SHA-256 and an
+driver package (`docurapdf.cat`, `mise run printer-driver`), with SHA-256 and an
 RFC 3161 timestamp, so the signatures stay valid after the certificate expires.
 Third-party files (`pdfium.dll`, Tesseract, the NSIS plugins) ship as they
 are.
@@ -341,15 +362,15 @@ are.
    Optional: `DOCURA_SIGN_TIMESTAMP_URL` (default `http://time.certum.pl`),
    `TAURI_WINDOWS_SIGNTOOL_PATH` (default: `signtool.exe` of the newest
    Windows SDK).
-3. `just release`. With the variable set, `just build` passes
+3. `mise run release`. With the variable set, `mise run build` passes
    `--config src-tauri/tauri.signing.conf.json` to `tauri build` (by hand:
    `./ui/node_modules/.bin/tauri build --config src-tauri/tauri.signing.conf.json`
    in `apps/desktop-tauri`). Tauri then calls `scripts/sign-windows.ps1`
    for every file it wants signed; the script signs only the three files
    above and skips DLLs (Tauri also offers `pdfium.dll` and the NSIS
-   plugins). Without the variable, `just build` builds unsigned exactly as
+   plugins). Without the variable, `mise run build` builds unsigned exactly as
    before, so other machines and CI need nothing.
-4. `just release` then runs `just verify-signature`
+4. `mise run release` then runs `mise run verify-signature`
    (`scripts/verify-signature.ps1`), which fails unless the setup and the
    app and uninstaller inside it carry a valid, timestamped signature of
    that certificate, the printer driver catalog is signed by it and listed

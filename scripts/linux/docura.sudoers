@@ -1,0 +1,21 @@
+# sudoers drop-in for Docura development on the host (Fedora).
+#
+# Lets the user run exactly these package commands without a password:
+# installing and removing the Docura build dependencies (the list in
+# packages.txt). Nothing else; arguments must match word for word, so no
+# other package can be installed this way. Inside the toolbox "docura"
+# sudo needs no password anyway; this file is for the host.
+#
+# Install (check syntax first, then copy with the right owner and mode):
+#   sudo visudo -cf scripts/linux/docura.sudoers
+#   sudo install -m 0440 -o root -g root scripts/linux/docura.sudoers /etc/sudoers.d/docura
+# Remove:
+#   sudo rm /etc/sudoers.d/docura
+#
+# Replace "lukas" if another user develops on this machine.
+
+Cmnd_Alias DOCURA_PKGS = \
+    /usr/bin/dnf install -y gcc gcc-c++ make pkgconf-pkg-config file xdg-utils webkit2gtk4.1-devel gtk3-devel libsoup3-devel openssl-devel librsvg2-devel libappindicator-gtk3-devel, \
+    /usr/bin/dnf remove -y webkit2gtk4.1-devel gtk3-devel libsoup3-devel openssl-devel librsvg2-devel libappindicator-gtk3-devel
+
+lukas ALL=(root) NOPASSWD: DOCURA_PKGS

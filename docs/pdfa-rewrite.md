@@ -191,14 +191,14 @@ gebaut, CFF wird vollständig eingebettet).
 
 Stand (Messung auf dem Entwicklungsrechner, Windows 11, Release-Build):
 
-- **veraPDF-Matrix** (`just pdfa-check`): 31 synthetische Dateien × 11 Stufen,
+- **veraPDF-Matrix** (`mise run pdfa-check`): 31 synthetische Dateien × 11 Stufen,
   302 × PASS, 0 × FAIL, 39 erwartete Ablehnungen (Datei mit Benutzerkennwort,
   4f ohne Anhang).
 - **Echte Dokumente:** die 17 PDFs, die Ghostscript 10.07.1 mitbringt
   (`doc/`, `examples/`; Handbuch mit 8000 Objekten, Illustrator-Grafiken,
   DeviceN, Anmerkungen), bestehen in allen zehn Stufen außer 4f (dort fehlt
   ihnen der Anhang) die Prüfung: 170 von 170.
-- **Abdeckung** (`just pdfa-coverage`, Unit-Tests, Matrix und
+- **Abdeckung** (`mise run pdfa-coverage`, Unit-Tests, Matrix und
   Wiedergabetest): 100 % der Funktionen (1243 von 1243, Closures und
   Testcode mitgezählt), 94,7 % der Zeilen (10 894, davon 581 nicht
   ausgeführt). Von der Messung ausgenommen sind nur die Beispielprogramme
@@ -226,7 +226,7 @@ Stand (Messung auf dem Entwicklungsrechner, Windows 11, Release-Build):
   Die Seitenwerte liegen höher als die Bildwerte, weil die Bilder nur einen
   Teil der Seite füllen und verkleinert dargestellt werden. Die Tabelle
   schreibt der Test nach `target/pdfa-fidelity/images.md`.
-- **Benchmark** (`just pdfa-bench`, Median aus 5 Läufen, Ghostscript 10.07.1
+- **Benchmark** (`mise run pdfa-bench`, Median aus 5 Läufen, Ghostscript 10.07.1
   mit dem Aufruf der App):
 
   | Dateien | Stufe | intern | Ghostscript | Faktor | Größe intern vorher | Größe intern, Bilder verlustfrei | Größe intern jetzt | Größe Ghostscript | veraPDF intern | veraPDF Ghostscript |
@@ -243,7 +243,7 @@ Stand (Messung auf dem Entwicklungsrechner, Windows 11, Release-Build):
   Die 31. Korpusdatei (Benutzerkennwort) lehnt der interne Konverter ab;
   Ghostscript liefert für sie ohne Fehlermeldung ein leeres Dokument.
 - **Pläne (lokal):** fünf Baupläne des Owners, 28,7 MiB, nicht im Repository
-  (`just pdfa-bench <Ordner>`, Median aus 3 Läufen):
+  (`mise run pdfa-bench <Ordner>`, Median aus 3 Läufen):
 
   | Dateien | Stufe | intern | Ghostscript | Faktor | Größe intern vorher | Größe intern, Bilder verlustfrei | Größe intern jetzt | Größe Ghostscript | veraPDF intern | veraPDF Ghostscript |
   |---|---|---|---|---|---|---|---|---|---|---|
@@ -307,7 +307,7 @@ nie als Ganzes im Speicher gehalten.
   (12 000 × 8 000 Pixel, Grenze für den Test 8 MiB) unter einem zählenden
   Allokator. Die Konvertierung darf höchstens die Hälfte der Samples halten
   (gemessen: 28 bis 32 MB), und jedes Sample muss gleich bleiben. Der Test
-  läuft in `just pdfa-check` und damit in der CI, rund 7 s.
+  läuft in `mise run pdfa-check` und damit in der CI, rund 7 s.
 
 ### Größe: was getan ist und was bleibt
 

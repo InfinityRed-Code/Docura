@@ -11,6 +11,24 @@ scope each tag landed.
 
 ## [Unreleased]
 
+### Added
+- **Linux build.** `mise run build` produces an AppImage, a deb and an rpm
+  (unsigned; settings in `src-tauri/tauri.linux.conf.json`). PDFium is
+  bundled as `libpdfium.so` (same build 149.0.7789 as the Windows DLL) and
+  found under `usr/lib/Docura PDF/resources` of the package. Windows-only
+  parts (virtual printer, printer driver, bundled Tesseract, signing) are
+  not included.
+- **Toolbox `docura`.** `scripts/linux/toolbox-setup.sh` builds a Fedora
+  toolbox with every build dependency (`scripts/linux/packages.txt`), so
+  the host stays clean. `scripts/linux/docura.sudoers` optionally lets the
+  host install or remove exactly those packages without a password.
+
+### Changed
+- **mise replaces just.** `mise.toml` pins Rust 1.100.1, Node 22.24.0 and
+  pnpm 10.34.10 and holds all former recipes as tasks (`mise run <task>`,
+  same names). `rust-toolchain.toml` is pinned to 1.100.1 as well; CI
+  installs its tools with mise.
+
 ## [1.8.0] — 2026-12-05
 
 The virtual printer prints large paper sizes up to A0 (#31), and the

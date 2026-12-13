@@ -23,7 +23,7 @@
   Requires 7-Zip (7z.exe on PATH or in Program Files).
 
   Usage:  powershell -ExecutionPolicy Bypass -File scripts\fetch-tesseract.ps1 [-Force]
-          (or: just tesseract)
+          (or: mise run tesseract)
 #>
 param([switch] $Force)
 

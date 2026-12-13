@@ -6,8 +6,8 @@
   the printer driver wrote earlier (capture them with scripts\ps-capture.ps1)
   and converts each with both converters.
 
-    just printer-bench -Corpus C:\temp\ps
-    just printer-bench -Corpus C:\temp\ps -Runs 9 -Markdown bench.md
+    mise run printer-bench -- -Corpus C:\temp\ps
+    mise run printer-bench -- -Corpus C:\temp\ps -Runs 9 -Markdown bench.md
 
   Per file:
     Ghostscript   median wall time of `gswin64c -sDEVICE=pdfwrite` over -Runs
@@ -19,8 +19,8 @@
     final         size of both PDFs after the post-processing the app applies
                   to either (pdf_pdfa::reduce: fonts, document information)
 
-  Needs the release builds of the examples ps2pdf and pdf_reduce (the just
-  recipe builds them). Without Ghostscript only the built-in columns are
+  Needs the release builds of the examples ps2pdf and pdf_reduce (the mise
+  task builds them). Without Ghostscript only the built-in columns are
   filled.
 
   Keep this file ASCII-only: Windows PowerShell 5.1 reads BOM-less scripts in
@@ -39,7 +39,7 @@ $Repo    = Split-Path -Parent $PSScriptRoot
 $Ps2Pdf  = Join-Path $Repo 'target\release\examples\ps2pdf.exe'
 $Reduce  = Join-Path $Repo 'target\release\examples\pdf_reduce.exe'
 foreach ($exe in @($Ps2Pdf, $Reduce)) {
-    if (-not (Test-Path -LiteralPath $exe)) { throw "$exe is missing: run 'just printer-bench' or build the examples ps2pdf (pdf_ps) and pdf_reduce (pdf_pdfa) in release mode" }
+    if (-not (Test-Path -LiteralPath $exe)) { throw "$exe is missing: run 'mise run printer-bench' or build the examples ps2pdf (pdf_ps) and pdf_reduce (pdf_pdfa) in release mode" }
 }
 
 if (-not $Ghostscript) {
