@@ -2,7 +2,7 @@
 # (every corpus file x every PDF/A level). Fails on the first output that
 # veraPDF rejects, and when veraPDF itself is missing.
 #
-# Only this recipe runs here. `just ci` (fmt, clippy, all tests) is not
+# Only this task runs here. `mise run ci` (fmt, clippy, all tests) is not
 # clean on main yet.
 name: PDF/A conformance
 
@@ -20,21 +20,16 @@ permissions:
 
 jobs:
   pdfa-check:
-    name: just pdfa-check
+    name: mise run pdfa-check
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
-      # The toolchain comes from rust-toolchain.toml.
-      - name: Rust toolchain
-        run: rustup show
+      # Tool versions (Rust, Node, pnpm) come from mise.toml.
+      - uses: jdx/mise-action@v5
 
       - uses: Swatinem/rust-cache@v2
-
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: just
 
       # veraPDF and its Java runtime (scripts/fetch-verapdf.ps1 downloads
       # them when the cache is empty).
@@ -44,7 +39,7 @@ jobs:
           key: verapdf-${{ runner.os }}-${{ hashFiles('scripts/fetch-verapdf.ps1') }}
 
       - name: Unit tests and veraPDF matrix
-        run: just pdfa-check
+        run: mise run pdfa-check
 
       - name: Matrix result
         if: always()

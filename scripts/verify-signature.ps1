@@ -10,7 +10,7 @@
   other file in the setup (pdfium.dll, Tesseract, NSIS plugins) may be
   signed with it: those are third-party files and ship as they are.
 
-  Part of `just release`; by hand:
+  Part of `mise run release`; by hand:
     powershell -ExecutionPolicy Bypass -File scripts/verify-signature.ps1 [-Setup <path>]
 
   Without -Setup it checks the newest target/release/bundle/nsis/*_x64-setup.exe.
@@ -32,7 +32,7 @@ if (-not $Setup) {
     $dir = Join-Path $repo 'target\release\bundle\nsis'
     $Setup = Get-ChildItem -LiteralPath $dir -Filter '*_x64-setup.exe' -ErrorAction SilentlyContinue |
         Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
-    if (-not $Setup) { throw "no *_x64-setup.exe in $dir (build first: just build)" }
+    if (-not $Setup) { throw "no *_x64-setup.exe in $dir (build first: mise run build)" }
 }
 $Setup = (Resolve-Path -LiteralPath $Setup).Path
 $Thumbprint = ($Thumbprint -replace '\s', '').ToUpperInvariant()

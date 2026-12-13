@@ -46,7 +46,7 @@ seinen Vorlagen und Strings geschlossen (`MSxpsPS.dll` kennt
 `*CustomPageSize`, `*ParamCustomPageSize`, `*HWMargins`, `PSCustomMediaSize`;
 `PrintConfig.dll` ebenso, samt `MaxMediaWidth`), **nicht gemessen**.
 
-## Bauen und signieren (`scripts/build-printer-driver.ps1`, `just printer-driver`)
+## Bauen und signieren (`scripts/build-printer-driver.ps1`, `mise run printer-driver`)
 
 Kopiert die drei Dateien nach `target/printer-driver`, erstellt den Katalog
 mit `makecat.exe` aus dem Windows SDK (SHA-256-Hashes, Katalogversion 2,
@@ -158,7 +158,7 @@ third-party printer drivers“, „Windows protected print mode“.
 
 ## Test mit Adminrechten (`scripts/printer-driver-admin-test.ps1`)
 
-Vorbereitung ohne Rechte: `just printer-driver` mit `DOCURA_SIGN_THUMBPRINT`
+Vorbereitung ohne Rechte: `mise run printer-driver` mit `DOCURA_SIGN_THUMBPRINT`
 (Paket 1.0.0.0), dasselbe mit erhöhter `DriverVer` nach
 `target\printer-driver-1001` und ohne Thumbprint nach
 `target\printer-driver-unsigned`. Das Skript läuft nach einer UAC-Abfrage
@@ -231,8 +231,8 @@ Testskripte geben die Handles frei.
 
 ## Update auf dem Entwicklungsrechner (05.12.2026)
 
-Signierter Setup (`just build` mit `DOCURA_SIGN_THUMBPRINT`,
-`just verify-signature` grün) mit `/S` über die installierte 1.7.1: 10 s,
+Signierter Setup (`mise run build` mit `DOCURA_SIGN_THUMBPRINT`,
+`mise run verify-signature` grün) mit `/S` über die installierte 1.7.1: 10 s,
 Exit 0, ohne Dialog. Das Protokoll zeigt Zertifikat eingetragen, Paket als
 `oem38.inf`, `Migration: printer 'Docura PDF' is on 'Microsoft PS Class
 Driver' …`, `Result: printer 'Docura PDF' uses 'Docura PDF Driver'`. Das
@@ -244,7 +244,7 @@ abgedeckt (Treiber, Pakete, Zertifikat weg).
 ## Performance
 
 Vorgabe: der Druckweg ist mindestens so schnell wie Ghostscript.
-`just printer-bench`, Ghostscript 10.07.1, 5 Läufe:
+`mise run printer-bench`, Ghostscript 10.07.1, 5 Läufe:
 
 - 33 Aufträge der Tests (alle Formate bis A0, freie Größen, Word, Excel,
   eine Seite, wenig Inhalt): eingebaut 1–8 ms je Auftrag (erster Auftrag

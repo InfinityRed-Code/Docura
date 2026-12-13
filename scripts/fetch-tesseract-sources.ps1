@@ -31,7 +31,7 @@
   in the archive says where their source is.
 
   Usage:  powershell -ExecutionPolicy Bypass -File scripts\fetch-tesseract-sources.ps1 [-OutDir dist] [-Force]
-          (or: just tesseract-sources)
+          (or: mise run tesseract-sources)
 #>
 param(
     [string] $OutDir,

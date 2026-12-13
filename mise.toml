@@ -1,0 +1,191 @@
+# Docura dev tasks and tool versions (replaces the former justfile).
+# `mise install` installs the pinned tools, `mise tasks` lists the tasks,
+# `mise run <task>` (short: `mise <task>`) runs one.
+#
+# Tasks run in bash on Linux; on Windows mise runs `run_windows` with
+# `cmd /c` (a project file may not change that shell), so those commands
+# call powershell.exe themselves. Tasks that only make sense on Windows (installer,
+# printer driver, signing, Tesseract bundle) stop with a message on Linux.
+
+[tools]
+# Keep in step with rust-toolchain.toml (CI and plain rustup read that file).
+rust = { version = "1.100.1", components = "rustfmt,clippy" }
+node = "22.24.0"
+pnpm = "10.34.10"
+
+[env]
+# The AppImage bundler (linuxdeploy) is itself an AppImage; toolboxes have no FUSE.
+APPIMAGE_EXTRACT_AND_RUN = "1"
+# linuxdeploy's own strip cannot read current Fedora libraries (.relr.dyn) and fails the AppImage.
+NO_STRIP = "1"
+
+[vars]
+tauri_dir = "apps/desktop-tauri"
+ui_dir = "apps/desktop-tauri/ui"
+res_dir = "apps/desktop-tauri/src-tauri/resources"
+
+# ---------------------------------------------------------------- setup
+
+[tasks.setup]
+description = "One-shot setup: UI deps + stage pdfium + verify toolchain"
+depends = ["install", "pdfium"]
+run = "mise run doctor"
+
+[tasks.install]
+description = "Install UI deps"
+run = "pnpm --dir {{vars.ui_dir}} install"
+
+[tasks.pdfium]
+description = "Stage PDFium into src-tauri/resources (tauri bundle resource; gitignored, needed by every build)"
+run = """
+set -e
+src=vendor/pdfium/linux/x64/libpdfium.so
+[ -f "$src" ] || { echo "MISSING: $src (see scripts/fetch-pdfium.md)"; exit 1; }
+mkdir -p {{vars.res_dir}}
+cp -f "$src" {{vars.res_dir}}/libpdfium.so
+cp -f "$src" vendor/pdfium/libpdfium.so
+echo "staged: {{vars.res_dir}}/libpdfium.so"
+"""
+run_windows = "powershell.exe -NoProfile -Command \"if (-not (Test-Path vendor/pdfium/pdfium.dll)) { Write-Host 'MISSING: vendor/pdfium/pdfium.dll'; exit 1 }; New-Item -ItemType Directory -Force {{vars.res_dir}} | Out-Null; Copy-Item vendor/pdfium/pdfium.dll {{vars.res_dir}}/pdfium.dll -Force; Write-Host 'staged: {{vars.res_dir}}/pdfium.dll'\""
+
+[tasks.doctor]
+description = "Verify toolchain + pdfium are present"
+run = """
+echo "== toolchain =="
+cargo --version; rustc --version; node --version; pnpm --version
+echo "== pdfium =="
+if [ -f vendor/pdfium/linux/x64/libpdfium.so ]; then echo "ok: vendor/pdfium/linux/x64/libpdfium.so"; else echo "MISSING: vendor/pdfium/linux/x64/libpdfium.so"; exit 1; fi
+if [ -f {{vars.res_dir}}/libpdfium.so ]; then echo "ok: {{vars.res_dir}}/libpdfium.so"; else echo "MISSING (run: mise run pdfium): {{vars.res_dir}}/libpdfium.so"; fi
+echo "== system libraries (Tauri) =="
+pkg-config --exists webkit2gtk-4.1 gtk+-3.0 libsoup-3.0 && echo "ok: webkit2gtk-4.1, gtk+-3.0, libsoup-3.0" || { echo "MISSING: WebKitGTK/GTK dev packages (see scripts/linux/toolbox-setup.sh)"; exit 1; }
+"""
+run_windows = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/doctor.ps1"
+
+# ---------------------------------------------------------------- dev
+
+[tasks.dev]
+description = "Launch Tauri app in dev mode (hot reload)"
+alias = ["open", "run"]
+depends = ["pdfium"]
+dir = "{{vars.tauri_dir}}"
+run = "./ui/node_modules/.bin/tauri dev"
+run_windows = "ui\\node_modules\\.bin\\tauri.CMD dev"
+
+[tasks.stop]
+description = "Kill running dev app + Vite on :1420"
+run = """
+pkill -x desktop-tauri || true
+pid=$(ss -ltnpH 'sport = :1420' 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u)
+[ -n "$pid" ] && kill $pid || true
+"""
+run_windows = "powershell.exe -NoProfile -Command \"Get-Process desktop-tauri -ErrorAction SilentlyContinue | Stop-Process -Force; Get-NetTCPConnection -LocalPort 1420 -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }; exit 0\""
+
+[tasks.rebuild]
+description = "Clean artifacts then relaunch dev"
+run = ["mise run clean", "mise run dev"]
+
+# ---------------------------------------------------------------- build
+
+[tasks.build]
+description = "Release build: Linux AppImage/deb/rpm (unsigned); Windows NSIS installer, signed when DOCURA_SIGN_THUMBPRINT is set (scripts/sign-windows.ps1)"
+depends = ["pdfium"]
+dir = "{{vars.tauri_dir}}"
+run = "./ui/node_modules/.bin/tauri build"
+run_windows = [
+  "mise run tesseract",
+  "mise run printer-driver",
+  "powershell.exe -NoProfile -Command \"if ($env:DOCURA_SIGN_THUMBPRINT) { & ./ui/node_modules/.bin/tauri.CMD build --config src-tauri/tauri.signing.conf.json } else { & ./ui/node_modules/.bin/tauri.CMD build }; exit $LASTEXITCODE\"",
+]
+
+[tasks.release]
+description = "Everything a GitHub release needs. Windows: signed installer + Tesseract source archive (fails when the setup is not signed). Linux: the unsigned packages"
+run = [
+  "mise run build",
+  "echo 'Attach to the GitHub release: target/release/bundle/appimage/*.AppImage, target/release/bundle/deb/*.deb, target/release/bundle/rpm/*.rpm'",
+]
+run_windows = [
+  "mise run build",
+  "mise run verify-signature",
+  "mise run tesseract-sources",
+  "echo Attach to the GitHub release: target/release/bundle/nsis/*-setup.exe and dist/docura-pdf-tesseract-sources-*.zip",
+]
+
+# ---------------------------------------------------------------- Windows only
+
+[tasks.tesseract]
+description = "Stage Tesseract OCR into vendor/tesseract (the installer bundles it; needs 7-Zip) [Windows]"
+run = "echo 'tesseract: Windows only' >&2; exit 1"
+run_windows = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-tesseract.ps1"
+
+[tasks.tesseract-sources]
+description = "Source archive for the bundled Tesseract into dist/ (GPL/LGPL source offer; attach to the GitHub release) [Windows]"
+run = "echo 'tesseract-sources: Windows only' >&2; exit 1"
+run_windows = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-tesseract-sources.ps1"
+
+[tasks.printer-driver]
+description = "Printer driver package \"Docura PDF Driver\" into target/printer-driver (#31); catalog signed when DOCURA_SIGN_THUMBPRINT is set [Windows]"
+run = "echo 'printer-driver: Windows only' >&2; exit 1"
+run_windows = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-printer-driver.ps1"
+
+[tasks.verify-signature]
+description = "Fail unless the newest setup is signed and timestamped (setup, app, uninstaller) and no third-party file carries the release signature [Windows]"
+run = "echo 'verify-signature: Windows only' >&2; exit 1"
+run_windows = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/verify-signature.ps1"
+
+[tasks.printer-e2e]
+description = "End-to-end tests of the virtual printer against the Windows spooler (temporary print queue, no admin rights) [Windows]"
+run = "echo 'printer-e2e: Windows only' >&2; exit 1"
+env = { DOCURA_PRINTER_E2E = "1" }
+run_windows = "cargo test -p desktop-tauri --lib e2e_ -- --nocapture --test-threads=1"
+
+[tasks.pdfa-check]
+description = "PDF/A gate: stage veraPDF if missing, unit tests + conformance matrix (corpus x all levels), fails on any FAIL [Windows]"
+run = "echo 'pdfa-check: Windows only (scripts/pdfa-check.ps1)' >&2; exit 1"
+run_windows = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/pdfa-check.ps1"
+
+[tasks.printer-bench]
+description = "Benchmark of the virtual printer's converters against Ghostscript; e.g. `mise run printer-bench -- -Corpus C:\\temp\\ps -Runs 5` [Windows]"
+run = "echo 'printer-bench: Windows only' >&2; exit 1"
+run_windows = [
+  "cargo build --release -p pdf_pdfa --example pdf_reduce",
+  "cargo build --release -p pdf_ps --example ps2pdf",
+  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/printer-bench.ps1",
+]
+
+# ---------------------------------------------------------------- Rust
+
+[tasks.clean]
+description = "cargo clean"
+run = "cargo clean"
+
+[tasks.check]
+description = "cargo check workspace"
+run = "cargo check --workspace"
+
+[tasks.test]
+description = "Run all tests"
+run = "cargo test --workspace"
+
+[tasks.fmt]
+description = "Format Rust code"
+run = "cargo fmt --all"
+
+[tasks.fmt-check]
+description = "Verify formatting without writing"
+run = "cargo fmt --all -- --check"
+
+[tasks.lint]
+description = "Clippy with warnings as errors"
+run = "cargo clippy --workspace --all-targets -- -D warnings"
+
+[tasks.ci]
+description = "fmt check + clippy + tests (CI gate)"
+depends = ["fmt-check", "lint", "test"]
+
+[tasks.pdfa-coverage]
+description = "Function/line coverage of the PDF/A converter (needs `cargo install cargo-llvm-cov`)"
+run = 'cargo llvm-cov -p pdf_pdfa --ignore-filename-regex "examples|tests.common|pdf_(pdfium|mutate|fonts|core|types|cache|render|text)" --summary-only'
+
+[tasks.pdfa-bench]
+description = "PDF/A benchmark against Ghostscript on the test corpus; pass directories or files to add your own PDFs"
+run = "cargo run --release -p pdf_pdfa --example pdfa_bench -- --corpus"

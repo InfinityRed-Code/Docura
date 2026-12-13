@@ -16,7 +16,7 @@ $dest = Join-Path $root "vendor/verapdf"
 $jreUrl = "https://api.adoptium.net/v3/binary/latest/21/ga/windows/x64/jre/hotspot/normal/eclipse"
 $veraUrl = "https://software.verapdf.org/rel/verapdf-installer.zip"
 
-# Not Expand-Archive: started from PowerShell 7 (GitHub Actions, `just`),
+# Not Expand-Archive: started from PowerShell 7 (GitHub Actions, `mise`),
 # Windows PowerShell 5.1 picks up the newer Archive module and fails in it.
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 function Expand-Zip([string]$zip, [string]$target) {

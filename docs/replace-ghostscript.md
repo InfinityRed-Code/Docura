@@ -382,7 +382,7 @@ zwei Fehler in den Testaufträgen selbst.
 
 ### Zeit und Größe
 
-`just printer-bench -Corpus <Ordner>` (`scripts/printer-bench.ps1`): dieselben
+`mise run printer-bench -- -Corpus <Ordner>` (`scripts/printer-bench.ps1`): dieselben
 13 Spool-Dateien, 5 Läufe, Median. Ghostscript als eigener Prozess je Auftrag
 (wie in der App); `pdf_ps` im Prozess: „erste“ = erste Umwandlung eines
 frischen Prozesses (liest einmal die Schriftordner), „weitere“ = Median der
@@ -514,7 +514,7 @@ Unter dem „Windows Protected Print Mode“ wird Windows denselben Weg gehen
   installiert“ und „beide scheitern“), PDF/A, Ablage mit
   Zähler/Zeitname/Fehlerfällen, Dateinamen, Druckerstatus und Reparatur,
   Einstellung, Reihenfolge und Nachziehen der Jobnamen.
-- **Ende-zu-Ende gegen den echten Spooler** (`just printer-e2e`; legen
+- **Ende-zu-Ende gegen den echten Spooler** (`mise run printer-e2e`; legen
   Testwarteschlangen an und entfernen sie, ohne Adminrechte, drucken ohne
   Fenster über GDI+, stellen den Standarddrucker nach jedem Druck wieder her;
   laufen nur mit `DOCURA_PRINTER_E2E=1`): `e2e_print_to_a_test_queue`,

@@ -1,0 +1,14 @@
+# System packages for building Docura on Fedora (Tauri 2 / WebKitGTK 4.1).
+# Read by toolbox-setup.sh; the same list appears in docura.sudoers.
+gcc
+gcc-c++
+make
+pkgconf-pkg-config
+file
+xdg-utils
+webkit2gtk4.1-devel
+gtk3-devel
+libsoup3-devel
+openssl-devel
+librsvg2-devel
+libappindicator-gtk3-devel

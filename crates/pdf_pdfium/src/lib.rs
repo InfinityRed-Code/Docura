@@ -119,6 +119,10 @@ fn bind_to_bundled() -> CoreResult<Box<dyn PdfiumLibraryBindings>> {
             candidates.insert(0, exe_dir.to_path_buf());
             candidates.push(exe_dir.join("resources"));
             candidates.push(exe_dir.join("resources/vendor/pdfium"));
+            // Linux packages (deb, rpm, AppImage) put the binary in usr/bin and
+            // the Tauri resources in usr/lib/<productName>.
+            #[cfg(target_os = "linux")]
+            candidates.push(exe_dir.join("../lib/Docura PDF/resources"));
             candidates.push(exe_dir.join("../../../vendor/pdfium"));
             candidates.push(exe_dir.join("../../../../vendor/pdfium"));
         }
@@ -131,7 +135,7 @@ fn bind_to_bundled() -> CoreResult<Box<dyn PdfiumLibraryBindings>> {
         }
     }
     Err(CoreError::Engine(
-        "PDFium not found; place pdfium.dll in vendor/pdfium or next to the executable".into(),
+        "PDFium not found; place pdfium.dll (Linux: libpdfium.so) in vendor/pdfium or next to the executable".into(),
     ))
 }
 
