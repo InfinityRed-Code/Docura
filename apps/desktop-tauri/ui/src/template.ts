@@ -851,6 +851,12 @@ export const CSS = `
   body.theme-dark .ribbonBody input[type=color] { background:var(--bg) !important; border-color:var(--border-2) !important; }
   html, body { margin:0; padding:0; height:100%;
     font-family:"Segoe UI", system-ui, sans-serif; background:var(--bg-2); color:var(--text); }
+  /* The window never scrolls as a whole, only panes inside it. Without
+     this, Chromium's elastic overscroll (WebView2 on Windows) stretches
+     the page when a wheel scroll runs past the end of the viewer and
+     chains up to the root: the whole content, title bar included,
+     slides up for a moment (issue #38). */
+  html { overscroll-behavior:none; }
   #app, .root { height: 100%; }
   .root { display:flex; flex-direction:column; }
   .ribbon { border-bottom: 1px solid var(--border); background:var(--bg);
