@@ -10,7 +10,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { t } from "./i18n";
 import type { ThreeDAnnot, ThreeDView } from "./types";
 import {
-  cameraForView, DEFAULT_BACKGROUND, defaultCamera, HIGHLIGHT_RAMP, LIGHTING, LIGHTING_NAMES, RENDER_MODES, SHININESS,
+  cameraForView, center, clipPlanes, DEFAULT_BACKGROUND, defaultCamera, HIGHLIGHT_RAMP, LIGHTING, LIGHTING_NAMES, radius, RENDER_MODES, SHININESS,
   type Bounds, type CameraSpec, type Vec3,
 } from "./threed-camera";
 
@@ -246,15 +246,16 @@ function backgroundFor(view: ThreeDView | null): Vec3 {
   return view ? view.background ?? [1, 1, 1] : DEFAULT_BACKGROUND;
 }
 
+type ViewCamera = THREE.PerspectiveCamera | THREE.OrthographicCamera;
+
 function applyCamera(
   spec: CameraSpec,
   persp: THREE.PerspectiveCamera,
   ortho: THREE.OrthographicCamera,
   aspect: number,
   bounds: Bounds | null,
-): THREE.Camera {
+): ViewCamera {
   const r = bounds ? Math.hypot(...bounds.max.map((v, i) => v - bounds.min[i])) / 2 : 1;
-  const dist = Math.hypot(...spec.position.map((v, i) => v - spec.target[i]));
   const cam = spec.orthographic ? ortho : persp;
   cam.position.set(...spec.position);
   cam.up.set(...spec.up);
@@ -265,17 +266,26 @@ function applyCamera(
     ortho.bottom = -hh;
     ortho.left = -hh * aspect;
     ortho.right = hh * aspect;
-    ortho.near = -(dist + r) * 4;
-    ortho.far = (dist + r) * 4;
-    ortho.updateProjectionMatrix();
   } else {
     persp.fov = spec.fovV;
     persp.aspect = aspect;
-    persp.near = Math.max(dist - r * 1.5, dist / 1000, r / 1e4, 1e-6);
-    persp.far = (dist + r) * 4;
-    persp.updateProjectionMatrix();
   }
+  fitClipPlanes(cam, bounds, spec.target);
+  cam.updateProjectionMatrix();
   return cam;
+}
+
+/** Sets near and far plane around the model as seen from the camera's
+ * current position (see clipPlanes). Called again on every OrbitControls
+ * change, so zooming neither cuts the model open nor drops it. */
+function fitClipPlanes(cam: ViewCamera, bounds: Bounds | null, target: Vec3): boolean {
+  const c = bounds ? center(bounds) : target;
+  const dist = Math.hypot(cam.position.x - c[0], cam.position.y - c[1], cam.position.z - c[2]);
+  const { near, far } = clipPlanes(dist, bounds ? radius(bounds) : 1, cam instanceof THREE.OrthographicCamera);
+  if (cam.near === near && cam.far === far) return false;
+  cam.near = near;
+  cam.far = far;
+  return true;
 }
 
 /** Lights for a lighting scheme (see LIGHTING: fixed in model space, the
@@ -423,7 +433,7 @@ export class Viewer3D {
   private scene = new THREE.Scene();
   private persp = new THREE.PerspectiveCamera();
   private ortho = new THREE.OrthographicCamera();
-  private camera: THREE.Camera;
+  private camera: ViewCamera;
   private controls: OrbitControls;
   private lights: THREE.Object3D[] = [];
   private overlays = new THREE.Group();
@@ -456,7 +466,10 @@ export class Viewer3D {
     this.controls = new OrbitControls(this.persp, this.renderer.domElement);
     this.controls.enableDamping = false;
     this.controls.screenSpacePanning = true;
-    this.controls.addEventListener("change", () => this.requestRender());
+    this.controls.addEventListener("change", () => {
+      if (fitClipPlanes(this.camera, this.opts.model.bounds, this.controls.target.toArray() as Vec3)) this.camera.updateProjectionMatrix();
+      this.requestRender();
+    });
 
     this.viewIndex = annot.default_view;
     const v = this.currentView();
