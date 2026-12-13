@@ -36,6 +36,16 @@ function changed() {
   emit("doc-revision", { document: DOC, revision: fake.revision, seq: fake.seq });
 }
 
+// Gate for the next save, set by appTest.holdNextSave(): save_pdf_as stops
+// there until appTest.releaseSave(), so a test can look at the app during a
+// save without racing a timer.
+let saveGate = null;
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((r) => { resolve = r; });
+  return { promise, resolve };
+};
+
 const snapshot = () => ({ page_count: 1, page_sizes: [PAGE], outline: [], detail_scale: null });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -65,6 +75,11 @@ async function handle(cmd, args) {
     }
     case "save_pdf_as": {
       const revision = fake.revision;
+      if (saveGate && !saveGate.taken) {
+        saveGate.taken = true;
+        saveGate.reached.resolve();
+        await saveGate.release.promise;
+      }
       await sleep(fake.saveDelay);
       if (fake.failSave) {
         const e = fake.failSave;
@@ -103,6 +118,7 @@ applyTemplate();
 initDom();
 const doc = await import("/src/doc.ts");
 doc.initDoc();
+const { TOAST_MS } = await import("/src/saveui.ts");
 
 window.appTest = {
   fake,
@@ -110,12 +126,31 @@ window.appTest = {
   /** Opens "C:\Docs\Rechnung.pdf" (or a never-saved merge result) with
    * `pages` A4 pages. */
   open({ temp = false, path = "C:\\Docs\\Rechnung.pdf", pages = 1 } = {}) {
+    saveGate?.release.resolve();
+    saveGate = null;
     Object.assign(fake, { revision: 0, seq: 0, undo: [], redo: [], saves: [] });
     doc.applyOpenedDoc(
       { id: DOC, page_count: pages, page_sizes: Array(pages).fill(PAGE), outline: [], protected: false, detail_scale: null },
       path, { temp },
     );
   },
+  /** The next save_pdf_as waits until releaseSave(). */
+  holdNextSave() {
+    saveGate = { taken: false, reached: deferred(), release: deferred() };
+  },
+  /** Resolves once the held save has reached the backend and waits there;
+   * fails after 10 s if it never does (instead of hanging the test). */
+  saveHeld() {
+    const late = new Promise((_, reject) => setTimeout(() => reject(new Error("the save did not reach the backend")), 10000));
+    return Promise.race([saveGate.reached.promise, late]);
+  },
+  releaseSave() { saveGate.release.resolve(); },
+  /** Resolves when the time of a success message is up: a page timer of
+   * TOAST_MS started after the message. Timers with an equal or shorter
+   * timeout that started earlier run first (HTML setTimeout ordering), so
+   * after this an ok message has been hidden by its own timer, however
+   * late timers fire under load. */
+  afterToastTime() { return new Promise((r) => setTimeout(r, TOAST_MS)); },
   /** Any edit: the backend records it and gives a fresh revision. */
   edit() {
     fake.undo.push(fake.revision);
