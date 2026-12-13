@@ -4,6 +4,12 @@
 #
 # Only this task runs here. `mise run ci` (fmt, clippy, all tests) is not
 # clean on main yet.
+#
+# Diff detection: the job `changes` looks at the files a pull request or push
+# touches, and the gate itself runs only when one of them can change its
+# result (see the filter below). Otherwise it is skipped, which GitHub
+# counts as passed. Keep the filter in step with the workspace crates
+# pdf_pdfa depends on (`cargo tree -p pdf_pdfa`).
 name: PDF/A conformance
 
 on:
@@ -17,10 +23,41 @@ concurrency:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
+  changes:
+    name: changed files
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      pdfa: ${{ steps.filter.outputs.pdfa }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            pdfa:
+              - 'crates/pdf_pdfa/**'
+              - 'crates/pdf_pdfium/**'
+              - 'crates/pdf_mutate/**'
+              - 'crates/pdf_fonts/**'
+              - 'crates/pdf_core/**'
+              - 'crates/pdf_types/**'
+              - 'vendor/pdfium/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'rust-toolchain.toml'
+              - 'mise.toml'
+              - 'scripts/pdfa-check.ps1'
+              - 'scripts/fetch-verapdf.ps1'
+              - '.github/workflows/pdfa-check.yml'
+
   pdfa-check:
     name: mise run pdfa-check
+    needs: changes
+    if: needs.changes.outputs.pdfa == 'true'
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
