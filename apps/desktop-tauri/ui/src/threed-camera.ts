@@ -338,6 +338,16 @@ export function defaultCamera(bounds: Bounds, aspect: number): CameraSpec {
   return { position: add(c, scale(dir, dist)), target: c, up: [0, 0, 1], orthographic: false, fovV: verticalFov(30, "Min", aspect, 1), orthoHalfHeight: r };
 }
 
+/** Near and far plane for a camera `dist` away from the center of a model
+ * with bounding sphere radius `r`. The viewer recomputes them whenever the
+ * camera moves: planes fixed per view cut the model open when zooming in
+ * and dropped it when zooming out (#37). */
+export function clipPlanes(dist: number, r: number, orthographic: boolean): { near: number; far: number } {
+  const far = (dist + r) * 4;
+  if (orthographic) return { near: -far, far };
+  return { near: Math.max(dist - r * 1.5, dist / 1000, r / 1e4, 1e-6), far };
+}
+
 export const LIGHTING_NAMES = ["Artwork", "None", "White", "Day", "Night", "Hard", "Primary", "Blue", "Red", "Cube", "CAD", "Headlamp"];
 
 export const RENDER_MODES = [

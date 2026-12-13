@@ -34,9 +34,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Starts Vite and a headless browser on a test page (default: the 3D
  * viewer page) and waits until the page sets `window[ready] === true`.
+ * `args`: extra browser switches (e.g. features to enable).
  * Returns null when no browser is installed. */
 export async function startViewerPage({
-  width = 900, height = 700, page = "/tests/browser/harness.html", ready = "viewerTestReady",
+  width = 900, height = 700, page = "/tests/browser/harness.html", ready = "viewerTestReady", args = [],
 } = {}) {
   const browserPath = findBrowser();
   if (!browserPath) return null;
@@ -56,7 +57,7 @@ export async function startViewerPage({
     "--no-first-run", "--no-default-browser-check", "--disable-extensions",
     "--force-color-profile=srgb", "--hide-scrollbars", "--force-device-scale-factor=1",
     "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist",
-    `--window-size=${width},${height}`, "about:blank",
+    `--window-size=${width},${height}`, ...args, "about:blank",
   ], { stdio: "ignore" });
 
   let ws;
