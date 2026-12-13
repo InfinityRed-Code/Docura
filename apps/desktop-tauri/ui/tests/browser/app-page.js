@@ -107,11 +107,12 @@ doc.initDoc();
 window.appTest = {
   fake,
   doc,
-  /** Opens "C:\Docs\Rechnung.pdf" (or a never-saved merge result). */
-  open({ temp = false, path = "C:\\Docs\\Rechnung.pdf" } = {}) {
+  /** Opens "C:\Docs\Rechnung.pdf" (or a never-saved merge result) with
+   * `pages` A4 pages. */
+  open({ temp = false, path = "C:\\Docs\\Rechnung.pdf", pages = 1 } = {}) {
     Object.assign(fake, { revision: 0, seq: 0, undo: [], redo: [], saves: [] });
     doc.applyOpenedDoc(
-      { id: DOC, page_count: 1, page_sizes: [PAGE], outline: [], protected: false, detail_scale: null },
+      { id: DOC, page_count: pages, page_sizes: Array(pages).fill(PAGE), outline: [], protected: false, detail_scale: null },
       path, { temp },
     );
   },
