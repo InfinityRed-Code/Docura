@@ -1,4 +1,4 @@
-# PDF/A conformance gate (`just pdfa-check`).
+# PDF/A conformance gate (`mise run pdfa-check`).
 #
 # Stages veraPDF if it is missing, runs the unit tests of `pdf_pdfa`, the
 # conformance matrix (every corpus file x every PDF/A level, validated with
