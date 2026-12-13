@@ -11,6 +11,13 @@ scope each tag landed.
 
 ## [Unreleased]
 
+### Changed
+- **Relicensed to Apache-2.0 with the Commons Clause.** Using, changing and
+  sharing Docura PDF is now free for everyone, companies included. Selling
+  it, or a product or service whose value derives substantially from it,
+  is not allowed. Still source-available, not open source. Versions up to
+  1.8.0 keep the PolyForm Noncommercial License 1.0.0.
+
 ## [1.8.0] — 2026-12-05
 
 The virtual printer prints large paper sizes up to A0 (#31), and the

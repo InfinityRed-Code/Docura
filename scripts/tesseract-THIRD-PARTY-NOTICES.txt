@@ -3,7 +3,7 @@ Tesseract OCR as bundled with Docura PDF
 
 This folder contains Tesseract OCR and the libraries it needs at runtime. It
 is NOT part of Docura PDF and is NOT covered by the Docura PDF license
-(PolyForm Noncommercial 1.0.0 / commercial license). Everything in this
+(Apache License 2.0 with Commons Clause). Everything in this
 folder is distributed under its own licenses, listed below; their full texts
 are in the licenses\ subfolder.
 
