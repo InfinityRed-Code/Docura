@@ -161,3 +161,23 @@ test("default camera without a view: Acrobat's direction, fitted to the model", 
   assert.ok(Math.abs(dist / radius - 3.79) < 0.02, `distance ${(dist / radius).toFixed(3)} radii`);
   near(DEFAULT_BACKGROUND, [0.2, 0.2, 0.2]);
 });
+
+test("clip planes follow the camera: zooming in or out keeps the whole model (#37)", async () => {
+  const { clipPlanes, defaultCamera, radius } = await import("../src/threed-camera.ts");
+  const bounds = { min: [-100, -100, -100], max: [100, 100, 100] };
+  const r = radius(bounds);
+  const start = Math.hypot(...defaultCamera(bounds, 4 / 3).position);
+  // OrbitControls dolly by 0.95 per wheel notch; 60 notches in and out.
+  for (let k = -60; k <= 60; k++) {
+    const dist = start * Math.pow(0.95, k);
+    const { near, far } = clipPlanes(dist, r, false);
+    assert.ok(near > 0, `notch ${k}: near ${near} must be positive`);
+    if (dist > r) assert.ok(near <= dist - r, `notch ${k}: near ${near} in front of the model (${dist - r})`);
+    assert.ok(far >= dist + r, `notch ${k}: far ${far} drops the back of the model (${dist + r})`);
+  }
+  // Inside the bounding sphere (close to the surface) near stays small.
+  assert.ok(clipPlanes(r / 2, r, false).near <= r / 1000);
+  // Orthographic: symmetric around the camera, covers the model on both sides.
+  const o = clipPlanes(start, r, true);
+  assert.ok(o.near <= -(start + r) && o.far >= start + r);
+});
