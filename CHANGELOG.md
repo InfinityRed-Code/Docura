@@ -33,6 +33,24 @@ scope each tag landed.
   it, or a product or service whose value derives substantially from it,
   is not allowed. Still source-available, not open source. Versions up to
   1.8.0 keep the PolyForm Noncommercial License 1.0.0.
+- **Browser test for the save indicator no longer races the clock (#45).**
+  The fake backend holds the save until the test releases it, and the
+  "message disappears after 3 s" checks wait on a page timer instead of a
+  fixed sleep.
+
+### Fixed
+- **3D view: zooming in no longer cuts the model open (#37).** The camera's
+  near and far planes were set once per view and not updated while zooming
+  with the mouse wheel. After about 6 notches the front of the model was
+  cut away, after about 15 the view was empty; zooming out far enough
+  dropped the model behind the far plane. Both planes now follow the camera
+  on every move, so the model can be zoomed up close to its surface. The
+  cross-section tool is unaffected.
+- **Scrolling past the end of a document no longer shifts the window
+  content (#38).** Scrolling on at the document end, or with the wheel over
+  the title bar, moved the whole window content up for a moment and cut off
+  the title bar. Chromium's elastic overscroll is now off for the window;
+  the panes inside it scroll as before.
 
 ## [1.8.0] — 2026-12-05
 
