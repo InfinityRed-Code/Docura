@@ -12,7 +12,8 @@
   machine trusts (docs/printer-driver.md).
 
   Output (default target\printer-driver): docurapdf.inf,
-  DocuraPDF-manifest.ini, DocuraPDF.ppd, docurapdf.cat. The installer
+  DocuraPDF-manifest.ini, DocuraPDF.gpd, DocuraPDF-pipelineconfig.xml,
+  docurapdf.cat. The installer
   bundles that directory (nsis/hooks.nsi).
 
   Without DOCURA_SIGN_THUMBPRINT the catalog stays unsigned: fine for
@@ -37,7 +38,10 @@
 #>
 param(
     [string] $OutDir = '',
-    [string] $SourceDir = ''
+    [string] $SourceDir = '',
+    # Another package (e.g. the XPS prototype for #50): its files and catalog.
+    [string[]] $Files = @('docurapdf.inf', 'DocuraPDF-manifest.ini', 'DocuraPDF.gpd', 'DocuraPDF-pipelineconfig.xml'),
+    [string] $Catalog = 'docurapdf.cat'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -48,8 +52,6 @@ if ($PSVersionTable.PSEdition -ne 'Core') {
 $Repo = Split-Path -Parent $PSScriptRoot
 if (-not $SourceDir) { $SourceDir = Join-Path $Repo 'apps\desktop-tauri\src-tauri\printer-driver' }
 if (-not $OutDir) { $OutDir = Join-Path $Repo 'target\printer-driver' }
-$Files = @('docurapdf.inf', 'DocuraPDF-manifest.ini', 'DocuraPDF.ppd')
-$Catalog = 'docurapdf.cat'
 $TimeoutSeconds = 180
 $Attempts = 3
 
@@ -101,7 +103,8 @@ function Invoke-Tool([string] $Exe, [string[]] $ToolArgs, [string] $WorkDir) {
 # ---------------------------------------------------------------- package
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $OutDir = (Resolve-Path $OutDir).Path
-foreach ($f in $Files + @($Catalog, 'docurapdf.cdf')) {
+$CdfName = [IO.Path]::ChangeExtension($Catalog, '.cdf')
+foreach ($f in $Files + @($Catalog, $CdfName)) {
     $p = Join-Path $OutDir $f
     if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force }
 }
@@ -132,7 +135,7 @@ foreach ($f in $Files) {
     $cdf += "<hash>$f=$(Join-Path $OutDir $f)"
     $cdf += "<hash>$($f)ATTR1=0x10010001:File:$f"
 }
-$cdfPath = Join-Path $OutDir 'docurapdf.cdf'
+$cdfPath = Join-Path $OutDir $CdfName
 [IO.File]::WriteAllLines($cdfPath, [string[]] $cdf, [Text.Encoding]::ASCII)
 
 $makecat = Find-SdkTool 'makecat.exe'

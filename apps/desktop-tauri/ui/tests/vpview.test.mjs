@@ -171,10 +171,10 @@ test("a failed print job: why, and where the job file is, in the language of the
   // Every reason the backend sends (Failure in vprinter.rs, snake_case) has a text.
   const rust = readFileSync(new URL("../../src-tauri/src/vprinter.rs", import.meta.url), "utf8");
   const variants = rust.slice(rust.indexOf("enum Failure {"), rust.indexOf("}", rust.indexOf("enum Failure {"))).match(/^\s+([A-Z]\w+),/gm).map((v) => v.trim().slice(0, -1).replace(/[A-Z]/g, (c, i) => (i ? "_" : "") + c.toLowerCase()));
-  assert.deepEqual(variants, ["unreadable", "builtin_without_ghostscript", "both", "ghostscript", "not_written"]);
+  assert.deepEqual(variants, ["unreadable", "builtin_without_ghostscript", "both", "ghostscript", "not_written", "xps"]);
   for (const v of variants) assert.notEqual(printJobFailedMessage({ reason: v, kept })[1].key, "vp.fail.unknown", v);
   const values = (key) => [...i18n.matchAll(new RegExp(`"${key.replaceAll(".", "\\.")}": "((?:[^"\\\\]|\\\\.)*)"`, "g"))].map((m) => m[1]);
-  for (const key of ["vp.jobFailed", "vp.jobFailedTitle", "vp.fail.intro", "vp.fail.unreadable", "vp.fail.builtinWithoutGs", "vp.fail.both", "vp.fail.ghostscript", "vp.fail.notWritten", "vp.fail.unknown", "vp.fail.kept", "vp.fail.notKept"]) {
+  for (const key of ["vp.jobFailed", "vp.jobFailedTitle", "vp.fail.intro", "vp.fail.unreadable", "vp.fail.builtinWithoutGs", "vp.fail.both", "vp.fail.ghostscript", "vp.fail.notWritten", "vp.fail.xps", "vp.fail.unknown", "vp.fail.kept", "vp.fail.notKept"]) {
     const [en, de] = values(key);
     assert.ok(en && de, `${key} in English and German`);
     // No English in the German text (the old message mixed both).

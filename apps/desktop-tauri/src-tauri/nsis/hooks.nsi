@@ -161,7 +161,8 @@
     File "${DOCURA_PRINTER_DRIVER_SRC}\docurapdf.inf"
     File "${DOCURA_PRINTER_DRIVER_SRC}\docurapdf.cat"
     File "${DOCURA_PRINTER_DRIVER_SRC}\DocuraPDF-manifest.ini"
-    File "${DOCURA_PRINTER_DRIVER_SRC}\DocuraPDF.ppd"
+    File "${DOCURA_PRINTER_DRIVER_SRC}\DocuraPDF.gpd"
+    File "${DOCURA_PRINTER_DRIVER_SRC}\DocuraPDF-pipelineconfig.xml"
     SetOutPath "$INSTDIR"
   !endif
   !insertmacro DocuraRunPrinterSetup Install $R0

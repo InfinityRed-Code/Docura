@@ -1,13 +1,15 @@
 ; Docura PDF virtual printer: v4 printer driver package "Docura PDF Driver".
 ;
-; No code of its own. The manifest (DocuraPDF-manifest.ini) links the
-; "Microsoft PS Class Driver" of Windows (RequiredClass): its XPS-to-
-; PostScript filter renders the jobs, exactly as for the printer up to 1.6.
-; Ours is only the device description DocuraPDF.ppd: all ISO, ANSI and
-; architectural sizes up to A0 / ARCH E, free sizes, no margins.
+; No code of its own. The data file DocuraPDF.gpd (written by
+; scripts/gen-printer-gpd.ps1) describes the device for the configuration
+; module of Windows: every ISO, ANSI and architectural size up to A0 /
+; ARCH E, free sizes (CUSTOMSIZE), no margins, colour. The filter pipeline
+; is empty (DocuraPDF-pipelineconfig.xml), so the spooler writes each job
+; as XPS to the port and Docura converts it itself (crate pdf_xps, #50).
+; Up to 1.8 this package held a PPD for Microsoft's PostScript filter
+; (#31); it keeps the name and IDs, so Windows updates it in place.
 ;
-; Installed by nsis/printer-setup.ps1 (pnputil /add-driver, then
-; Add-PrinterDriver "Docura PDF Driver"). The catalog docurapdf.cat is made
+; Installed by nsis/printer-setup.ps1. The catalog docurapdf.cat is made
 ; and signed by scripts/build-printer-driver.ps1. Bump DriverVer whenever a
 ; file of the package changes, otherwise Windows keeps the old package.
 ; x64 only: other architectures accept only WHQL-signed packages and keep
@@ -23,7 +25,7 @@ Class=Printer
 CatalogFile=docurapdf.cat
 ClassVer=4.0
 PnpLockdown=1
-DriverVer=12/04/2026,1.0.0.0
+DriverVer=12/15/2026,2.0.0.0
 
 [Manufacturer]
 %Provider%=Docura,NTamd64
@@ -38,8 +40,9 @@ CopyFiles=DOCURA_PDF_FILES
 AddService = , 0x00000002   ; null service install
 
 [DOCURA_PDF_FILES]
-DocuraPDF.ppd
+DocuraPDF.gpd
 DocuraPDF-manifest.ini
+DocuraPDF-pipelineconfig.xml
 
 [DestinationDirs]
 DefaultDestDir=66000
@@ -48,8 +51,9 @@ DefaultDestDir=66000
 1 = %Disk%,,,""
 
 [SourceDisksFiles]
-DocuraPDF.ppd          = 1
-DocuraPDF-manifest.ini = 1
+DocuraPDF.gpd                = 1
+DocuraPDF-manifest.ini       = 1
+DocuraPDF-pipelineconfig.xml = 1
 
 [Strings]
 Provider="Docura"

@@ -26,7 +26,7 @@ export type VirtualPrinterView = {
 };
 
 /** Why a print job gave no PDF (`Failure` in vprinter.rs). */
-export type PrintJobFailure = "unreadable" | "builtin_without_ghostscript" | "both" | "ghostscript" | "not_written";
+export type PrintJobFailure = "unreadable" | "builtin_without_ghostscript" | "both" | "ghostscript" | "not_written" | "xps";
 
 /** The event "print-job-failed": why, and where the job file was kept. */
 export type PrintJobFailed = { reason: PrintJobFailure; kept: string | null };
@@ -43,6 +43,7 @@ export function printJobFailedMessage(f: PrintJobFailed): Array<{ key: string; p
     both: "vp.fail.both",
     ghostscript: "vp.fail.ghostscript",
     not_written: "vp.fail.notWritten",
+    xps: "vp.fail.xps",
   };
   return [
     { key: "vp.fail.intro" },
@@ -51,7 +52,7 @@ export function printJobFailedMessage(f: PrintJobFailed): Array<{ key: string; p
   ];
 }
 
-/** Our own driver package (vprinter::DOCURA_DRIVER, #31): every named size up to A0. */
+/** Our own driver package (vprinter::DOCURA_DRIVER, #31/#50): every size up to A0 and free sizes. */
 export const DOCURA_DRIVER = "Docura PDF Driver";
 /** The class driver of Windows it falls back to (vprinter::PS_DRIVER): Letter and A4 only. */
 export const PS_CLASS_DRIVER = "Microsoft PS Class Driver";

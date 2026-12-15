@@ -81,7 +81,7 @@ Archivierung (PDF/A) und systemweiter Print-to-PDF — das PDF24/Adobe-Kernstüc
 - [x] NSIS-Installer mit Ghostscript-Hinweis und optionalem Druckertreiber-Setup [S]
 - [x] Virtueller Drucker ohne Ghostscript: eigener PostScript→PDF-Konverter `pdf_ps` (reines Rust; durchsuchbarer Text über die installierte Schrift, Vergleichstest gegen Ghostscript, Fehlerkorpus), Ghostscript nur noch wählbarer zweiter Konverter und Rückfall, Dateiname aus dem Jobnamen der Warteschlange, Installer fragt nicht mehr nach Ghostscript und stellt Drucker der Testbuilds 1.4.90 zurück (#2, `docs/replace-ghostscript.md`); Formate über A4: #31 [C][S][U]
 - [x] Eigenes Druckertreiberpaket „Docura PDF Driver“ (v4, ohne eigenen Code, signierter Katalog): alle ISO-/ANSI-/Architekturformate bis A0, Rand 0, Farbe; Setup installiert still (Zertifikat in TrustedPublisher) und stellt den Klassentreiber um (#31, `docs/printer-driver.md`) [S][C]
-- [ ] Freie Seitengrößen aus GDI-Programmen (Word): eigenes Paket mit eigenem Code oder IPP-Drucker, mindestens so schnell wie Ghostscript (#50) [S][C]
+- [x] Freie Seitengrößen (auch aus Word): Treiberpaket 2.0 als GPD mit `CUSTOMSIZE` und leerer Filter-Pipeline (XPS), eigener XPS→PDF-Konverter `pdf_xps` (reines Rust, 18- bis 260-mal schneller als Ghostscript) (#50, `docs/free-page-sizes.md`) [S][C]
 - [x] `pdfium.dll` als Bundle-Resource (Offline-Install) [S]
 - [x] ACL-Einrichtung auf `%ProgramData%\rustpdf\spool` (SYSTEM Full + Authenticated Users Modify) [S]
 

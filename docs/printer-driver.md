@@ -226,8 +226,10 @@ Testskripte geben die Handles frei.
 ## Offen
 
 1. Windows 10, Verhalten unter WPP.
-2. Freie Seitengrößen aus GDI-Programmen: #50 (eigenes Paket mit eigenem
-   Code oder IPP-Drucker; mindestens so schnell wie Ghostscript).
+2. Freie Seitengrößen: umgesetzt mit Paket 2.0 (GPD statt PPD, XPS statt
+   PostScript) und dem Konverter `pdf_xps`, siehe `docs/free-page-sizes.md`
+   (#50). Die Abschnitte oben über PPD und `RequiredClass` beschreiben das
+   Paket bis 1.8.
 
 ## Update auf dem Entwicklungsrechner (05.12.2026)
 

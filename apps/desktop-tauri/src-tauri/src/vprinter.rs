@@ -11,11 +11,11 @@ pub const PRINTER_NAME: &str = "Docura PDF";
 /// to our port. Its PPD offers only Letter and A4.
 pub const PS_DRIVER: &str = "Microsoft PS Class Driver";
 
-/// Our own v4 driver package (issue #31, `printer-driver/docurapdf.inf`):
-/// the same Microsoft PostScript filter, but our PPD with every ISO, ANSI
-/// and architectural size up to A0 (free sizes only from XPS programs, #50).
-/// The setup script falls back to [`PS_DRIVER`] where Windows does not
-/// accept the package.
+/// Our own v4 driver package (issues #31, #50, `printer-driver/docurapdf.inf`):
+/// a GPD with every ISO, ANSI and architectural size up to A0 and free
+/// sizes, and no filters, so jobs arrive as XPS (converted by `pdf_xps`).
+/// The setup script falls back to [`PS_DRIVER`] (PostScript, Letter/A4)
+/// where Windows does not accept the package.
 pub const DOCURA_DRIVER: &str = "Docura PDF Driver";
 
 /// Whether the installer and the "repair" button install [`DOCURA_DRIVER`].
@@ -153,6 +153,9 @@ enum Failure {
     Ghostscript,
     /// The PDF could not be written to the output folder.
     NotWritten,
+    /// The built-in converter could not read an XPS job (from the driver
+    /// with free paper sizes, #50); Ghostscript does not read XPS.
+    Xps,
 }
 
 /// A print job that gave no PDF.
@@ -491,6 +494,15 @@ fn ghostscript_to_pdf(gs: &str, ps: &Path, out_pdf: &Path, pdfa: Option<&str>) -
 fn convert_job(work: &Path, job_name: Option<&str>, fallback: &str, how: &Conversion, convert_pdfa: impl Fn(&[u8], &str) -> Result<Vec<u8>, String>) -> Result<PdfJob, (Failure, String)> {
     let ps = std::fs::read(work).map_err(|e| (Failure::Unreadable, e.to_string()))?;
     let title = job_name.and_then(document_title);
+    if pdf_xps::is_xps(&ps) {
+        // The driver with free paper sizes (#50) delivers XPS. Only the
+        // built-in converter reads it (Ghostscript does not), whatever the
+        // setting.
+        let out = pdf_xps::convert(&ps, &pdf_xps::Options::default()).map_err(|e| (Failure::Xps, format!("The built-in converter could not read this XPS print job ({e})")))?;
+        let pdf_title = title.clone().or_else(|| out.title.as_deref().and_then(document_title)).unwrap_or_else(|| fallback.to_string());
+        let job = PdfJob { bytes: out.pdf, title: title.clone(), by: Converter::Builtin, fell_back: None, warnings: out.warnings, pdfa_error: None };
+        return Ok(finish_pdf(job, pdf_title, how, convert_pdfa));
+    }
     let pdf_title = title.clone().or_else(|| ps_title(&ps).as_deref().and_then(document_title)).unwrap_or_else(|| fallback.to_string());
     let by_ghostscript = |gs: &str| -> Result<(Vec<u8>, bool), String> {
         let out = work.with_extension("gs.pdf");
@@ -523,12 +535,17 @@ fn convert_job(work: &Path, job_name: Option<&str>, fallback: &str, how: &Conver
             },
         },
     };
-    let mut job = PdfJob { bytes: raw, title: title.clone(), by, fell_back, warnings, pdfa_error: None };
+    let job = PdfJob { bytes: raw, title: title.clone(), by, fell_back, warnings, pdfa_error: None };
     if is_pdfa {
         // Ghostscript wrote PDF/A: leave the file as it is.
         return Ok(job);
     }
-    let info = pdf_pdfa::ReduceOptions { producer: Some(PRODUCER.into()), creator: Some(CREATOR.into()), title: Some(pdf_title), retitle: None };
+    Ok(finish_pdf(job, pdf_title, how, convert_pdfa))
+}
+
+/// Our document information on the converted PDF, then PDF/A when asked to.
+fn finish_pdf(mut job: PdfJob, pdf_title: String, how: &Conversion, convert_pdfa: impl Fn(&[u8], &str) -> Result<Vec<u8>, String>) -> PdfJob {
+    let info =pdf_pdfa::ReduceOptions { producer: Some(PRODUCER.into()), creator: Some(CREATOR.into()), title: Some(pdf_title), retitle: None };
     match pdf_pdfa::reduce(&job.bytes, &info) {
         Ok(reduced) => job.bytes = reduced.bytes,
         // The converter's PDF is still good; it only lacks our information.
@@ -541,7 +558,7 @@ fn convert_job(work: &Path, job_name: Option<&str>, fallback: &str, how: &Conver
             Err(e) => job.pdfa_error = Some(e),
         }
     }
-    Ok(job)
+    job
 }
 
 /// Convert the claimed job file `work` and write the result into `out_dir`,
@@ -1003,6 +1020,46 @@ mod tests {
 
     fn pages(pdf: &[u8]) -> usize {
         lopdf::Document::load_mem(pdf).unwrap().get_pages().len()
+    }
+
+    #[test]
+    fn xps_jobs_from_the_free_size_driver() {
+        // The driver with free paper sizes (#50) writes XPS to the same port.
+        let dir = temp_dir("xps");
+        let work = dir.join("job-2.ps.work");
+        std::fs::write(&work, include_bytes!("../testdata/xps-job.xps")).unwrap();
+        let size_mm = |pdf: &[u8]| {
+            let doc = lopdf::Document::load_mem(pdf).unwrap();
+            let page = doc.page_iter().next().unwrap();
+            let mb = doc.get_dictionary(page).unwrap().get(b"MediaBox").unwrap().as_array().unwrap().clone();
+            let f = |o: &lopdf::Object| o.as_float().map(|v| v as f64).or_else(|_| o.as_i64().map(|v| v as f64)).unwrap();
+            ((f(&mb[2]) / 72.0 * 25.4).round() as i64, (f(&mb[3]) / 72.0 * 25.4).round() as i64)
+        };
+        // Whatever converter is chosen, and even with Ghostscript "installed":
+        // only the built-in converter reads XPS.
+        for h in [how(Converter::Builtin, None), how(Converter::Ghostscript, Some("C:\\no\\gswin64c.exe"))] {
+            let job = convert_job(&work, Some("Microsoft Word - Plan.docx"), "Docura PDF 2026-12-15 10.00.00", &h, no_pdfa).unwrap();
+            assert_eq!((job.by, job.fell_back.as_deref(), job.pdfa_error.as_deref()), (Converter::Builtin, None, None));
+            assert_eq!(size_mm(&job.bytes), (500, 300), "the free size of the page");
+            assert_eq!(info_text(&job.bytes, b"Title").as_deref(), Some("Plan"));
+            assert_eq!(info_text(&job.bytes, b"Producer").as_deref(), Some(PRODUCER));
+        }
+        // Without a job name: the title of the document.
+        let job = convert_job(&work, None, "Docura PDF 2026-12-15 10.00.00", &how(Converter::Builtin, None), no_pdfa).unwrap();
+        assert_eq!(info_text(&job.bytes, b"Title").as_deref(), Some("Angebot XPS"));
+        // PDF/A works on it like on any job.
+        let convert = |bytes: &[u8], level: &str| crate::pdfa::convert_builtin(bytes, level, None).map(|(b, _)| b);
+        let mut h = how(Converter::Builtin, None);
+        h.pdfa = Some("2b");
+        let job = convert_job(&work, Some("Angebot"), "x", &h, convert).unwrap();
+        assert!(job.pdfa_error.is_none() && String::from_utf8_lossy(&job.bytes).contains("<pdfaid:part>2</pdfaid:part>"));
+        // A broken XPS job: no Ghostscript fallback, its own reason.
+        let mut broken = include_bytes!("../testdata/xps-job.xps").to_vec();
+        broken.truncate(broken.len() / 2);
+        std::fs::write(&work, broken).unwrap();
+        let (why, _) = convert_job(&work, None, "x", &how(Converter::Builtin, Some("C:\\no\\gswin64c.exe")), no_pdfa).unwrap_err();
+        assert_eq!(why, Failure::Xps);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
