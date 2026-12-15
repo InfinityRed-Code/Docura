@@ -12,7 +12,8 @@
   machine trusts (docs/printer-driver.md).
 
   Output (default target\printer-driver): docurapdf.inf,
-  DocuraPDF-manifest.ini, DocuraPDF.ppd, docurapdf.cat. The installer
+  DocuraPDF-manifest.ini, DocuraPDF.gpd, DocuraPDF-pipelineconfig.xml,
+  docurapdf.cat. The installer
   bundles that directory (nsis/hooks.nsi).
 
   Without DOCURA_SIGN_THUMBPRINT the catalog stays unsigned: fine for
@@ -39,7 +40,7 @@ param(
     [string] $OutDir = '',
     [string] $SourceDir = '',
     # Another package (e.g. the XPS prototype for #50): its files and catalog.
-    [string[]] $Files = @('docurapdf.inf', 'DocuraPDF-manifest.ini', 'DocuraPDF.ppd'),
+    [string[]] $Files = @('docurapdf.inf', 'DocuraPDF-manifest.ini', 'DocuraPDF.gpd', 'DocuraPDF-pipelineconfig.xml'),
     [string] $Catalog = 'docurapdf.cat',
     # Skip the plain-ASCII check (experiments with UTF-16 GPD files, #50).
     [switch] $AnyEncoding

@@ -52,7 +52,7 @@ export function printJobFailedMessage(f: PrintJobFailed): Array<{ key: string; p
   ];
 }
 
-/** Our own driver package (vprinter::DOCURA_DRIVER, #31): every named size up to A0. */
+/** Our own driver package (vprinter::DOCURA_DRIVER, #31/#50): every size up to A0 and free sizes. */
 export const DOCURA_DRIVER = "Docura PDF Driver";
 /** The class driver of Windows it falls back to (vprinter::PS_DRIVER): Letter and A4 only. */
 export const PS_CLASS_DRIVER = "Microsoft PS Class Driver";

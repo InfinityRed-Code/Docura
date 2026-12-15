@@ -1,0 +1,310 @@
+*% Docura PDF virtual printer: data file of the v4 driver (issue #50).
+*% Written by scripts/gen-printer-gpd.ps1; do not edit by hand.
+*% XPS output (empty filter pipeline): Docura converts the job itself.
+*GPDFileVersion: "1.0"
+*GPDSpecVersion: "1.0"
+*GPDFileName:    "DocuraPDF.gpd"
+*Include:        "StdNames.gpd"
+*CodePage:       1252
+*ModelName:      "Docura PDF Driver"
+*MasterUnits:    PAIR(1200, 1200)
+*ResourceDLL:    "unires.dll"
+*PrinterType:    PAGE
+*MaxCopies:      1
+*IsXPSDriver?:   TRUE
+
+*Feature: Orientation
+{
+    *rcNameID: =ORIENTATION_DISPLAY
+    *DefaultOption: PORTRAIT
+    *Option: PORTRAIT
+    {
+        *rcNameID: =PORTRAIT_DISPLAY
+    }
+    *Option: LANDSCAPE_CC270
+    {
+        *rcNameID: =LANDSCAPE_DISPLAY
+    }
+}
+
+*Feature: InputBin
+{
+    *rcNameID: =PAPER_SOURCE_DISPLAY
+    *DefaultOption: FORMSOURCE
+    *ConcealFromUI?: TRUE
+    *Option: FORMSOURCE
+    {
+        *rcNameID: =AUTO_DISPLAY
+    }
+}
+
+*Feature: Resolution
+{
+    *rcNameID: =RESOLUTION_DISPLAY
+    *DefaultOption: Option1
+    *Option: Option1
+    {
+        *Name: "600 dpi"
+        *DPI: PAIR(600, 600)
+        *TextDPI: PAIR(600, 600)
+        *SpotDiameter: 100
+        *Command: CmdBeginRaster { *Cmd : "<1B>*v7S<1B>*r1A" }
+        *Command: CmdEndRaster { *Cmd : "<1B>*rC" }
+        *Command: CmdSendBlockData { *Cmd : "<1B>*b" %d{NumOfDataBytes}"W" }
+    }
+}
+
+*Feature: PaperSize
+{
+    *rcNameID: =PAPER_SIZE_DISPLAY
+    *DefaultOption: A4
+    *Option: DocuraA0
+    {
+        *Name: "A0 841 x 1189 mm"
+        *PageDimensions: PAIR(39733, 56167)
+        *PrintableArea: PAIR(39733, 56167)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: DocuraA1
+    {
+        *Name: "A1 594 x 841 mm"
+        *PageDimensions: PAIR(28067, 39733)
+        *PrintableArea: PAIR(28067, 39733)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: A2
+    {
+        *rcNameID: =RCID_DMPAPER_SYSTEM_NAME
+        *PrintableArea: PAIR(19850, 28067)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: A3
+    {
+        *rcNameID: =RCID_DMPAPER_SYSTEM_NAME
+        *PrintableArea: PAIR(14033, 19850)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: A4
+    {
+        *rcNameID: =RCID_DMPAPER_SYSTEM_NAME
+        *PrintableArea: PAIR(9917, 14033)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: A5
+    {
+        *rcNameID: =RCID_DMPAPER_SYSTEM_NAME
+        *PrintableArea: PAIR(7000, 9917)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: A6
+    {
+        *rcNameID: =RCID_DMPAPER_SYSTEM_NAME
+        *PrintableArea: PAIR(4950, 7000)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: DocuraISOB1
+    {
+        *Name: "B1 (ISO) 707 x 1000 mm"
+        *PageDimensions: PAIR(33400, 47250)
+        *PrintableArea: PAIR(33400, 47250)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: DocuraISOB2
+    {
+        *Name: "B2 (ISO) 500 x 707 mm"
+        *PageDimensions: PAIR(23617, 33400)
+        *PrintableArea: PAIR(23617, 33400)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: DocuraISOB3
+    {
+        *Name: "B3 (ISO) 353 x 500 mm"
+        *PageDimensions: PAIR(16683, 23617)
+        *PrintableArea: PAIR(16683, 23617)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: DocuraISOB4
+    {
+        *Name: "B4 (ISO) 250 x 353 mm"
+        *PageDimensions: PAIR(11817, 16683)
+        *PrintableArea: PAIR(11817, 16683)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: DocuraISOB5
+    {
+        *Name: "B5 (ISO) 176 x 250 mm"
+        *PageDimensions: PAIR(8317, 11817)
+        *PrintableArea: PAIR(8317, 11817)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: B4
+    {
+        *rcNameID: =RCID_DMPAPER_SYSTEM_NAME
+        *PrintableArea: PAIR(12150, 17200)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: B5
+    {
+        *rcNameID: =RCID_DMPAPER_SYSTEM_NAME
+        *PrintableArea: PAIR(8600, 12150)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: LETTER
+    {
+        *rcNameID: =RCID_DMPAPER_SYSTEM_NAME
+        *PrintableArea: PAIR(10200, 13200)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: LEGAL
+    {
+        *rcNameID: =RCID_DMPAPER_SYSTEM_NAME
+        *PrintableArea: PAIR(10200, 16800)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: EXECUTIVE
+    {
+        *rcNameID: =RCID_DMPAPER_SYSTEM_NAME
+        *PrintableArea: PAIR(8700, 12600)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: STATEMENT
+    {
+        *rcNameID: =RCID_DMPAPER_SYSTEM_NAME
+        *PrintableArea: PAIR(6600, 10200)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: TABLOID
+    {
+        *rcNameID: =RCID_DMPAPER_SYSTEM_NAME
+        *PrintableArea: PAIR(13200, 20400)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: LEDGER
+    {
+        *rcNameID: =RCID_DMPAPER_SYSTEM_NAME
+        *PrintableArea: PAIR(20400, 13200)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: CSHEET
+    {
+        *rcNameID: =RCID_DMPAPER_SYSTEM_NAME
+        *PrintableArea: PAIR(20400, 26400)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: DSHEET
+    {
+        *rcNameID: =RCID_DMPAPER_SYSTEM_NAME
+        *PrintableArea: PAIR(26400, 40800)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: ESHEET
+    {
+        *rcNameID: =RCID_DMPAPER_SYSTEM_NAME
+        *PrintableArea: PAIR(40800, 52800)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: DocuraARCHA
+    {
+        *Name: "Arch A 9 x 12 in"
+        *PageDimensions: PAIR(10800, 14400)
+        *PrintableArea: PAIR(10800, 14400)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: DocuraARCHB
+    {
+        *Name: "Arch B 12 x 18 in"
+        *PageDimensions: PAIR(14400, 21600)
+        *PrintableArea: PAIR(14400, 21600)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: DocuraARCHC
+    {
+        *Name: "Arch C 18 x 24 in"
+        *PageDimensions: PAIR(21600, 28800)
+        *PrintableArea: PAIR(21600, 28800)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: DocuraARCHD
+    {
+        *Name: "Arch D 24 x 36 in"
+        *PageDimensions: PAIR(28800, 43200)
+        *PrintableArea: PAIR(28800, 43200)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: DocuraARCHE1
+    {
+        *Name: "Arch E1 30 x 42 in"
+        *PageDimensions: PAIR(36000, 50400)
+        *PrintableArea: PAIR(36000, 50400)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: DocuraARCHE
+    {
+        *Name: "Arch E 36 x 48 in"
+        *PageDimensions: PAIR(43200, 57600)
+        *PrintableArea: PAIR(43200, 57600)
+        *PrintableOrigin: PAIR(0, 0)
+        *CursorOrigin: PAIR(0, 0)
+    }
+    *Option: CUSTOMSIZE
+    {
+        *rcNameID: =USER_DEFINED_SIZE_DISPLAY
+        *MinSize: PAIR(1200, 1200)
+        *MaxSize: PAIR(154800, 154800)
+        *MaxPrintableWidth: 154800
+        *MinLeftMargin: 0
+        *CenterPrintable?: FALSE
+        *CustCursorOriginX: %d{0}
+        *CustCursorOriginY: %d{0}
+        *CustPrintableOriginX: %d{0}
+        *CustPrintableOriginY: %d{0}
+        *CustPrintableSizeX: %d{PhysPaperWidth}
+        *CustPrintableSizeY: %d{PhysPaperLength}
+    }
+}
+
+*Feature: ColorMode
+{
+    *rcNameID: =COLOR_PRINTING_MODE_DISPLAY
+    *DefaultOption: 24bpp
+    *ConcealFromUI?: TRUE
+    *Option: 24bpp
+    {
+        *rcNameID: =24BPP_DISPLAY
+        *DevNumOfPlanes: 1
+        *DevBPP: 24
+        *DrvBPP: 24
+    }
+}
+
+*Command: CmdCR { *Cmd : "<0D>" }
+*Command: CmdLF { *Cmd : "<0A>" }
+*Command: CmdFF { *Cmd : "<0C>" }

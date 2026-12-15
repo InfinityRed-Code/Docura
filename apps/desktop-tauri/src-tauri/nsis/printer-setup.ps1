@@ -7,17 +7,22 @@
   path must stay in sync with vprinter.rs, otherwise the app reports the
   printer as missing and never sees the print jobs (a test there checks it).
 
-  The printer writes each job as PostScript to the local port
-  docura-spool.ps. The app converts the job to PDF itself; Ghostscript is
-  only an optional second converter.
+  The printer writes each job to the local port docura-spool.ps: as XPS
+  with our driver package, as PostScript with the class driver (the name
+  of the port stays, the app tells the two apart by their content). The app
+  converts the job to PDF itself; Ghostscript is only an optional second
+  converter for PostScript.
 
-  Driver (issue #31): with -DriverPackage <dir> the script installs our own
-  v4 driver package "Docura PDF Driver" from that directory (docurapdf.inf,
-  signed catalog docurapdf.cat, DocuraPDF.ppd, manifest; built by
-  scripts/build-printer-driver.ps1). It renders with Microsoft's PS class
-  driver but offers every ISO, ANSI and architectural size up to A0 and
-  free sizes from XPS programs (not from GDI ones, see #50). The import
-  never shows a dialog (non-interactive), so a
+  Driver (issues #31, #50): with -DriverPackage <dir> the script installs
+  our own v4 driver package "Docura PDF Driver" from that directory
+  (docurapdf.inf, signed catalog docurapdf.cat, DocuraPDF.gpd, manifest,
+  empty filter pipeline; built by scripts/build-printer-driver.ps1). It has
+  no code of its own and offers every ISO, ANSI and architectural size up
+  to A0 and free sizes; the spooler writes the job as XPS. Up to 1.8 the
+  package carried a PPD for Microsoft's PostScript filter under the same
+  name: it is updated in place, and the paper forms the old package left
+  that duplicate Windows' own sizes are removed. The import never shows a
+  dialog (non-interactive), so a
   silent setup cannot hang. If the package cannot be installed (not signed,
   signer not trusted, other architecture, Windows Protected Print Mode ...)
   the printer gets the "Microsoft PS Class Driver" of Windows as before
@@ -69,7 +74,7 @@ $DriverName  = 'Microsoft PS Class Driver'
 # Our v4 driver package (issue #31), see the header.
 $OwnDriver   = 'Docura PDF Driver'
 $OwnInf      = 'docurapdf.inf'
-$OwnFiles    = @('docurapdf.inf', 'docurapdf.cat', 'DocuraPDF-manifest.ini', 'DocuraPDF.ppd')
+$OwnFiles    = @('docurapdf.inf', 'docurapdf.cat', 'DocuraPDF-manifest.ini', 'DocuraPDF.gpd', 'DocuraPDF-pipelineconfig.xml')
 # SHA-1 thumbprints of the certificates allowed to sign the catalog (public
 # values). scripts/build-printer-driver.ps1 refuses to sign with any other.
 # Add the new one here when the certificate is renewed.
@@ -236,7 +241,40 @@ function Install-OwnDriver {
         try { Invoke-Native 'pnputil.exe' @('/delete-driver', $old); Write-Log "Removed older driver package $old from the driver store" }
         catch { Write-Log "Older driver package $old stays in the driver store until uninstall (still in use)" }
     }
+    Remove-OldPaperForms
     return $null
+}
+
+# Paper forms the PPD package of 1.8 put into the form database for sizes
+# Windows has itself: with the GPD package they would show twice in the
+# paper list ("A4" and "A4 210 x 297 mm"). Its forms for the other sizes
+# (A0, ISO B, Arch ...) carry the names the GPD uses and stay.
+$OldPpdForms = @('A2 420 x 594 mm', 'A3 297 x 420 mm', 'A4 210 x 297 mm', 'A5 148 x 210 mm', 'A6 105 x 148 mm',
+    'B4 (JIS) 257 x 364 mm', 'B5 (JIS) 182 x 257 mm', 'Letter 8.5 x 11 in', 'Legal 8.5 x 14 in', 'Executive 7.25 x 10.5 in',
+    'Statement 5.5 x 8.5 in', 'Tabloid (ANSI B) 11 x 17 in', 'Ledger 17 x 11 in', 'ANSI C 17 x 22 in', 'ANSI D 22 x 34 in',
+    'ANSI E 34 x 44 in')
+
+function Remove-OldPaperForms {
+    try {
+        if (-not ('DocuraSetup.Forms' -as [type])) {
+            Add-Type -Namespace DocuraSetup -Name Forms -MemberDefinition @'
+[DllImport("winspool.drv", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern bool OpenPrinterW(string name, out IntPtr h, IntPtr defaults);
+[DllImport("winspool.drv", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern bool DeleteFormW(IntPtr h, string name);
+[DllImport("winspool.drv", SetLastError = true)]
+public static extern bool ClosePrinter(IntPtr h);
+'@
+        }
+        $h = [IntPtr]::Zero
+        if (-not [DocuraSetup.Forms]::OpenPrinterW([NullString]::Value, [ref]$h, [IntPtr]::Zero)) { return }
+        try {
+            $gone = @($OldPpdForms | Where-Object { [DocuraSetup.Forms]::DeleteFormW($h, $_) })
+        } finally { [void][DocuraSetup.Forms]::ClosePrinter($h) }
+        if ($gone.Count) { Write-Log "Removed $($gone.Count) paper forms of the old PPD package that duplicate Windows' own sizes" }
+    } catch {
+        Write-Log "Paper forms of the old PPD package stay: $($_.Exception.Message)"
+    }
 }
 
 # Remove "Docura PDF Driver", its package and the certificate this script
@@ -304,7 +342,7 @@ function Install-DocuraPrinter {
         if ($printer.DriverName -eq $OldPdfDriver) {
             Write-Log "Migration: printer '$PrinterName' is on '$OldPdfDriver' (test build 1.4.90); moving it back to '$Target' and '$PortPath'"
         } elseif ($printer.DriverName -eq $DriverName -and $Target -eq $OwnDriver) {
-            Write-Log "Migration: printer '$PrinterName' is on '$DriverName' (Letter/A4 only); moving it to '$OwnDriver' (all sizes up to A0)"
+            Write-Log "Migration: printer '$PrinterName' is on '$DriverName' (Letter/A4 only); moving it to '$OwnDriver' (all sizes up to A0, free sizes)"
         }
         if ($printer.DriverName -ne $Target) {
             # Driver and port change together: each driver writes its own

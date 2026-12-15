@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No filters: the spooler writes the job as XPS to the port; Docura
+     converts it (pdf_xps, issue #50). -->
+<Filters />

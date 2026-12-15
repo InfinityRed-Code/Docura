@@ -11,11 +11,11 @@ pub const PRINTER_NAME: &str = "Docura PDF";
 /// to our port. Its PPD offers only Letter and A4.
 pub const PS_DRIVER: &str = "Microsoft PS Class Driver";
 
-/// Our own v4 driver package (issue #31, `printer-driver/docurapdf.inf`):
-/// the same Microsoft PostScript filter, but our PPD with every ISO, ANSI
-/// and architectural size up to A0 (free sizes only from XPS programs, #50).
-/// The setup script falls back to [`PS_DRIVER`] where Windows does not
-/// accept the package.
+/// Our own v4 driver package (issues #31, #50, `printer-driver/docurapdf.inf`):
+/// a GPD with every ISO, ANSI and architectural size up to A0 and free
+/// sizes, and no filters, so jobs arrive as XPS (converted by `pdf_xps`).
+/// The setup script falls back to [`PS_DRIVER`] (PostScript, Letter/A4)
+/// where Windows does not accept the package.
 pub const DOCURA_DRIVER: &str = "Docura PDF Driver";
 
 /// Whether the installer and the "repair" button install [`DOCURA_DRIVER`].

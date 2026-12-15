@@ -102,7 +102,7 @@ try {
         $failures.Add('printer driver package: docurapdf.cat missing in the setup')
     } else {
         Test-OwnSignature 'printer driver catalog (docurapdf.cat)' $cat.FullName
-        foreach ($f in 'docurapdf.inf', 'DocuraPDF-manifest.ini', 'DocuraPDF.ppd') {
+        foreach ($f in 'docurapdf.inf', 'DocuraPDF-manifest.ini', 'DocuraPDF.gpd', 'DocuraPDF-pipelineconfig.xml') {
             if (-not (Test-Path -LiteralPath (Join-Path $cat.DirectoryName $f))) { $failures.Add("printer driver package: $f missing") }
         }
         # The setup script trusts only the signers it lists.
