@@ -125,3 +125,36 @@ Text der Testseite vollständig durchsuchbar (Umlaute, €, ‰, „“, →).
 Nächste Schritte: App (Anschluss `.xps`, Erkennung am Inhalt), endgültige
 GPD (29 Formate, Namen), Setup-Migration, `printer-bench` um XPS
 erweitern, Tests mit Office über den echten Treiber.
+
+## Papiernamen und Formulardatenbank (15.12.2026)
+
+Varianten V1–V5 (`apps/desktop-tauri/src-tauri/printer-driver-xps-v*`,
+Import mit `scripts/printer-driver-xps-proto.ps1 -Only vN -Cleanup`):
+
+- **Ohne `*CodePage` liest Windows die Bytes von `*Name` als UTF-16**
+  („Letter“ → „敌瑴牥“) und trägt für jede Papier-Option ein Formular mit
+  diesem Namen in die Formulardatenbank des Druckservers ein. Die bleiben
+  nach dem Entfernen des Treibers und erscheinen in der Papierliste anderer
+  Drucker (hier 7 Einträge bei „Docura PDF“). `scripts/printer-forms.ps1`
+  listet die Formulare und entfernt mit `-RemoveBroken` (Admin) genau
+  solche falsch gelesenen Namen; hier 14 entfernt, „A“ und „B“ (Reste von
+  V4) stehen noch aus.
+- Hex-UTF-16 in `*Name` (V4): am ersten Null-Byte abgeschnitten → „A“, „B“.
+- UTF-16-Datei (V2): Warteschlange scheitert (`0x800703EB`).
+- `StdNames.gpd` ohne Raster-Befehle in `Resolution` (V3 vorher, A):
+  Warteschlange scheitert (`0x800703EB`); mit den Befehlen geht es.
+- **V5 (endgültig, `scripts/gen-printer-gpd.ps1`)**: `*Include:
+  "StdNames.gpd"`, `*CodePage: 1252`; Windows-Standardformate über ihr
+  Schlüsselwort und `*rcNameID: =RCID_DMPAPER_SYSTEM_NAME` (Systemname, auf
+  Deutsch „C-Blatt“ usw.), die übrigen mit ASCII-`*Name`. Alle 29 Formate
+  und „Benutzerdefinierte Größe“ mit richtigen Namen, keine kaputten
+  Formulare. Doppelte Einträge (A2–A6, B4/B5 JIS) stammen von den
+  Formularen des PPD-Treibers aus 1.8.0 („A2 420 x 594 mm“ …); die
+  Migration muss sie entfernen.
+
+Ende-zu-Ende mit V5 (`probe-v5`): Word (A3, A4, A3 quer, 123 × 456,
+300 × 500, 400 × 550, 500 × 300 mm), Excel (A3, A0), GDI (A0–A4, Arch D,
+ANSI E, freie Größen), WPF/XPS-Programme (benannt, frei, auch ohne
+Querformat-Angabe) – alle Seiten exakt, mit `pdf_xps` in 1–5 ms je Auftrag
+umgewandelt, Text durchsuchbar. Nur ein PostScript-eigenes PrintTicket
+(`psk:PSCustomMediaSize`, gibt es bei GPD nicht) fällt auf A4.

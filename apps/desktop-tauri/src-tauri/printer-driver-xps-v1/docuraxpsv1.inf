@@ -1,0 +1,46 @@
+; Prototype for issue #50: v4 driver "Docura XPS Test V1" with a GPD that
+; allows free paper sizes (CUSTOMSIZE) and an empty filter pipeline, so the
+; spooler writes the job as XPS to the port. No code of its own.
+; Keep this file ASCII-only.
+
+[Version]
+Signature="$Windows NT$"
+Provider=%Provider%
+ClassGUID={4D36E979-E325-11CE-BFC1-08002BE10318}
+Class=Printer
+CatalogFile=docuraxpsv1.cat
+ClassVer=4.0
+PnpLockdown=1
+DriverVer=12/15/2026,0.1.0.0
+
+[Manufacturer]
+%Provider%=Docura,NTamd64
+
+[Docura.NTamd64]
+"Docura XPS Test V1" = DOCURA_XPS_v1,{D0CBB9F9-D7D8-4AA5-83AB-6388CB0A7FDC}
+
+[DOCURA_XPS_v1]
+CopyFiles=DOCURA_XPS_v1_FILES
+
+[DOCURA_XPS_v1.Services]
+AddService = , 0x00000002   ; null service install
+
+[DOCURA_XPS_v1_FILES]
+DocuraXPSv1.gpd
+DocuraXPSv1-manifest.ini
+DocuraXPSv1-pipelineconfig.xml
+
+[DestinationDirs]
+DefaultDestDir=66000
+
+[SourceDisksNames]
+1 = %Disk%,,,""
+
+[SourceDisksFiles]
+DocuraXPSv1.gpd                = 1
+DocuraXPSv1-manifest.ini       = 1
+DocuraXPSv1-pipelineconfig.xml = 1
+
+[Strings]
+Provider="Docura"
+Disk="Docura PDF printer driver (XPS prototype)"

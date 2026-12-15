@@ -40,7 +40,9 @@ param(
     [string] $SourceDir = '',
     # Another package (e.g. the XPS prototype for #50): its files and catalog.
     [string[]] $Files = @('docurapdf.inf', 'DocuraPDF-manifest.ini', 'DocuraPDF.ppd'),
-    [string] $Catalog = 'docurapdf.cat'
+    [string] $Catalog = 'docurapdf.cat',
+    # Skip the plain-ASCII check (experiments with UTF-16 GPD files, #50).
+    [switch] $AnyEncoding
 )
 
 $ErrorActionPreference = 'Stop'
@@ -111,7 +113,7 @@ foreach ($f in $Files) {
     $src = Join-Path $SourceDir $f
     if (-not (Test-Path -LiteralPath $src)) { Fail "missing $src" }
     $bytes = [IO.File]::ReadAllBytes($src)
-    foreach ($b in $bytes) { if ($b -gt 0x7E -or ($b -lt 0x20 -and $b -ne 9 -and $b -ne 10 -and $b -ne 13)) { Fail "$f is not plain ASCII" } }
+    if (-not $AnyEncoding) { foreach ($b in $bytes) { if ($b -gt 0x7E -or ($b -lt 0x20 -and $b -ne 9 -and $b -ne 10 -and $b -ne 13)) { Fail "$f is not plain ASCII" } } }
     Copy-Item -LiteralPath $src -Destination (Join-Path $OutDir $f)
 }
 
