@@ -12,6 +12,26 @@ scope each tag landed.
 ## [Unreleased]
 
 ### Added
+- **Virtual printer: free page sizes, also from Word (#50).** A custom
+  page size in Word (e.g. 500 × 300 mm or 123 × 456 mm), a free size from
+  any other program and all 29 named sizes up to A0 now come out of
+  "Docura PDF" exactly; before, free sizes from Word arrived as Letter.
+  The driver package "Docura PDF Driver" 2.0 describes the printer with a
+  GPD (`CUSTOMSIZE` up to 3276 mm, names of Windows' own sizes in the
+  language of Windows) and has no filter: the spooler hands each job over
+  as XPS, and the new converter `pdf_xps` (pure Rust) turns it into PDF –
+  pages, fonts as subsets with searchable text, vector graphics,
+  transparency, JPEG images unchanged. It is far faster than the
+  PostScript route: 17–27 ms per job where Ghostscript needs 0.5–4.5 s and
+  `pdf_ps` 0.07–0.7 s, with smaller files. The update from 1.8 replaces the
+  PostScript package in place (same name) and removes the paper forms it
+  left that duplicate Windows' own sizes. Where Windows does not accept
+  the package the printer stays on the PostScript class driver (Letter/A4)
+  and PostScript jobs are converted as before. A failed XPS job gets its
+  own message (Ghostscript cannot step in). `scripts/gen-printer-gpd.ps1`
+  writes the GPD, `scripts/printer-forms.ps1` lists and repairs the form
+  database, `scripts/printer-e2e-real.ps1` checks Word/Excel through the
+  installed printer (`docs/free-page-sizes.md`).
 - **Linux build.** `mise run build` produces an AppImage, a deb and an rpm
   (unsigned; settings in `src-tauri/tauri.linux.conf.json`). PDFium is
   bundled as `libpdfium.so` (same build 149.0.7789 as the Windows DLL) and

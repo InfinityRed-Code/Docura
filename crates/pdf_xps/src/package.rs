@@ -84,22 +84,29 @@ pub fn resolve(base: &str, uri: &str) -> String {
 
 impl Package {
     pub fn open(data: &[u8], limits: &Limits) -> Result<Package, XpsError> {
-        let mut zip = zip::ZipArchive::new(Cursor::new(data)).map_err(|e| err(format!("not a ZIP file: {e}")))?;
+        let mut zip = zip::ZipArchive::new(Cursor::new(data))
+            .map_err(|e| err(format!("not a ZIP file: {e}")))?;
         let mut whole: HashMap<String, Vec<u8>> = HashMap::new();
         let mut pieces: HashMap<String, BTreeMap<u32, Vec<u8>>> = HashMap::new();
         let mut total: u64 = 0;
         for i in 0..zip.len() {
-            let mut f = zip.by_index(i).map_err(|e| err(format!("ZIP entry {i}: {e}")))?;
+            let mut f = zip
+                .by_index(i)
+                .map_err(|e| err(format!("ZIP entry {i}: {e}")))?;
             if f.is_dir() {
                 continue;
             }
             let name = f.name().to_string();
             total += f.size();
             if total > limits.max_unpacked {
-                return Err(XpsError::Limit(format!("package larger than {} bytes", limits.max_unpacked)));
+                return Err(XpsError::Limit(format!(
+                    "package larger than {} bytes",
+                    limits.max_unpacked
+                )));
             }
             let mut buf = Vec::with_capacity(f.size().min(1 << 28) as usize);
-            f.read_to_end(&mut buf).map_err(|e| err(format!("{name}: {e}")))?;
+            f.read_to_end(&mut buf)
+                .map_err(|e| err(format!("{name}: {e}")))?;
             match piece(&name) {
                 Some((base, n, _)) => {
                     pieces.entry(key(base)).or_default().insert(n, buf);
@@ -124,7 +131,9 @@ impl Package {
     }
 
     pub fn text(&self, key: &str) -> Result<&str, XpsError> {
-        let b = self.part(key).ok_or_else(|| err(format!("part /{key} is missing")))?;
+        let b = self
+            .part(key)
+            .ok_or_else(|| err(format!("part /{key} is missing")))?;
         let b = b.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(b);
         if b.starts_with(&[0xFF, 0xFE]) || b.starts_with(&[0xFE, 0xFF]) {
             return Err(err(format!("/{key}: UTF-16 parts are not supported")));
@@ -140,8 +149,12 @@ impl Package {
             None if source.is_empty() => "_rels/.rels".to_string(),
             None => format!("_rels/{source}.rels"),
         };
-        let Ok(text) = self.text(&rels_key) else { return Vec::new() };
-        let Ok(doc) = roxmltree::Document::parse(text) else { return Vec::new() };
+        let Ok(text) = self.text(&rels_key) else {
+            return Vec::new();
+        };
+        let Ok(doc) = roxmltree::Document::parse(text) else {
+            return Vec::new();
+        };
         doc.descendants()
             .filter(|n| n.tag_name().name() == "Relationship")
             .filter(|n| n.attribute("Type").is_some_and(|t| t.ends_with(kind)))
@@ -167,14 +180,24 @@ impl Package {
             let doc = roxmltree::Document::parse(text).map_err(|e| err(format!("/{s}: {e}")))?;
             let root = doc.root_element();
             let docs: Vec<String> = match root.tag_name().name() {
-                "FixedDocumentSequence" => root.children().filter(|n| n.tag_name().name() == "DocumentReference").filter_map(|n| n.attribute("Source")).map(|u| resolve(&s, u)).collect(),
+                "FixedDocumentSequence" => root
+                    .children()
+                    .filter(|n| n.tag_name().name() == "DocumentReference")
+                    .filter_map(|n| n.attribute("Source"))
+                    .map(|u| resolve(&s, u))
+                    .collect(),
                 "FixedDocument" => vec![s.clone()],
                 other => return Err(err(format!("/{s}: unexpected root element {other}"))),
             };
             for d in docs {
                 let text = self.text(&d)?;
-                let fdoc = roxmltree::Document::parse(text).map_err(|e| err(format!("/{d}: {e}")))?;
-                for pc in fdoc.root_element().children().filter(|n| n.tag_name().name() == "PageContent") {
+                let fdoc =
+                    roxmltree::Document::parse(text).map_err(|e| err(format!("/{d}: {e}")))?;
+                for pc in fdoc
+                    .root_element()
+                    .children()
+                    .filter(|n| n.tag_name().name() == "PageContent")
+                {
                     if let Some(src) = pc.attribute("Source") {
                         pages.push(resolve(&d, src));
                     }
@@ -189,7 +212,12 @@ impl Package {
         let core = self.rels("", REL_CORE).into_iter().next()?;
         let text = self.text(&core).ok()?;
         let doc = roxmltree::Document::parse(text).ok()?;
-        let t = doc.descendants().find(|n| n.tag_name().name() == "title")?.text()?.trim().to_string();
+        let t = doc
+            .descendants()
+            .find(|n| n.tag_name().name() == "title")?
+            .text()?
+            .trim()
+            .to_string();
         (!t.is_empty()).then_some(t)
     }
 }
@@ -200,12 +228,27 @@ mod tests {
 
     #[test]
     fn pieces_and_names() {
-        assert_eq!(piece("Documents/1/Pages/1.fpage/[0].piece"), Some(("Documents/1/Pages/1.fpage", 0, false)));
+        assert_eq!(
+            piece("Documents/1/Pages/1.fpage/[0].piece"),
+            Some(("Documents/1/Pages/1.fpage", 0, false))
+        );
         assert_eq!(piece("a/[12].last.piece"), Some(("a", 12, true)));
         assert_eq!(piece("a/b.xml"), None);
-        assert_eq!(resolve("documents/1/fixeddocument.fdoc", "Pages/1.fpage"), "documents/1/pages/1.fpage");
-        assert_eq!(resolve("documents/1/pages/1.fpage", "../Resources/Fonts/X.odttf"), "documents/1/resources/fonts/x.odttf");
-        assert_eq!(resolve("documents/1/pages/1.fpage", "/Documents/1/Resources/Images/1.JPG"), "documents/1/resources/images/1.jpg");
+        assert_eq!(
+            resolve("documents/1/fixeddocument.fdoc", "Pages/1.fpage"),
+            "documents/1/pages/1.fpage"
+        );
+        assert_eq!(
+            resolve("documents/1/pages/1.fpage", "../Resources/Fonts/X.odttf"),
+            "documents/1/resources/fonts/x.odttf"
+        );
+        assert_eq!(
+            resolve(
+                "documents/1/pages/1.fpage",
+                "/Documents/1/Resources/Images/1.JPG"
+            ),
+            "documents/1/resources/images/1.jpg"
+        );
         assert_eq!(key("/A%20B.xml"), "a b.xml");
     }
 }

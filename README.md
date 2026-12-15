@@ -78,11 +78,13 @@ full inventory lives in [`docs/roadmap.md`](docs/roadmap.md).
   job and opens right away, as PDF/A when a default level is set.
   Ghostscript, if installed, can be chosen as converter instead and takes
   over jobs the built-in one cannot process. The printer has a driver of
-  its own ("Docura PDF Driver", #31) with every ISO, ANSI and architectural
-  paper size up to A0, no margins, in colour; Word, Excel and other programs
-  offer these sizes. Free page sizes come through from XPS programs only;
-  from Word they arrive as Letter (#50). Where Windows does not accept the
-  driver (ARM64, S mode) the printer keeps Letter and A4. Optional
+  its own ("Docura PDF Driver", #31, #50) with every ISO, ANSI and
+  architectural paper size up to A0 and free page sizes up to 3.27 m (a
+  custom page size in Word comes out exactly), no margins, in colour. The
+  driver has no code of its own: it hands each job over as XPS, and Docura
+  converts it (`pdf_xps`, pure Rust, far faster than Ghostscript). Where
+  Windows does not accept the driver (ARM64, S mode) the printer keeps
+  Letter and A4 (PostScript, as before). Optional
   system-tray / autostart mode keeps the spool watcher running in the
   background without an open window. Scope, comparison with Ghostscript and
   limits: `docs/replace-ghostscript.md`.
@@ -250,7 +252,9 @@ virtual printer stay (the printer step only checks and repairs it). A running
 Docura PDF is closed after asking. The same version installs again in place
 (repair); an older version (downgrade) asks before it replaces a newer one.
 The "Docura PDF" printer moves from "Microsoft PS Class Driver" to the
-signed driver package "Docura PDF Driver" (all sizes up to A0, #31): the
+signed driver package "Docura PDF Driver" (all sizes up to A0 and free
+sizes, #31, #50; an update from 1.8 replaces its PostScript package in
+place and removes the paper forms it duplicated): the
 setup adds the signing certificate to the computer's "Trusted Publishers"
 store so that Windows installs the package without a prompt, also with
 `/S`, and removes it again on uninstall (`docs/printer-driver.md`). If

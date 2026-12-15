@@ -1,6 +1,12 @@
 # Freie Seitengrößen für „Docura PDF“ (Issue #50)
 
-Stand: 15.12.2026, Machbarkeit belegt, Konverter `pdf_xps` in erster Fassung (noch nicht in der App).
+Stand: 15.12.2026, **umgesetzt** (Branch `InfinityRed-Code/free-sizes-xps`):
+Treiberpaket 2.0 (GPD, XPS) und Konverter `pdf_xps` in der App, über einen
+signierten Testbuild auf dem Entwicklungsrechner von 1.8.0 aus installiert
+und mit Word und Excel über den echten Drucker geprüft (siehe unten,
+„Ende-zu-Ende über den installierten Drucker“). Die Prototyp-Varianten
+(`printer-driver-xps*`, `printer-driver-xps-proto.ps1`) liegen nur noch in
+der Git-Historie.
 
 ## Problem
 
@@ -158,3 +164,35 @@ ANSI E, freie Größen), WPF/XPS-Programme (benannt, frei, auch ohne
 Querformat-Angabe) – alle Seiten exakt, mit `pdf_xps` in 1–5 ms je Auftrag
 umgewandelt, Text durchsuchbar. Nur ein PostScript-eigenes PrintTicket
 (`psk:PSCustomMediaSize`, gibt es bei GPD nicht) fällt auf A4.
+
+## Ende-zu-Ende über den installierten Drucker (15.12.2026)
+
+Signierter Testbuild aus dem Branch (`verify-signature.ps1` grün, auch für
+den neuen Katalog) still über die installierte 1.8.0: Protokoll
+`Driver package in the driver store as …oem9.inf`, `Removed 16 paper forms
+of the old PPD package that duplicate Windows' own sizes`, `Result:
+printer 'Docura PDF' uses 'Docura PDF Driver'`; der Treiber ist jetzt die
+GPD (2.0.0.0). Papierliste von „Docura PDF“: 29 Formate mit richtigen
+Namen und „Benutzerdefinierte Größe“ (dazu „A“ und „B“, Reste der
+Prototyp-Variante V4 nur auf diesem Rechner, mit `printer-forms.ps1
+-Remove A,B` als Administrator zu entfernen).
+
+`scripts/printer-e2e-real.ps1` druckt bei laufender App aus Word und Excel
+auf „Docura PDF“ und prüft die PDFs im Ausgabeordner (Größe und Text mit
+Ghostscript `-dPDFINFO`/`txtwrite`):
+
+| Auftrag | PDF |
+|---|---|
+| Word 500 × 300 mm (quer) | 500 × 300 mm, Text gefunden |
+| Word 123 × 456 mm | 123 × 456 mm, Text gefunden |
+| Word A3 quer | 420 × 297 mm, Text gefunden |
+| Excel A0 | 841 × 1189 mm, Text gefunden |
+
+Dateinamen kommen wie bisher aus dem Jobnamen („E2E Word 500x300.pdf“).
+
+## Offen
+
+- Windows 10 und Windows Protected Print Mode (wie bei #31).
+- `printer-bench.ps1` vergleicht nur PostScript; XPS-Aufträge sind mit
+  `cargo run --release -p pdf_xps --example xps2pdf -- --bench` zu messen
+  (Ergebnisse oben).

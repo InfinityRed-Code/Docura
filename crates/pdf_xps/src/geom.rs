@@ -27,7 +27,10 @@ impl Matrix {
 }
 
 pub fn numbers(s: &str) -> Vec<f64> {
-    s.split(|c: char| c == ',' || c.is_whitespace()).filter(|t| !t.is_empty()).filter_map(|t| t.parse().ok()).collect()
+    s.split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|t| !t.is_empty())
+        .filter_map(|t| t.parse().ok())
+        .collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -64,7 +67,10 @@ impl Path {
     }
 
     pub fn is_empty(&self) -> bool {
-        !self.segs.iter().any(|s| matches!(s, Seg::Line(..) | Seg::Cubic(..)))
+        !self
+            .segs
+            .iter()
+            .any(|s| matches!(s, Seg::Line(..) | Seg::Cubic(..)))
     }
 
     /// Bounding box of the points (control points included): x0, y0, x1, y1.
@@ -101,7 +107,16 @@ impl Path {
                     let _ = writeln!(out, "{} {} l", num(x), num(y));
                 }
                 Seg::Cubic(a, b, c, d, e, f) => {
-                    let _ = writeln!(out, "{} {} {} {} {} {} c", num(a), num(b), num(c), num(d), num(e), num(f));
+                    let _ = writeln!(
+                        out,
+                        "{} {} {} {} {} {} c",
+                        num(a),
+                        num(b),
+                        num(c),
+                        num(d),
+                        num(e),
+                        num(f)
+                    );
                 }
                 Seg::Close => out.push_str("h\n"),
             }
@@ -144,7 +159,13 @@ struct Builder {
 
 impl Builder {
     fn new() -> Self {
-        Builder { p: Path::default(), cur: (0.0, 0.0), start: (0.0, 0.0), last_cubic: None, last_quad: None }
+        Builder {
+            p: Path::default(),
+            cur: (0.0, 0.0),
+            start: (0.0, 0.0),
+            last_cubic: None,
+            last_quad: None,
+        }
     }
     fn move_to(&mut self, x: f64, y: f64) {
         self.p.segs.push(Seg::Move(x, y));
@@ -167,7 +188,14 @@ impl Builder {
     }
     fn quad(&mut self, qx: f64, qy: f64, x: f64, y: f64) {
         let (x0, y0) = self.cur;
-        self.p.segs.push(Seg::Cubic(x0 + 2.0 / 3.0 * (qx - x0), y0 + 2.0 / 3.0 * (qy - y0), x + 2.0 / 3.0 * (qx - x), y + 2.0 / 3.0 * (qy - y), x, y));
+        self.p.segs.push(Seg::Cubic(
+            x0 + 2.0 / 3.0 * (qx - x0),
+            y0 + 2.0 / 3.0 * (qy - y0),
+            x + 2.0 / 3.0 * (qx - x),
+            y + 2.0 / 3.0 * (qy - y),
+            x,
+            y,
+        ));
         self.cur = (x, y);
         self.last_quad = Some((qx, qy));
         self.last_cubic = None;
@@ -179,6 +207,7 @@ impl Builder {
         self.last_quad = None;
     }
     /// SVG-style elliptical arc to (x, y).
+    #[allow(clippy::too_many_arguments)]
     fn arc(&mut self, rx: f64, ry: f64, rot_deg: f64, large: bool, sweep: bool, x: f64, y: f64) {
         let (x0, y0) = self.cur;
         if (x0 - x).abs() < 1e-9 && (y0 - y).abs() < 1e-9 {
@@ -203,7 +232,11 @@ impl Builder {
         }
         let num_ = rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p;
         let den = rx * rx * y1p * y1p + ry * ry * x1p * x1p;
-        let mut coef = if den.abs() < 1e-12 { 0.0 } else { (num_ / den).max(0.0).sqrt() };
+        let mut coef = if den.abs() < 1e-12 {
+            0.0
+        } else {
+            (num_ / den).max(0.0).sqrt()
+        };
         if large == sweep {
             coef = -coef;
         }
@@ -221,7 +254,12 @@ impl Builder {
             }
         };
         let theta1 = ang(1.0, 0.0, (x1p - cxp) / rx, (y1p - cyp) / ry);
-        let mut dtheta = ang((x1p - cxp) / rx, (y1p - cyp) / ry, (-x1p - cxp) / rx, (-y1p - cyp) / ry);
+        let mut dtheta = ang(
+            (x1p - cxp) / rx,
+            (y1p - cyp) / ry,
+            (-x1p - cxp) / rx,
+            (-y1p - cyp) / ry,
+        );
         if !sweep && dtheta > 0.0 {
             dtheta -= std::f64::consts::TAU;
         } else if sweep && dtheta < 0.0 {
@@ -232,7 +270,10 @@ impl Builder {
         let k = 4.0 / 3.0 * (step / 4.0).tan();
         let pt = |t: f64| {
             let (s, c) = t.sin_cos();
-            (cx + rx * c * cos - ry * s * sin, cy + rx * c * sin + ry * s * cos)
+            (
+                cx + rx * c * cos - ry * s * sin,
+                cy + rx * c * sin + ry * s * cos,
+            )
         };
         let der = |t: f64| {
             let (s, c) = t.sin_cos();
@@ -245,7 +286,14 @@ impl Builder {
             let (d0x, d0y) = der(t);
             let (p3x, p3y) = if i + 1 == n { (x, y) } else { pt(t2) };
             let (d3x, d3y) = der(t2);
-            self.cubic(p0x + k * d0x, p0y + k * d0y, p3x - k * d3x, p3y - k * d3y, p3x, p3y);
+            self.cubic(
+                p0x + k * d0x,
+                p0y + k * d0y,
+                p3x - k * d3x,
+                p3y - k * d3y,
+                p3x,
+                p3y,
+            );
             t = t2;
         }
     }
@@ -363,7 +411,14 @@ pub fn parse_data(s: &str) -> Path {
             }
             'C' => {
                 let Some(v) = take(&mut i, 6) else { break };
-                b.cubic(ox + v[0], oy + v[1], ox + v[2], oy + v[3], ox + v[4], oy + v[5]);
+                b.cubic(
+                    ox + v[0],
+                    oy + v[1],
+                    ox + v[2],
+                    oy + v[3],
+                    ox + v[4],
+                    oy + v[5],
+                );
             }
             'S' => {
                 let Some(v) = take(&mut i, 4) else { break };
@@ -389,7 +444,15 @@ pub fn parse_data(s: &str) -> Path {
             }
             'A' => {
                 let Some(v) = take(&mut i, 7) else { break };
-                b.arc(v[0], v[1], v[2], v[3] != 0.0, v[4] != 0.0, ox + v[5], oy + v[6]);
+                b.arc(
+                    v[0],
+                    v[1],
+                    v[2],
+                    v[3] != 0.0,
+                    v[4] != 0.0,
+                    ox + v[5],
+                    oy + v[6],
+                );
             }
             _ => {
                 // Unknown command or stray number: skip it.
@@ -401,7 +464,12 @@ pub fn parse_data(s: &str) -> Path {
 }
 
 fn pairs(s: &str) -> Vec<(f64, f64)> {
-    numbers(s).chunks_exact(2).map(|c| (c[0], c[1])).collect()
+    numbers(s)
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| (c[0], c[1]))
+        .collect()
 }
 
 /// A `PathGeometry` element (with `PathFigure` children or a `Figures`
@@ -416,7 +484,11 @@ pub fn parse_geometry(n: roxmltree::Node) -> Path {
     }
     for fig in n.children().filter(|c| c.tag_name().name() == "PathFigure") {
         let mut b = Builder::new();
-        let start = fig.attribute("StartPoint").map(pairs).and_then(|v| v.first().copied()).unwrap_or((0.0, 0.0));
+        let start = fig
+            .attribute("StartPoint")
+            .map(pairs)
+            .and_then(|v| v.first().copied())
+            .unwrap_or((0.0, 0.0));
         b.move_to(start.0, start.1);
         for seg in fig.children().filter(|c| c.is_element()) {
             match seg.tag_name().name() {
@@ -426,19 +498,42 @@ pub fn parse_geometry(n: roxmltree::Node) -> Path {
                     }
                 }
                 "PolyBezierSegment" => {
-                    for c in seg.attribute("Points").map(pairs).unwrap_or_default().chunks_exact(3) {
+                    for c in seg
+                        .attribute("Points")
+                        .map(pairs)
+                        .unwrap_or_default()
+                        .as_chunks::<3>()
+                        .0
+                    {
                         b.cubic(c[0].0, c[0].1, c[1].0, c[1].1, c[2].0, c[2].1);
                     }
                 }
                 "PolyQuadraticBezierSegment" => {
-                    for c in seg.attribute("Points").map(pairs).unwrap_or_default().chunks_exact(2) {
+                    for c in seg
+                        .attribute("Points")
+                        .map(pairs)
+                        .unwrap_or_default()
+                        .as_chunks::<2>()
+                        .0
+                    {
                         b.quad(c[0].0, c[0].1, c[1].0, c[1].1);
                     }
                 }
                 "ArcSegment" => {
-                    let pt = seg.attribute("Point").map(pairs).and_then(|v| v.first().copied()).unwrap_or((0.0, 0.0));
-                    let sz = seg.attribute("Size").map(pairs).and_then(|v| v.first().copied()).unwrap_or((0.0, 0.0));
-                    let rot = seg.attribute("RotationAngle").and_then(|v| v.parse().ok()).unwrap_or(0.0);
+                    let pt = seg
+                        .attribute("Point")
+                        .map(pairs)
+                        .and_then(|v| v.first().copied())
+                        .unwrap_or((0.0, 0.0));
+                    let sz = seg
+                        .attribute("Size")
+                        .map(pairs)
+                        .and_then(|v| v.first().copied())
+                        .unwrap_or((0.0, 0.0));
+                    let rot = seg
+                        .attribute("RotationAngle")
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(0.0);
                     let large = seg.attribute("IsLargeArc") == Some("true");
                     let sweep = seg.attribute("SweepDirection") == Some("Clockwise");
                     b.arc(sz.0, sz.1, rot, large, sweep, pt.0, pt.1);
@@ -465,7 +560,15 @@ mod tests {
     fn abbreviated_syntax() {
         let p = parse_data("F1 M 57.6,249.6 L 576,288 300,300 z");
         assert!(p.nonzero);
-        assert_eq!(p.segs, vec![Seg::Move(57.6, 249.6), Seg::Line(576.0, 288.0), Seg::Line(300.0, 300.0), Seg::Close]);
+        assert_eq!(
+            p.segs,
+            vec![
+                Seg::Move(57.6, 249.6),
+                Seg::Line(576.0, 288.0),
+                Seg::Line(300.0, 300.0),
+                Seg::Close
+            ]
+        );
         let p = parse_data("M0,0 h10 v10 H0 z m 5,5 l1-1");
         assert!(!p.nonzero);
         assert_eq!(p.segs[1], Seg::Line(10.0, 0.0));
@@ -479,7 +582,9 @@ mod tests {
     #[test]
     fn arc_ends_on_its_point() {
         let p = parse_data("M 0,0 A 10,10 0 0 1 20,0");
-        let Some(Seg::Cubic(.., x, y)) = p.segs.last().copied() else { panic!() };
+        let Some(Seg::Cubic(.., x, y)) = p.segs.last().copied() else {
+            panic!()
+        };
         assert!((x - 20.0).abs() < 1e-9 && y.abs() < 1e-9);
         // A half circle through (10, ±10): the middle control points bulge.
         let b = p.bbox().unwrap();

@@ -50,8 +50,22 @@ fn parse_color(s: &str) -> Option<Rgba> {
     if let Some(sc) = s.strip_prefix("sc#") {
         let v = numbers(sc);
         return match v.len() {
-            3 => Some(Rgba(Color::Rgb(linear_to_srgb(v[0]), linear_to_srgb(v[1]), linear_to_srgb(v[2])), 1.0)),
-            4 => Some(Rgba(Color::Rgb(linear_to_srgb(v[1]), linear_to_srgb(v[2]), linear_to_srgb(v[3])), v[0].clamp(0.0, 1.0))),
+            3 => Some(Rgba(
+                Color::Rgb(
+                    linear_to_srgb(v[0]),
+                    linear_to_srgb(v[1]),
+                    linear_to_srgb(v[2]),
+                ),
+                1.0,
+            )),
+            4 => Some(Rgba(
+                Color::Rgb(
+                    linear_to_srgb(v[1]),
+                    linear_to_srgb(v[2]),
+                    linear_to_srgb(v[3]),
+                ),
+                v[0].clamp(0.0, 1.0),
+            )),
             _ => None,
         };
     }
@@ -73,9 +87,22 @@ fn parse_color(s: &str) -> Option<Rgba> {
 
 fn color_ops(c: Color, stroke: bool) -> String {
     match c {
-        Color::Rgb(r, g, b) => format!("{} {} {} {}\n", num(r), num(g), num(b), if stroke { "RG" } else { "rg" }),
+        Color::Rgb(r, g, b) => format!(
+            "{} {} {} {}\n",
+            num(r),
+            num(g),
+            num(b),
+            if stroke { "RG" } else { "rg" }
+        ),
         Color::Gray(g) => format!("{} {}\n", num(g), if stroke { "G" } else { "g" }),
-        Color::Cmyk(c, m, y, k) => format!("{} {} {} {} {}\n", num(c), num(m), num(y), num(k), if stroke { "K" } else { "k" }),
+        Color::Cmyk(c, m, y, k) => format!(
+            "{} {} {} {} {}\n",
+            num(c),
+            num(m),
+            num(y),
+            num(k),
+            if stroke { "K" } else { "k" }
+        ),
     }
 }
 
@@ -90,7 +117,11 @@ fn color_components(c: Color) -> (Vec<f64>, &'static str) {
 fn to_rgb(c: Color) -> Color {
     match c {
         Color::Gray(g) => Color::Rgb(g, g, g),
-        Color::Cmyk(c, m, y, k) => Color::Rgb((1.0 - c) * (1.0 - k), (1.0 - m) * (1.0 - k), (1.0 - y) * (1.0 - k)),
+        Color::Cmyk(c, m, y, k) => Color::Rgb(
+            (1.0 - c) * (1.0 - k),
+            (1.0 - m) * (1.0 - k),
+            (1.0 - y) * (1.0 - k),
+        ),
         rgb => rgb,
     }
 }
@@ -148,7 +179,16 @@ impl<'w, 'a, 'd, 'p> Ctx<'w, 'a, 'd, 'p> {
     fn cm(&mut self, m: &Matrix) {
         if !m.is_identity() {
             let [a, b, c, d, e, f] = m.0;
-            let _ = writeln!(self.out, "{} {} {} {} {} {} cm", num(a), num(b), num(c), num(d), num(e), num(f));
+            let _ = writeln!(
+                self.out,
+                "{} {} {} {} {} {} cm",
+                num(a),
+                num(b),
+                num(c),
+                num(d),
+                num(e),
+                num(f)
+            );
         }
     }
 
@@ -175,7 +215,10 @@ impl<'w, 'a, 'd, 'p> Ctx<'w, 'a, 'd, 'p> {
     fn transform(&self, n: Node<'d, 'p>, attr: &str) -> Matrix {
         match self.prop(n, attr) {
             Some(PropVal::Text(t)) => Matrix::parse(t).unwrap_or(Matrix::ID),
-            Some(PropVal::Node(m)) => m.attribute("Matrix").and_then(Matrix::parse).unwrap_or(Matrix::ID),
+            Some(PropVal::Node(m)) => m
+                .attribute("Matrix")
+                .and_then(Matrix::parse)
+                .unwrap_or(Matrix::ID),
             None => Matrix::ID,
         }
     }
@@ -202,7 +245,8 @@ impl<'w, 'a, 'd, 'p> Ctx<'w, 'a, 'd, 'p> {
     fn clip(&mut self, n: Node<'d, 'p>) {
         if let Some(p) = self.geometry(n, "Clip") {
             p.write_pdf(&mut self.out);
-            self.out.push_str(if p.nonzero { "W n\n" } else { "W* n\n" });
+            self.out
+                .push_str(if p.nonzero { "W n\n" } else { "W* n\n" });
         }
     }
 
@@ -221,7 +265,10 @@ impl<'w, 'a, 'd, 'p> Ctx<'w, 'a, 'd, 'p> {
     fn canvas(&mut self, n: Node<'d, 'p>) -> Result<(), XpsError> {
         self.depth += 1;
         if self.depth > self.max_depth {
-            return Err(XpsError::Limit(format!("Canvas nested deeper than {}", self.max_depth)));
+            return Err(XpsError::Limit(format!(
+                "Canvas nested deeper than {}",
+                self.max_depth
+            )));
         }
         let saved = self.opacity;
         self.opacity *= opacity_of(n);
@@ -242,7 +289,9 @@ impl<'w, 'a, 'd, 'p> Ctx<'w, 'a, 'd, 'p> {
     }
 
     fn path(&mut self, n: Node<'d, 'p>) {
-        let Some(geo) = self.geometry(n, "Data") else { return };
+        let Some(geo) = self.geometry(n, "Data") else {
+            return;
+        };
         if geo.is_empty() {
             return;
         }
@@ -282,7 +331,8 @@ impl<'w, 'a, 'd, 'p> Ctx<'w, 'a, 'd, 'p> {
         let Rgba(c, a) = match b {
             Brush::Solid(c) => c,
             Brush::Node(node) => {
-                self.w.warn("Lines drawn with a gradient or image are drawn in one colour");
+                self.w
+                    .warn("Lines drawn with a gradient or image are drawn in one colour");
                 match representative(node) {
                     Some(c) => c,
                     None => return,
@@ -292,7 +342,10 @@ impl<'w, 'a, 'd, 'p> Ctx<'w, 'a, 'd, 'p> {
         if a * opacity <= 0.0 {
             return;
         }
-        let t: f64 = n.attribute("StrokeThickness").and_then(|v| v.parse().ok()).unwrap_or(1.0);
+        let t: f64 = n
+            .attribute("StrokeThickness")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1.0);
         if t <= 0.0 {
             return;
         }
@@ -308,14 +361,32 @@ impl<'w, 'a, 'd, 'p> Ctx<'w, 'a, 'd, 'p> {
             Some("Round") => 1,
             _ => 0,
         };
-        let miter: f64 = n.attribute("StrokeMiterLimit").and_then(|v| v.parse::<f64>().ok()).unwrap_or(10.0).max(1.0);
-        self.set_alpha(self.alpha.last().map_or(1.0, |a| a.0 as f64 / 1000.0), a * opacity);
+        let miter: f64 = n
+            .attribute("StrokeMiterLimit")
+            .and_then(|v| v.parse::<f64>().ok())
+            .unwrap_or(10.0)
+            .max(1.0);
+        self.set_alpha(
+            self.alpha.last().map_or(1.0, |a| a.0 as f64 / 1000.0),
+            a * opacity,
+        );
         self.out.push_str(&color_ops(c, true));
-        let _ = writeln!(self.out, "{} w {} J {} j {} M", num(t), cap(n.attribute("StrokeStartLineCap")), join, num(miter));
+        let _ = writeln!(
+            self.out,
+            "{} w {} J {} j {} M",
+            num(t),
+            cap(n.attribute("StrokeStartLineCap")),
+            join,
+            num(miter)
+        );
         if let Some(d) = n.attribute("StrokeDashArray") {
             let v: Vec<f64> = numbers(d).iter().map(|x| x * t).collect();
             if !v.is_empty() && v.iter().any(|x| *x > 0.0) {
-                let off: f64 = n.attribute("StrokeDashOffset").and_then(|v| v.parse().ok()).unwrap_or(0.0) * t;
+                let off: f64 = n
+                    .attribute("StrokeDashOffset")
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(0.0)
+                    * t;
                 let arr: Vec<String> = v.iter().map(|x| num(*x)).collect();
                 let _ = writeln!(self.out, "[{}] {} d", arr.join(" "), num(off));
                 if n.attribute("StrokeDashCap").is_some_and(|c| c != "Flat") {
@@ -338,14 +409,16 @@ impl<'w, 'a, 'd, 'p> Ctx<'w, 'a, 'd, 'p> {
             "ImageBrush" => {
                 self.q();
                 geo.write_pdf(&mut self.out);
-                self.out.push_str(if geo.nonzero { "W n\n" } else { "W* n\n" });
+                self.out
+                    .push_str(if geo.nonzero { "W n\n" } else { "W* n\n" });
                 self.image_brush(b, geo, bo);
                 self.qq();
             }
             "LinearGradientBrush" | "RadialGradientBrush" => {
                 self.q();
                 geo.write_pdf(&mut self.out);
-                self.out.push_str(if geo.nonzero { "W n\n" } else { "W* n\n" });
+                self.out
+                    .push_str(if geo.nonzero { "W n\n" } else { "W* n\n" });
                 self.gradient(b, bo);
                 self.qq();
             }
@@ -359,13 +432,24 @@ impl<'w, 'a, 'd, 'p> Ctx<'w, 'a, 'd, 'p> {
     }
 
     fn image_brush(&mut self, b: Node<'d, 'p>, geo: &Path, opacity: f64) {
-        let Some(src) = b.attribute("ImageSource") else { return };
+        let Some(src) = b.attribute("ImageSource") else {
+            return;
+        };
         if src.trim_start().starts_with('{') {
-            self.w.warn("Colour-converted images are drawn without their colour profile");
+            self.w
+                .warn("Colour-converted images are drawn without their colour profile");
         }
-        let uri = src.trim().trim_start_matches("{ColorConvertedBitmap").trim().split_whitespace().next().unwrap_or("").trim_end_matches('}');
+        let uri = src
+            .trim()
+            .trim_start_matches("{ColorConvertedBitmap")
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .trim_end_matches('}');
         let key = resolve(&self.key, uri);
-        let Some((id, (iw, ih))) = self.w.image(&key) else { return };
+        let Some((id, (iw, ih))) = self.w.image(&key) else {
+            return;
+        };
         let rect = |s: Option<&str>| -> Option<[f64; 4]> {
             let v = numbers(s?);
             (v.len() == 4).then(|| [v[0], v[1], v[2], v[3]])
@@ -378,7 +462,12 @@ impl<'w, 'a, 'd, 'p> Ctx<'w, 'a, 'd, 'p> {
         let mut vp = rect(b.attribute("Viewport")).unwrap_or([0.0, 0.0, 1.0, 1.0]);
         if b.attribute("ViewportUnits") == Some("RelativeToBoundingBox") {
             let (bw, bh) = (bbox[2] - bbox[0], bbox[3] - bbox[1]);
-            vp = [bbox[0] + vp[0] * bw, bbox[1] + vp[1] * bh, vp[2] * bw, vp[3] * bh];
+            vp = [
+                bbox[0] + vp[0] * bw,
+                bbox[1] + vp[1] * bh,
+                vp[2] * bw,
+                vp[3] * bh,
+            ];
         }
         if vbox[2] <= 0.0 || vbox[3] <= 0.0 || vp[2] <= 0.0 || vp[3] <= 0.0 {
             return;
@@ -391,9 +480,23 @@ impl<'w, 'a, 'd, 'p> Ctx<'w, 'a, 'd, 'p> {
         self.set_alpha(opacity, opacity);
         let t = self.transform(b, "Transform");
         self.cm(&t);
-        let _ = writeln!(self.out, "{} {} {} {} re W n", num(vp[0]), num(vp[1]), num(vp[2]), num(vp[3]));
+        let _ = writeln!(
+            self.out,
+            "{} {} {} {} re W n",
+            num(vp[0]),
+            num(vp[1]),
+            num(vp[2]),
+            num(vp[3])
+        );
         // The image paints the unit square with its first row at y = 1.
-        let _ = writeln!(self.out, "{} 0 0 {} {} {} cm", num(w), num(-h), num(x), num(y + h));
+        let _ = writeln!(
+            self.out,
+            "{} 0 0 {} {} {} cm",
+            num(w),
+            num(-h),
+            num(x),
+            num(y + h)
+        );
         let n = format!("Im{}", id.0);
         let _ = writeln!(self.out, "/{n} Do");
         self.res.xobjects.insert(n, id);
@@ -401,9 +504,18 @@ impl<'w, 'a, 'd, 'p> Ctx<'w, 'a, 'd, 'p> {
 
     fn gradient(&mut self, b: Node<'d, 'p>, opacity: f64) {
         let mut stops: Vec<(f64, Rgba)> = Vec::new();
-        let stops_node = b.children().find(|c| c.tag_name().name().ends_with(".GradientStops"));
-        for s in stops_node.iter().flat_map(|n| n.children()).filter(|c| c.tag_name().name() == "GradientStop") {
-            if let (Some(o), Some(c)) = (s.attribute("Offset").and_then(|v| v.parse::<f64>().ok()), s.attribute("Color").and_then(parse_color)) {
+        let stops_node = b
+            .children()
+            .find(|c| c.tag_name().name().ends_with(".GradientStops"));
+        for s in stops_node
+            .iter()
+            .flat_map(|n| n.children())
+            .filter(|c| c.tag_name().name() == "GradientStop")
+        {
+            if let (Some(o), Some(c)) = (
+                s.attribute("Offset").and_then(|v| v.parse::<f64>().ok()),
+                s.attribute("Color").and_then(parse_color),
+            ) {
                 stops.push((o, c));
             }
         }
@@ -412,13 +524,15 @@ impl<'w, 'a, 'd, 'p> Ctx<'w, 'a, 'd, 'p> {
         }
         stops.sort_by(|a, b| a.0.total_cmp(&b.0));
         if b.attribute("SpreadMethod").is_some_and(|s| s != "Pad") {
-            self.w.warn("Reflected and repeated gradients are drawn padded");
+            self.w
+                .warn("Reflected and repeated gradients are drawn padded");
         }
         let alphas: Vec<f64> = stops.iter().map(|s| s.1 .1).collect();
         let amin = alphas.iter().cloned().fold(1.0, f64::min);
         let amax = alphas.iter().cloned().fold(0.0, f64::max);
         if amax - amin > 0.01 {
-            self.w.warn("Gradients with varying transparency are drawn with uniform transparency");
+            self.w
+                .warn("Gradients with varying transparency are drawn with uniform transparency");
         }
         let alpha = alphas.iter().sum::<f64>() / alphas.len() as f64 * opacity;
         if alpha <= 0.0 {
@@ -426,8 +540,19 @@ impl<'w, 'a, 'd, 'p> Ctx<'w, 'a, 'd, 'p> {
         }
         // One colour space for all stops: RGB unless all are CMYK or gray.
         let same = |f: fn(&Color) -> bool| stops.iter().all(|s| f(&s.1 .0));
-        let space_all = if same(|c| matches!(c, Color::Cmyk(..))) || same(|c| matches!(c, Color::Gray(..))) { None } else { Some(()) };
-        let comp = |c: Color| if space_all.is_some() { color_components(to_rgb(c)) } else { color_components(c) };
+        let space_all =
+            if same(|c| matches!(c, Color::Cmyk(..))) || same(|c| matches!(c, Color::Gray(..))) {
+                None
+            } else {
+                Some(())
+            };
+        let comp = |c: Color| {
+            if space_all.is_some() {
+                color_components(to_rgb(c))
+            } else {
+                color_components(c)
+            }
+        };
         let cs = comp(stops[0].1 .0).1;
         let mut funcs = Vec::new();
         let mut bounds = Vec::new();
@@ -457,7 +582,10 @@ impl<'w, 'a, 'd, 'p> Ctx<'w, 'a, 'd, 'p> {
             let mut f = funcs.remove(0);
             if let Object::Dictionary(d) = &mut f {
                 let (a, b) = (clamp(stops[0].0), clamp(stops[1].0));
-                d.set("Domain", Object::Array(vec![real(a), real(b.max(a + 1e-6))]));
+                d.set(
+                    "Domain",
+                    Object::Array(vec![real(a), real(b.max(a + 1e-6))]),
+                );
             }
             f
         } else {
@@ -501,8 +629,14 @@ impl<'w, 'a, 'd, 'p> Ctx<'w, 'a, 'd, 'p> {
         } else {
             let (cx, cy) = p2(b.attribute("Center"));
             let (ox, oy) = p2(b.attribute("GradientOrigin"));
-            let rx: f64 = b.attribute("RadiusX").and_then(|v| v.parse().ok()).unwrap_or(0.0);
-            let ry: f64 = b.attribute("RadiusY").and_then(|v| v.parse().ok()).unwrap_or(0.0);
+            let rx: f64 = b
+                .attribute("RadiusX")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0.0);
+            let ry: f64 = b
+                .attribute("RadiusY")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0.0);
             if rx <= 0.0 || ry <= 0.0 {
                 return;
             }
@@ -535,19 +669,27 @@ impl<'w, 'a, 'd, 'p> Ctx<'w, 'a, 'd, 'p> {
         if opacity <= 0.0 {
             return;
         }
-        let Some(uri) = n.attribute("FontUri") else { return };
+        let Some(uri) = n.attribute("FontUri") else {
+            return;
+        };
         let (path, frag) = uri.split_once('#').unwrap_or((uri, ""));
         let face: u32 = frag.parse().unwrap_or(0);
         let font_key = resolve(&self.key, path);
-        let Some(slot) = self.w.font(&font_key, face) else { return };
-        let em: f64 = n.attribute("FontRenderingEmSize").and_then(|v| v.parse().ok()).unwrap_or(0.0);
+        let Some(slot) = self.w.font(&font_key, face) else {
+            return;
+        };
+        let em: f64 = n
+            .attribute("FontRenderingEmSize")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0.0);
         if em <= 0.0 {
             return;
         }
         let Rgba(color, ca) = match self.brush(n, "Fill") {
             Some(Brush::Solid(c)) => c,
             Some(Brush::Node(b)) => {
-                self.w.warn("Text filled with a gradient or image is drawn in one colour");
+                self.w
+                    .warn("Text filled with a gradient or image is drawn in one colour");
                 match representative(b) {
                     Some(c) => c,
                     None => return,
@@ -558,9 +700,20 @@ impl<'w, 'a, 'd, 'p> Ctx<'w, 'a, 'd, 'p> {
         if ca * opacity <= 0.0 {
             return;
         }
-        let x0: f64 = n.attribute("OriginX").and_then(|v| v.parse().ok()).unwrap_or(0.0);
-        let y0: f64 = n.attribute("OriginY").and_then(|v| v.parse().ok()).unwrap_or(0.0);
-        let rtl = n.attribute("BidiLevel").and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) % 2 == 1;
+        let x0: f64 = n
+            .attribute("OriginX")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0.0);
+        let y0: f64 = n
+            .attribute("OriginY")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0.0);
+        let rtl = n
+            .attribute("BidiLevel")
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(0)
+            % 2
+            == 1;
         if n.attribute("IsSideways") == Some("true") {
             self.w.warn("Sideways text is drawn upright");
         }
@@ -569,7 +722,11 @@ impl<'w, 'a, 'd, 'p> Ctx<'w, 'a, 'd, 'p> {
         if text.starts_with(&['{', '}']) {
             text.drain(0..2);
         }
-        let glyphs = layout(&self.w.slots[slot].font, n.attribute("Indices").unwrap_or(""), &text);
+        let glyphs = layout(
+            &self.w.slots[slot].font,
+            n.attribute("Indices").unwrap_or(""),
+            &text,
+        );
         if glyphs.is_empty() {
             return;
         }
@@ -582,7 +739,11 @@ impl<'w, 'a, 'd, 'p> Ctx<'w, 'a, 'd, 'p> {
         self.clip(n);
         self.set_alpha(ca * opacity, ca * opacity);
         self.out.push_str(&color_ops(color, false));
-        let skew = if sim.contains("Italic") { em * 0.364 } else { 0.0 };
+        let skew = if sim.contains("Italic") {
+            em * 0.364
+        } else {
+            0.0
+        };
         self.out.push_str("BT\n");
         if sim.contains("Bold") {
             self.out.push_str(&color_ops(color, true));
@@ -607,7 +768,15 @@ impl<'w, 'a, 'd, 'p> Ctx<'w, 'a, 'd, 'p> {
             let continues = matches!(&run, Some((ry, _, _)) if (*ry - gy).abs() < 1e-6);
             if !continues {
                 flush(&mut self.out, &mut run);
-                let _ = writeln!(self.out, "{} 0 {} {} {} {} Tm", num(em), num(skew), num(-em), num(gx), num(gy));
+                let _ = writeln!(
+                    self.out,
+                    "{} 0 {} {} {} {} Tm",
+                    num(em),
+                    num(skew),
+                    num(-em),
+                    num(gx),
+                    num(gy)
+                );
                 run = Some((gy, gx, String::new()));
             }
             if let Some((_, after, body)) = run.as_mut() {
@@ -633,12 +802,19 @@ enum PropVal<'d, 'p> {
 }
 
 fn opacity_of(n: Node) -> f64 {
-    n.attribute("Opacity").and_then(|v| v.parse().ok()).unwrap_or(1.0f64).clamp(0.0, 1.0)
+    n.attribute("Opacity")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1.0f64)
+        .clamp(0.0, 1.0)
 }
 
 /// One colour for a brush that has to be drawn as a colour.
 fn representative(b: Node) -> Option<Rgba> {
-    let mut cs: Vec<Rgba> = b.descendants().filter(|c| c.tag_name().name() == "GradientStop").filter_map(|c| c.attribute("Color").and_then(parse_color)).collect();
+    let mut cs: Vec<Rgba> = b
+        .descendants()
+        .filter(|c| c.tag_name().name() == "GradientStop")
+        .filter_map(|c| c.attribute("Color").and_then(parse_color))
+        .collect();
     if cs.is_empty() {
         return Some(Rgba(Color::Gray(0.5), opacity_of(b)));
     }
@@ -652,7 +828,10 @@ fn representative(b: Node) -> Option<Rgba> {
         }
         a += al;
     }
-    Some(Rgba(Color::Rgb(r / n, g / n, bl / n), a / n * opacity_of(b)))
+    Some(Rgba(
+        Color::Rgb(r / n, g / n, bl / n),
+        a / n * opacity_of(b),
+    ))
 }
 
 struct Glyph {
@@ -670,7 +849,11 @@ struct Glyph {
 fn layout(font: &crate::font::Font, indices: &str, text: &[char]) -> Vec<Glyph> {
     let mut out = Vec::new();
     let mut ci = 0; // next character
-    let entries: Vec<&str> = if indices.is_empty() { Vec::new() } else { indices.split(';').collect() };
+    let entries: Vec<&str> = if indices.is_empty() {
+        Vec::new()
+    } else {
+        indices.split(';').collect()
+    };
     let mut ei = 0;
     loop {
         let entry = entries.get(ei).copied();
@@ -689,11 +872,28 @@ fn layout(font: &crate::font::Font, indices: &str, text: &[char]) -> Vec<Glyph> 
                 e = tail;
             }
         }
-        let mut cluster_text: String = text.get(ci..(ci + chars).min(text.len())).map(|s| s.iter().collect()).unwrap_or_default();
+        let mut cluster_text: String = text
+            .get(ci..(ci + chars).min(text.len()))
+            .map(|s| s.iter().collect())
+            .unwrap_or_default();
         for k in 0..nglyphs {
-            let field = if k == 0 { e } else { entries.get(ei).copied().inspect(|_| ei += 1).unwrap_or("").trim() };
+            let field = if k == 0 {
+                e
+            } else {
+                entries
+                    .get(ei)
+                    .copied()
+                    .inspect(|_| ei += 1)
+                    .unwrap_or("")
+                    .trim()
+            };
             let parts: Vec<&str> = field.split(',').collect();
-            let gid = match parts.first().map(|s| s.trim()).filter(|s| !s.is_empty()).and_then(|s| s.parse::<u16>().ok()) {
+            let gid = match parts
+                .first()
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .and_then(|s| s.parse::<u16>().ok())
+            {
                 Some(g) => g,
                 None => match text.get(ci).and_then(|c| font.cmap.get(c)) {
                     Some(g) => *g,
@@ -705,12 +905,28 @@ fn layout(font: &crate::font::Font, indices: &str, text: &[char]) -> Vec<Glyph> 
                     }
                 },
             };
-            let num_at = |i: usize| parts.get(i).map(|s| s.trim()).filter(|s| !s.is_empty()).and_then(|s| s.parse::<f64>().ok());
+            let num_at = |i: usize| {
+                parts
+                    .get(i)
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty())
+                    .and_then(|s| s.parse::<f64>().ok())
+            };
             let advance = num_at(1).map_or_else(|| font.advance(gid), |a| a / 100.0);
             let u = num_at(2).unwrap_or(0.0) / 100.0;
             let v = num_at(3).unwrap_or(0.0) / 100.0;
-            let t = if k == 0 { Some(std::mem::take(&mut cluster_text)) } else { None };
-            out.push(Glyph { gid, advance, u, v, text: t });
+            let t = if k == 0 {
+                Some(std::mem::take(&mut cluster_text))
+            } else {
+                None
+            };
+            out.push(Glyph {
+                gid,
+                advance,
+                u,
+                v,
+                text: t,
+            });
         }
         ci += chars;
         if entries.is_empty() && ci >= text.len() {
@@ -729,7 +945,11 @@ fn layout(font: &crate::font::Font, indices: &str, text: &[char]) -> Vec<Glyph> 
 /// Keyed elements of a resource dictionary.
 fn collect_keys<'d, 'p>(dict: Node<'d, 'p>, into: &mut HashMap<String, Node<'d, 'p>>) {
     for c in dict.children().filter(|c| c.is_element()) {
-        if let Some(k) = c.attributes().find(|a| a.name() == "Key").map(|a| a.value().to_string()) {
+        if let Some(k) = c
+            .attributes()
+            .find(|a| a.name() == "Key")
+            .map(|a| a.value().to_string())
+        {
             into.insert(k, c);
         }
     }
@@ -738,18 +958,33 @@ fn collect_keys<'d, 'p>(dict: Node<'d, 'p>, into: &mut HashMap<String, Node<'d, 
 pub fn render(w: &mut Writer, key: &str, limits: &Limits) -> Result<(), XpsError> {
     let pkg = w.pkg;
     let text = pkg.text(key)?;
-    let doc = roxmltree::Document::parse(text).map_err(|e| XpsError::Package(format!("/{key}: {e}")))?;
+    let doc =
+        roxmltree::Document::parse(text).map_err(|e| XpsError::Package(format!("/{key}: {e}")))?;
     let page = doc.root_element();
     if page.tag_name().name() != "FixedPage" {
         return Err(XpsError::Package(format!("/{key}: not a FixedPage")));
     }
-    let width: f64 = page.attribute("Width").and_then(|v| v.parse().ok()).filter(|v: &f64| *v > 0.0).ok_or_else(|| XpsError::Package(format!("/{key}: page without width")))?;
-    let height: f64 = page.attribute("Height").and_then(|v| v.parse().ok()).filter(|v: &f64| *v > 0.0).ok_or_else(|| XpsError::Package(format!("/{key}: page without height")))?;
+    let width: f64 = page
+        .attribute("Width")
+        .and_then(|v| v.parse().ok())
+        .filter(|v: &f64| *v > 0.0)
+        .ok_or_else(|| XpsError::Package(format!("/{key}: page without width")))?;
+    let height: f64 = page
+        .attribute("Height")
+        .and_then(|v| v.parse().ok())
+        .filter(|v: &f64| *v > 0.0)
+        .ok_or_else(|| XpsError::Package(format!("/{key}: page without height")))?;
 
     // Remote resource dictionaries are parsed first, so that their nodes
     // live as long as the page.
-    let res_el = page.children().find(|c| c.tag_name().name() == "FixedPage.Resources");
-    let dicts: Vec<Node> = res_el.iter().flat_map(|r| r.children()).filter(|c| c.tag_name().name() == "ResourceDictionary").collect();
+    let res_el = page
+        .children()
+        .find(|c| c.tag_name().name() == "FixedPage.Resources");
+    let dicts: Vec<Node> = res_el
+        .iter()
+        .flat_map(|r| r.children())
+        .filter(|c| c.tag_name().name() == "ResourceDictionary")
+        .collect();
     let remote_texts: Vec<(String, &str)> = dicts
         .iter()
         .filter_map(|d| d.attribute("Source"))
@@ -758,7 +993,10 @@ pub fn render(w: &mut Writer, key: &str, limits: &Limits) -> Result<(), XpsError
             pkg.text(&k).ok().map(|t| (k, t))
         })
         .collect();
-    let remote_docs: Vec<roxmltree::Document> = remote_texts.iter().filter_map(|(_, t)| roxmltree::Document::parse(t).ok()).collect();
+    let remote_docs: Vec<roxmltree::Document> = remote_texts
+        .iter()
+        .filter_map(|(_, t)| roxmltree::Document::parse(t).ok())
+        .collect();
     let mut resources = HashMap::new();
     for d in &remote_docs {
         collect_keys(d.root_element(), &mut resources);
@@ -767,7 +1005,17 @@ pub fn render(w: &mut Writer, key: &str, limits: &Limits) -> Result<(), XpsError
         collect_keys(*d, &mut resources);
     }
 
-    let mut ctx = Ctx { w, key: key.to_string(), out: String::new(), res: PageRes::default(), resources, opacity: 1.0, alpha: vec![(1000, 1000)], depth: 0, max_depth: limits.max_depth };
+    let mut ctx = Ctx {
+        w,
+        key: key.to_string(),
+        out: String::new(),
+        res: PageRes::default(),
+        resources,
+        opacity: 1.0,
+        alpha: vec![(1000, 1000)],
+        depth: 0,
+        max_depth: limits.max_depth,
+    };
     // XPS units (1/96 in, y down) → PDF points (1/72 in, y up).
     let _ = writeln!(ctx.out, "0.75 0 0 -0.75 0 {} cm", num(height * 0.75));
     ctx.children(page)?;
@@ -782,9 +1030,17 @@ mod tests {
 
     #[test]
     fn colors() {
-        assert_eq!(parse_color("#ff000000"), Some(Rgba(Color::Rgb(0.0, 0.0, 0.0), 1.0)));
-        assert_eq!(parse_color("#00a000"), Some(Rgba(Color::Rgb(0.0, 160.0 / 255.0, 0.0), 1.0)));
-        let Some(Rgba(Color::Rgb(r, _, _), a)) = parse_color("sc#0.5,1,0,0") else { panic!() };
+        assert_eq!(
+            parse_color("#ff000000"),
+            Some(Rgba(Color::Rgb(0.0, 0.0, 0.0), 1.0))
+        );
+        assert_eq!(
+            parse_color("#00a000"),
+            Some(Rgba(Color::Rgb(0.0, 160.0 / 255.0, 0.0), 1.0))
+        );
+        let Some(Rgba(Color::Rgb(r, _, _), a)) = parse_color("sc#0.5,1,0,0") else {
+            panic!()
+        };
         assert!((r - 1.0).abs() < 1e-9 && (a - 0.5).abs() < 1e-9);
     }
 }

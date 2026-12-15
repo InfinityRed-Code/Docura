@@ -25,7 +25,10 @@ pub fn real(v: f64) -> Object {
 }
 
 fn deflate(data: &[u8]) -> Vec<u8> {
-    let mut e = flate2::write::ZlibEncoder::new(Vec::with_capacity(data.len() / 2 + 64), flate2::Compression::new(6));
+    let mut e = flate2::write::ZlibEncoder::new(
+        Vec::with_capacity(data.len() / 2 + 64),
+        flate2::Compression::new(6),
+    );
     let _ = e.write_all(data);
     e.finish().unwrap_or_default()
 }
@@ -80,6 +83,9 @@ impl PageRes {
     }
 }
 
+/// An image XObject and its size in XPS units.
+pub type ImageRef = (ObjectId, (f64, f64));
+
 pub struct FontSlot {
     pub id: ObjectId,
     pub font: Font,
@@ -99,7 +105,7 @@ pub struct Writer<'a> {
     /// once per page, each time with a new GUID) → the same slot.
     by_content: HashMap<(u64, usize, u32), usize>,
     pub slots: Vec<FontSlot>,
-    images: HashMap<String, Option<(ObjectId, (f64, f64))>>,
+    images: HashMap<String, Option<ImageRef>>,
     gstates: HashMap<(u16, u16), ObjectId>,
     pub warnings: BTreeSet<String>,
 }
@@ -108,7 +114,18 @@ impl<'a> Writer<'a> {
     pub fn new(pkg: &'a Package) -> Self {
         let mut doc = Document::with_version("1.7");
         let pages_id = doc.new_object_id();
-        Writer { pkg, doc, pages_id, kids: Vec::new(), fonts: HashMap::new(), by_content: HashMap::new(), slots: Vec::new(), images: HashMap::new(), gstates: HashMap::new(), warnings: BTreeSet::new() }
+        Writer {
+            pkg,
+            doc,
+            pages_id,
+            kids: Vec::new(),
+            fonts: HashMap::new(),
+            by_content: HashMap::new(),
+            slots: Vec::new(),
+            images: HashMap::new(),
+            gstates: HashMap::new(),
+            warnings: BTreeSet::new(),
+        }
     }
 
     pub fn warn(&mut self, w: impl Into<String>) {
@@ -139,18 +156,28 @@ impl<'a> Writer<'a> {
                     Some(font) => {
                         let id = self.doc.new_object_id();
                         let res_name = format!("F{}", self.slots.len() + 1);
-                        self.slots.push(FontSlot { id, font, used: BTreeSet::new(), text: BTreeMap::new(), res_name });
+                        self.slots.push(FontSlot {
+                            id,
+                            font,
+                            used: BTreeSet::new(),
+                            text: BTreeMap::new(),
+                            res_name,
+                        });
                         self.by_content.insert(digest, self.slots.len() - 1);
                         Some(self.slots.len() - 1)
                     }
                     None => {
-                        self.warn(format!("A font of the document cannot be read (/{key}); its text is missing"));
+                        self.warn(format!(
+                            "A font of the document cannot be read (/{key}); its text is missing"
+                        ));
                         None
                     }
                 }
             }
             None => {
-                self.warn(format!("A font of the document is missing (/{key}); its text is missing"));
+                self.warn(format!(
+                    "A font of the document is missing (/{key}); its text is missing"
+                ));
                 None
             }
         };
@@ -177,8 +204,14 @@ impl<'a> Writer<'a> {
         let r = match self.pkg.part(key).and_then(crate::image::decode) {
             Some(img) => Some((self.add_image(&img), img.size_units())),
             None => {
-                let what = if self.pkg.part(key).is_some() { "is in a format this converter does not read (TIFF, JPEG XR)" } else { "is missing" };
-                self.warn(format!("An image of the document {what} (/{key}); it is not shown"));
+                let what = if self.pkg.part(key).is_some() {
+                    "is in a format this converter does not read (TIFF, JPEG XR)"
+                } else {
+                    "is missing"
+                };
+                self.warn(format!(
+                    "An image of the document {what} (/{key}); it is not shown"
+                ));
                 None
             }
         };
@@ -195,22 +228,48 @@ impl<'a> Writer<'a> {
             "BitsPerComponent" => 8,
         };
         match &img.pixels {
-            Pixels::Jpeg { data, components, adobe_cmyk } => {
-                d.set("ColorSpace", name(match components {
-                    1 => "DeviceGray",
-                    4 => "DeviceCMYK",
-                    _ => "DeviceRGB",
-                }));
+            Pixels::Jpeg {
+                data,
+                components,
+                adobe_cmyk,
+            } => {
+                d.set(
+                    "ColorSpace",
+                    name(match components {
+                        1 => "DeviceGray",
+                        4 => "DeviceCMYK",
+                        _ => "DeviceRGB",
+                    }),
+                );
                 if *adobe_cmyk {
-                    d.set("Decode", Object::Array([1, 0, 1, 0, 1, 0, 1, 0].iter().map(|v| Object::Integer(*v)).collect()));
+                    d.set(
+                        "Decode",
+                        Object::Array(
+                            [1, 0, 1, 0, 1, 0, 1, 0]
+                                .iter()
+                                .map(|v| Object::Integer(*v))
+                                .collect(),
+                        ),
+                    );
                 }
                 d.set("Filter", name("DCTDecode"));
                 let mut s = Stream::new(d, data.clone());
                 s.allows_compression = false;
                 self.doc.add_object(s)
             }
-            Pixels::Raw { data, components, alpha } => {
-                d.set("ColorSpace", name(if *components == 1 { "DeviceGray" } else { "DeviceRGB" }));
+            Pixels::Raw {
+                data,
+                components,
+                alpha,
+            } => {
+                d.set(
+                    "ColorSpace",
+                    name(if *components == 1 {
+                        "DeviceGray"
+                    } else {
+                        "DeviceRGB"
+                    }),
+                );
                 if let Some(a) = alpha {
                     let sm = flate_stream(
                         &mut self.doc,
@@ -254,12 +313,18 @@ impl<'a> Writer<'a> {
         let base = format!("{}+{}", tag(i), pdf_name(&font.name));
         let k = 1000.0;
         let file_id = if font.cff {
-            let mut st = Stream::new(dictionary! { "Subtype" => name("OpenType"), "Filter" => name("FlateDecode") }, deflate(&font.file));
+            let mut st = Stream::new(
+                dictionary! { "Subtype" => name("OpenType"), "Filter" => name("FlateDecode") },
+                deflate(&font.file),
+            );
             st.allows_compression = false;
             self.doc.add_object(st)
         } else {
             let file = font.subset(&used);
-            let mut st = Stream::new(dictionary! { "Length1" => file.len() as i64, "Filter" => name("FlateDecode") }, deflate(&file));
+            let mut st = Stream::new(
+                dictionary! { "Length1" => file.len() as i64, "Filter" => name("FlateDecode") },
+                deflate(&file),
+            );
             st.allows_compression = false;
             self.doc.add_object(st)
         };
@@ -286,7 +351,12 @@ impl<'a> Writer<'a> {
                 end += 1;
             }
             w.push(Object::Integer(used[j] as i64));
-            w.push(Object::Array(used[j..end].iter().map(|g| real((font.advance(*g) * k).round())).collect()));
+            w.push(Object::Array(
+                used[j..end]
+                    .iter()
+                    .map(|g| real((font.advance(*g) * k).round()))
+                    .collect(),
+            ));
             j = end;
         }
         let mut cid = dictionary! {
@@ -328,7 +398,9 @@ impl<'a> Writer<'a> {
         let count = self.kids.len();
         let kids = std::mem::take(&mut self.kids);
         self.doc.objects.insert(self.pages_id, Object::Dictionary(dictionary! { "Type" => name("Pages"), "Kids" => Object::Array(kids), "Count" => count as i64 }));
-        let catalog = self.doc.add_object(dictionary! { "Type" => name("Catalog"), "Pages" => self.pages_id });
+        let catalog = self
+            .doc
+            .add_object(dictionary! { "Type" => name("Catalog"), "Pages" => self.pages_id });
         let mut info = dictionary! { "Producer" => Object::string_literal("Docura PDF (pdf_xps)") };
         if let Some(t) = &title {
             info.set("Title", text_string(t));
@@ -337,13 +409,23 @@ impl<'a> Writer<'a> {
         self.doc.trailer.set("Root", catalog);
         self.doc.trailer.set("Info", info);
         let mut pdf = Vec::new();
-        self.doc.save_to(&mut pdf).map_err(|e| XpsError::Output(e.to_string()))?;
-        Ok(Output { pdf, pages: count, title, warnings: self.warnings.into_iter().collect() })
+        self.doc
+            .save_to(&mut pdf)
+            .map_err(|e| XpsError::Output(e.to_string()))?;
+        Ok(Output {
+            pdf,
+            pages: count,
+            title,
+            warnings: self.warnings.into_iter().collect(),
+        })
     }
 }
 
 fn pdf_name(s: &str) -> String {
-    let n: String = s.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')).collect();
+    let n: String = s
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        .collect();
     if n.is_empty() {
         "Font".into()
     } else {

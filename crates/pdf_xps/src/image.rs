@@ -4,10 +4,18 @@
 pub enum Pixels {
     /// JPEG data as it is; `adobe_cmyk`: CMYK written by Adobe software,
     /// stored inverted.
-    Jpeg { data: Vec<u8>, components: u8, adobe_cmyk: bool },
+    Jpeg {
+        data: Vec<u8>,
+        components: u8,
+        adobe_cmyk: bool,
+    },
     /// 8 bits per component, `components` 1 (gray) or 3 (RGB), alpha
     /// separately.
-    Raw { data: Vec<u8>, components: u8, alpha: Option<Vec<u8>> },
+    Raw {
+        data: Vec<u8>,
+        components: u8,
+        alpha: Option<Vec<u8>>,
+    },
 }
 
 pub struct Image {
@@ -21,7 +29,10 @@ pub struct Image {
 impl Image {
     /// Size in XPS units (1/96 inch), what `ViewboxUnits="Absolute"` means.
     pub fn size_units(&self) -> (f64, f64) {
-        (self.width as f64 * 96.0 / self.dpi.0, self.height as f64 * 96.0 / self.dpi.1)
+        (
+            self.width as f64 * 96.0 / self.dpi.0,
+            self.height as f64 * 96.0 / self.dpi.1,
+        )
     }
 }
 
@@ -72,7 +83,16 @@ fn jpeg(data: &[u8]) -> Option<Image> {
                 if width == 0 || height == 0 || !matches!(components, 1 | 3 | 4) {
                     return None;
                 }
-                return Some(Image { width, height, dpi, pixels: Pixels::Jpeg { data: data.to_vec(), components, adobe_cmyk: adobe && components == 4 } });
+                return Some(Image {
+                    width,
+                    height,
+                    dpi,
+                    pixels: Pixels::Jpeg {
+                        data: data.to_vec(),
+                        components,
+                        adobe_cmyk: adobe && components == 4,
+                    },
+                });
             }
             _ => {}
         }
@@ -90,7 +110,11 @@ fn png(data: &[u8]) -> Option<Image> {
     buf.truncate(info.buffer_size());
     let (w, h) = (info.width, info.height);
     let dpi = match r.info().pixel_dims {
-        Some(png::PixelDimensions { xppu, yppu, unit: png::Unit::Meter }) if xppu > 0 && yppu > 0 => (xppu as f64 * 0.0254, yppu as f64 * 0.0254),
+        Some(png::PixelDimensions {
+            xppu,
+            yppu,
+            unit: png::Unit::Meter,
+        }) if xppu > 0 && yppu > 0 => (xppu as f64 * 0.0254, yppu as f64 * 0.0254),
         _ => (96.0, 96.0),
     };
     let n = (w * h) as usize;
@@ -105,21 +129,42 @@ fn png(data: &[u8]) -> Option<Image> {
     };
     let opaque = |a: &[u8]| a.iter().all(|v| *v == 255);
     let pixels = match info.color_type {
-        png::ColorType::Grayscale => Pixels::Raw { data: buf.clone(), components: 1, alpha: None },
-        png::ColorType::Rgb => Pixels::Raw { data: buf.clone(), components: 3, alpha: None },
+        png::ColorType::Grayscale => Pixels::Raw {
+            data: buf.clone(),
+            components: 1,
+            alpha: None,
+        },
+        png::ColorType::Rgb => Pixels::Raw {
+            data: buf.clone(),
+            components: 3,
+            alpha: None,
+        },
         png::ColorType::GrayscaleAlpha => {
             let (c, a) = split(2);
             let alpha = (!opaque(&a)).then_some(a);
-            Pixels::Raw { data: c, components: 1, alpha }
+            Pixels::Raw {
+                data: c,
+                components: 1,
+                alpha,
+            }
         }
         png::ColorType::Rgba => {
             let (c, a) = split(4);
             let alpha = (!opaque(&a)).then_some(a);
-            Pixels::Raw { data: c, components: 3, alpha }
+            Pixels::Raw {
+                data: c,
+                components: 3,
+                alpha,
+            }
         }
         png::ColorType::Indexed => return None,
     };
-    Some(Image { width: w, height: h, dpi, pixels })
+    Some(Image {
+        width: w,
+        height: h,
+        dpi,
+        pixels,
+    })
 }
 
 /// Decode an image part; `None` for formats this converter does not read.

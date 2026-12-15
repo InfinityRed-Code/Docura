@@ -21,7 +21,14 @@ fn one(input: &Path, output: &Path, opts: &pdf_xps::Options) -> bool {
     match pdf_xps::convert(&data, opts) {
         Ok(out) => {
             let ms = t.elapsed().as_millis();
-            println!("{}: {} page(s), {} -> {} bytes, {} ms", input.display(), out.pages, data.len(), out.pdf.len(), ms);
+            println!(
+                "{}: {} page(s), {} -> {} bytes, {} ms",
+                input.display(),
+                out.pages,
+                data.len(),
+                out.pdf.len(),
+                ms
+            );
             for w in &out.warnings {
                 println!("  warning: {w}");
             }
@@ -32,7 +39,11 @@ fn one(input: &Path, output: &Path, opts: &pdf_xps::Options) -> bool {
             true
         }
         Err(e) => {
-            println!("{}: FAILED after {} ms: {e}", input.display(), t.elapsed().as_millis());
+            println!(
+                "{}: FAILED after {} ms: {e}",
+                input.display(),
+                t.elapsed().as_millis()
+            );
             false
         }
     }
@@ -73,22 +84,40 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let opts = pdf_xps::Options::default();
     let ok = match args.as_slice() {
-        [flag, n, input, output] if flag == "--bench" => bench(n.parse().unwrap_or(5), Path::new(input), Path::new(output), &opts),
+        [flag, n, input, output] if flag == "--bench" => bench(
+            n.parse().unwrap_or(5),
+            Path::new(input),
+            Path::new(output),
+            &opts,
+        ),
         [flag, dir, out] if flag == "--dir" => {
             let _ = std::fs::create_dir_all(out);
             let mut all = true;
-            let mut files: Vec<PathBuf> = std::fs::read_dir(dir).map(|r| r.filter_map(|e| e.ok()).map(|e| e.path()).collect()).unwrap_or_default();
+            let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+                .map(|r| r.filter_map(|e| e.ok()).map(|e| e.path()).collect())
+                .unwrap_or_default();
             files.sort();
-            for f in files.iter().filter(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("xps"))) {
-                let o = Path::new(out).join(f.file_stem().unwrap()).with_extension("pdf");
+            for f in files
+                .iter()
+                .filter(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("xps")))
+            {
+                let o = Path::new(out)
+                    .join(f.file_stem().unwrap())
+                    .with_extension("pdf");
                 all &= one(f, &o, &opts);
             }
             all
         }
-        [input] => one(Path::new(input), &Path::new(input).with_extension("pdf"), &opts),
+        [input] => one(
+            Path::new(input),
+            &Path::new(input).with_extension("pdf"),
+            &opts,
+        ),
         [input, output] => one(Path::new(input), Path::new(output), &opts),
         _ => {
-            eprintln!("usage: xps2pdf <in.xps> [out.pdf] | --dir <in> <out> | --bench <n> <in> <out>");
+            eprintln!(
+                "usage: xps2pdf <in.xps> [out.pdf] | --dir <in> <out> | --bench <n> <in> <out>"
+            );
             false
         }
     };

@@ -36,11 +36,13 @@ function Wait-Pdf([string] $Like, [datetime] $Since) {
 # layer (searched in the raw PDF is not possible: compressed; the app writes
 # ToUnicode, so ask Ghostscript when it is there, else skip).
 function Inspect([string] $Pdf, [string] $Text) {
-    $bytes = [IO.File]::ReadAllBytes($Pdf)
-    $s = [Text.Encoding]::ASCII.GetString($bytes)
-    $m = [regex]::Match($s, '/MediaBox\s*\[\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\]')
-    $size = if ($m.Success) { '{0:0} x {1:0} mm' -f ([double]$m.Groups[3].Value / 72 * 25.4), ([double]$m.Groups[4].Value / 72 * 25.4) } else { '?' }
+    # The app writes object streams: the page size is read by Ghostscript
+    # (-dPDFINFO), which also extracts the text.
     $gs = Get-ChildItem (Join-Path $env:ProgramFiles 'gs\*\bin\gswin64c.exe') -ErrorAction SilentlyContinue | Select-Object -Last 1
+    if (-not $gs) { return 'Ghostscript not installed: size and text not checked' }
+    $info = & $gs.FullName -q -dNODISPLAY -dNOSAFER -dPDFINFO $Pdf 2>&1 | Out-String
+    $m = [regex]::Match($info, 'MediaBox: \[\s*[\d.]+\s+[\d.]+\s+([\d.]+)\s+([\d.]+)\s*\]')
+    $size = if ($m.Success) { '{0:0} x {1:0} mm' -f ([double]$m.Groups[1].Value / 72 * 25.4), ([double]$m.Groups[2].Value / 72 * 25.4) } else { '?' }
     $found = 'not checked'
     if ($gs) {
         $txt = & $gs.FullName -q -dNOPAUSE -dBATCH -sDEVICE=txtwrite -o - $Pdf 2>$null | Out-String
@@ -59,9 +61,8 @@ try {
         $doc = $word.Documents.Add()
         $doc.PageSetup.Orientation = $c[3]; $doc.PageSetup.PageWidth = $c[1] * $mm; $doc.PageSetup.PageHeight = $c[2] * $mm
         $doc.Content.Text = "$($c[0]) Größe Übermut Straße"
-        # The job name comes from the document title.
-        $doc.BuiltInDocumentProperties.Item('Title').Value = $c[0]
-        $path = Join-Path $env:TEMP ("$($c[0]).docx"); $doc.SaveAs2([ref]$path)
+        # The job name comes from the file name.
+        [string]$path = Join-Path $env:TEMP ("$($c[0]).docx"); $doc.SaveAs2($path)
         $doc.PrintOut([ref]$false)
         $doc.Close([ref]0)
         $pdf = Wait-Pdf ($c[0] -replace ' .*$', '') $since

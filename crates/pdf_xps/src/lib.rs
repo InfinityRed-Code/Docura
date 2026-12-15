@@ -37,7 +37,12 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { max_unpacked: 4 << 30, max_pages: 100_000, max_depth: 256, max_time: Duration::from_secs(300) }
+        Limits {
+            max_unpacked: 4 << 30,
+            max_pages: 100_000,
+            max_depth: 256,
+            max_time: Duration::from_secs(300),
+        }
     }
 }
 
@@ -101,7 +106,11 @@ pub fn convert(input: &[u8], opts: &Options) -> Result<Output, XpsError> {
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| convert_inner(input, opts))) {
         Ok(r) => r,
         Err(p) => {
-            let msg = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_else(|| "panic".into());
+            let msg = p
+                .downcast_ref::<&str>()
+                .map(|s| s.to_string())
+                .or_else(|| p.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "panic".into());
             Err(XpsError::Internal(msg))
         }
     }

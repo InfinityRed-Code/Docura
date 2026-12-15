@@ -8,7 +8,8 @@ fn be16(b: &[u8], at: usize) -> Option<u16> {
 }
 
 fn be32(b: &[u8], at: usize) -> Option<u32> {
-    b.get(at..at + 4).map(|s| u32::from_be_bytes([s[0], s[1], s[2], s[3]]))
+    b.get(at..at + 4)
+        .map(|s| u32::from_be_bytes([s[0], s[1], s[2], s[3]]))
 }
 
 /// The 16 bytes of a GUID written as `XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX`
@@ -122,7 +123,12 @@ impl Font {
         let face = ttf_parser::Face::parse(data, index).ok()?;
         let upem = face.units_per_em() as f64;
         let num_glyphs = face.number_of_glyphs() as usize;
-        let advances = (0..num_glyphs).map(|g| face.glyph_hor_advance(ttf_parser::GlyphId(g as u16)).unwrap_or(0)).collect();
+        let advances = (0..num_glyphs)
+            .map(|g| {
+                face.glyph_hor_advance(ttf_parser::GlyphId(g as u16))
+                    .unwrap_or(0)
+            })
+            .collect();
         let mut cmap = HashMap::new();
         if let Some(t) = face.tables().cmap {
             for sub in t.subtables {
@@ -147,7 +153,20 @@ impl Font {
         let cff = tables.contains_key(b"CFF ") && !tables.contains_key(b"glyf");
         // What the subset needs; glyphs are addressed by index (Identity), so
         // neither cmap nor layout tables go into the PDF.
-        tables.retain(|k, _| matches!(k, b"head" | b"hhea" | b"maxp" | b"hmtx" | b"cvt " | b"fpgm" | b"prep" | b"glyf" | b"loca"));
+        tables.retain(|k, _| {
+            matches!(
+                k,
+                b"head"
+                    | b"hhea"
+                    | b"maxp"
+                    | b"hmtx"
+                    | b"cvt "
+                    | b"fpgm"
+                    | b"prep"
+                    | b"glyf"
+                    | b"loca"
+            )
+        });
         Some(Font {
             upem,
             num_glyphs,
@@ -155,7 +174,12 @@ impl Font {
             cmap,
             ascent: face.ascender() as f64 * k,
             descent: face.descender() as f64 * k,
-            bbox: [bb.x_min as f64 * k, bb.y_min as f64 * k, bb.x_max as f64 * k, bb.y_max as f64 * k],
+            bbox: [
+                bb.x_min as f64 * k,
+                bb.y_min as f64 * k,
+                bb.x_max as f64 * k,
+                bb.y_max as f64 * k,
+            ],
             name,
             cff,
             file: if cff { data.to_vec() } else { Vec::new() },
@@ -173,9 +197,15 @@ impl Font {
         let loca = self.tables.get(b"loca")?;
         let long = be16(self.tables.get(b"head")?, 50)? == 1;
         let (a, b) = if long {
-            (be32(loca, gid as usize * 4)? as usize, be32(loca, gid as usize * 4 + 4)? as usize)
+            (
+                be32(loca, gid as usize * 4)? as usize,
+                be32(loca, gid as usize * 4 + 4)? as usize,
+            )
         } else {
-            (be16(loca, gid as usize * 2)? as usize * 2, be16(loca, gid as usize * 2 + 2)? as usize * 2)
+            (
+                be16(loca, gid as usize * 2)? as usize * 2,
+                be16(loca, gid as usize * 2 + 2)? as usize * 2,
+            )
         };
         glyf.get(a..b.max(a))
     }
@@ -187,8 +217,7 @@ impl Font {
             return out;
         }
         let mut at = 10;
-        loop {
-            let (Some(flags), Some(g)) = (be16(data, at), be16(data, at + 2)) else { break };
+        while let (Some(flags), Some(g)) = (be16(data, at), be16(data, at + 2)) {
             out.push(g as u32);
             at += 4;
             at += if flags & 0x1 != 0 { 4 } else { 2 };
@@ -230,15 +259,28 @@ mod tests {
 
     #[test]
     fn obfuscation_key_order() {
-        let k = guid_key("/Documents/1/Resources/Fonts/B2D0F9A3-A929-4807-85B2-0289C10324B1.odttf").unwrap();
-        assert_eq!(k, [0xB2, 0xD0, 0xF9, 0xA3, 0xA9, 0x29, 0x48, 0x07, 0x85, 0xB2, 0x02, 0x89, 0xC1, 0x03, 0x24, 0xB1]);
+        let k = guid_key("/Documents/1/Resources/Fonts/B2D0F9A3-A929-4807-85B2-0289C10324B1.odttf")
+            .unwrap();
+        assert_eq!(
+            k,
+            [
+                0xB2, 0xD0, 0xF9, 0xA3, 0xA9, 0x29, 0x48, 0x07, 0x85, 0xB2, 0x02, 0x89, 0xC1, 0x03,
+                0x24, 0xB1
+            ]
+        );
         // The first bytes of a real spool file (Consolas, MXDC): the offset
         // table and the tag of the first table record, GDEF.
-        let raw = [0xB1, 0x25, 0x03, 0xC1, 0x89, 0x1A, 0xB3, 0x85, 0x07, 0x4C, 0x29, 0x29, 0xE4, 0xBD, 0x95, 0xF4];
+        let raw = [
+            0xB1, 0x25, 0x03, 0xC1, 0x89, 0x1A, 0xB3, 0x85, 0x07, 0x4C, 0x29, 0x29, 0xE4, 0xBD,
+            0x95, 0xF4,
+        ];
         let mut data = raw.to_vec();
         data.resize(40, 0);
         let plain = deobfuscate("x/b2d0f9a3-a929-4807-85b2-0289c10324b1.odttf", &data);
-        assert_eq!(&plain[..16], &[0, 1, 0, 0, 0, 0x18, 1, 0, 0, 4, 0, 0x80, b'G', b'D', b'E', b'F']);
+        assert_eq!(
+            &plain[..16],
+            &[0, 1, 0, 0, 0, 0x18, 1, 0, 0, 4, 0, 0x80, b'G', b'D', b'E', b'F']
+        );
         // Obfuscating twice restores the data.
         let data: Vec<u8> = (0..64).collect();
         let name = "x/B2D0F9A3-A929-4807-85B2-0289C10324B1.odttf";
