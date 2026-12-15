@@ -3607,6 +3607,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "pdf_xps"
+version = "1.8.0"
+dependencies = [
+ "flate2",
+ "lopdf",
+ "pdf_core",
+ "pdf_pdfium",
+ "pdf_ps",
+ "pdf_types",
+ "png 0.18.1",
+ "roxmltree 0.21.1",
+ "ttf-parser",
+ "zip 2.4.2",
+]
+
+[[package]]
 name = "pdfium-render"
 version = "0.8.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"

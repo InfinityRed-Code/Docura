@@ -1,6 +1,6 @@
 # Freie Seitengrößen für „Docura PDF“ (Issue #50)
 
-Stand: 15.12.2026, Machbarkeit belegt, Konverter noch nicht gebaut.
+Stand: 15.12.2026, Machbarkeit belegt, Konverter `pdf_xps` in erster Fassung (noch nicht in der App).
 
 ## Problem
 
@@ -89,3 +89,39 @@ Neues Crate `crates/pdf_xps` (reines Rust), Gegenstück zu `pdf_ps`:
 A0) in exakter Größe, Text durchsuchbar, und **schneller als Ghostscript**
 auf dem PostScript desselben Auftrags (`just printer-bench` um XPS
 erweitern).
+
+## Stand `pdf_xps` (15.12.2026)
+
+`crates/pdf_xps`, Beispiel `cargo run --release -p pdf_xps --example xps2pdf -- <in.xps> [out.pdf]`
+(`--dir`, `--bench n`). Umgesetzt: Paket mit gestückelten Teilen und
+Beziehungen, `Canvas`/`Path`/`Glyphs`, Pfadsprache mit Bögen und
+`PathGeometry`, `RenderTransform`, `Clip`, `Opacity` (verschachtelt),
+Volltonfarben (`#`, `sc#`, `ContextColor` ohne Profil), lineare und radiale
+Verläufe (Pad), `ImageBrush` (JPEG unverändert, PNG mit Alpha), Striche
+(Breite, Strichelung, Enden, Ecken), Schriften (entschleiert, nach Inhalt
+zusammengelegt – der Spooler bettet jede Schrift je Seite neu ein –, als
+Untermenge, `ToUnicode` aus `UnicodeString`), fett/kursiv simuliert.
+Näherungsweise mit Warnung: Deckkraftmasken, gekachelte Bildpinsel,
+gespiegelte/wiederholte Verläufe, Verläufe mit wechselnder Transparenz,
+`VisualBrush`, TIFF/JPEG XR.
+
+Fehler gefunden und behoben: Die Byte-Reihenfolge des Schlüssels ist die
+Schreibreihenfolge der GUID (nicht die Speicher-Reihenfolge); ein Test mit
+echten Spool-Bytes hält das fest.
+
+Messung (gleiche Druckaufträge, einmal als XPS über den Prototyp, einmal
+als PostScript über „Docura PDF Driver“; Median, Ghostscript 10.07.1
+`pdfwrite`):
+
+| Auftrag | `pdf_xps` | `pdf_ps` | Ghostscript |
+|---|---|---|---|
+| Testseite (3 Seiten, 5 Schriften) | 21 ms, 98 KB | 66 ms, 105 KB | 502 ms, 114 KB |
+| schwer A4 (5 Seiten Foto, Verlauf, Transparenz) | 17 ms, 386 KB | 194 ms, 411 KB | 1303 ms, 474 KB |
+| schwer A3 quer | 17 ms, 387 KB | 338 ms, 697 KB | 2286 ms, 822 KB |
+| schwer A0 | 17 ms, 387 KB | 719 ms, 455 KB | 4489 ms, 534 KB |
+
+Text der Testseite vollständig durchsuchbar (Umlaute, €, ‰, „“, →).
+
+Nächste Schritte: App (Anschluss `.xps`, Erkennung am Inhalt), endgültige
+GPD (29 Formate, Namen), Setup-Migration, `printer-bench` um XPS
+erweitern, Tests mit Office über den echten Treiber.

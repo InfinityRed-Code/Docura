@@ -1,0 +1,21 @@
+[package]
+name = "pdf_xps"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "XPS → PDF for print jobs, in pure Rust (free page sizes, #50)"
+
+[dependencies]
+lopdf = { workspace = true }
+flate2 = "1"
+ttf-parser = "0.25"
+roxmltree = "0.21"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+png = "0.18"
+pdf_ps = { workspace = true }
+
+[dev-dependencies]
+pdf_pdfium = { workspace = true }
+pdf_core = { workspace = true }
+pdf_types = { workspace = true }
