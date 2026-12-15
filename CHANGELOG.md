@@ -11,6 +11,23 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.9.0] — 2026-12-15
+
+The virtual printer takes any page size, also a custom one from Word
+(#50), and converts jobs much faster; Docura builds on Linux too.
+
+For users, in short:
+- **Free page sizes in "Docura PDF" (#50).** A custom page size set in
+  Word (e.g. 500 × 300 mm) or in any other program now comes out of the
+  printer exactly; before, it arrived as Letter. All named sizes up to A0
+  stay, and the paper list shows their names in the language of Windows.
+  Print jobs are converted in a few hundredths of a second. The update
+  switches the printer over by itself, also when it runs silently.
+- **3D view: zooming in no longer cuts the model open (#37).**
+- **Scrolling past the end of a document no longer shifts the window
+  (#38).**
+- **Licence:** Apache-2.0 with the Commons Clause (see below).
+
 ### Added
 - **Virtual printer: free page sizes, also from Word (#50).** A custom
   page size in Word (e.g. 500 × 300 mm or 123 × 456 mm), a free size from
