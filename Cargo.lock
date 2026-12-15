@@ -995,6 +995,7 @@ dependencies = [
  "pdf_services",
  "pdf_sign",
  "pdf_types",
+ "pdf_xps",
  "regex",
  "semver",
  "serde",

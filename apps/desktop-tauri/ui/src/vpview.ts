@@ -26,7 +26,7 @@ export type VirtualPrinterView = {
 };
 
 /** Why a print job gave no PDF (`Failure` in vprinter.rs). */
-export type PrintJobFailure = "unreadable" | "builtin_without_ghostscript" | "both" | "ghostscript" | "not_written";
+export type PrintJobFailure = "unreadable" | "builtin_without_ghostscript" | "both" | "ghostscript" | "not_written" | "xps";
 
 /** The event "print-job-failed": why, and where the job file was kept. */
 export type PrintJobFailed = { reason: PrintJobFailure; kept: string | null };
@@ -43,6 +43,7 @@ export function printJobFailedMessage(f: PrintJobFailed): Array<{ key: string; p
     both: "vp.fail.both",
     ghostscript: "vp.fail.ghostscript",
     not_written: "vp.fail.notWritten",
+    xps: "vp.fail.xps",
   };
   return [
     { key: "vp.fail.intro" },
