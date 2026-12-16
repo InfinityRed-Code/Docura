@@ -11,6 +11,25 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.10.2] — 2026-12-16
+
+Dependencies brought up to date (first step).
+
+### Changed
+- **Dependencies updated.** All Rust crates to their newest compatible
+  versions (`cargo update`, about 290 packages, among them Tauri 2.10 →
+  2.13 and its plugins); on the UI side the Tauri packages to match
+  (`@tauri-apps/api` 2.13, plugins autostart 2.7, dialog 2.9, fs 2.8,
+  opener 2.7) and Lucide 1.17 → 1.93. The Tauri CLI stays at 2.10.1 for
+  now: its new installer template needs the Docura changes carried over
+  first. Major updates that need code changes (lopdf, pdfium-render, Vite,
+  TypeScript, the RustCrypto crates …) follow separately.
+
+### Fixed
+- **Test of the printer setup on Windows checkouts.** The check of the
+  old paper forms looked for a blank line as `\n\n` and failed where git
+  writes CRLF line ends.
+
 ## [1.9.0] — 2026-12-15
 
 The virtual printer takes any page size, also a custom one from Word

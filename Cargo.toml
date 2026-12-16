@@ -20,7 +20,7 @@ members = [
 exclude = ["vendor/prc"]
 
 [workspace.package]
-version = "1.9.0"
+version = "1.10.2"
 edition = "2021"
 license = "LicenseRef-Apache-2.0-with-Commons-Clause"  # see LICENSE
 publish = false
