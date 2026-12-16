@@ -60,6 +60,10 @@ const REFERENCE: &[(&str, Result<(usize, usize), &str>)] = &[
     ("a3drtemplate_01.stream-26.prc", Ok((12, 1))),
     ("davidgbarnes-submitted-version.stream-66.prc", Ok((10, 5))),
     ("davidgbarnes-submitted-version.stream-139.prc", Ok((192, 96))),
+    // ... since the walk follows the stored normals (and without normals).
+    ("sheldonian-theater-PDF3D.stream-58.prc", Ok((2160, 32))),
+    ("GoldenCap_Example_Animated.stream-18.prc", Ok((24000, 13))),
+    ("Fronema-I-XPro4D-StirlingMotorWN2-3pgs.stream-212.prc", Ok((52073, 91))),
     // Highly compressed tessellation that does not pass: not shown.
     ("3D-PDF-Sample-Gear-Box.stream-48.prc", Err("compressed-unverified")),
     // Only exact CAD geometry.
@@ -82,6 +86,66 @@ fn sample_files_match_the_reference() {
         let got = load(&bytes).map(|m| (m.scene.triangle_count(), m.scene.instances.len())).map_err(|e| e.code());
         assert_eq!(&got, expected, "{name}");
     }
+}
+
+/// The same model with plain and with highly compressed tessellation: a
+/// compressed mesh that passes the check has every point within the
+/// tolerance of a point of the plain mesh at the same position in the
+/// file, and most meshes pass. The ones that do not pass are the ones the
+/// check is for: several of them are decoded wrong.
+#[cfg(feature = "prc-compressed-tess")]
+#[test]
+fn checked_compressed_meshes_match_the_plain_copy_of_the_model() {
+    use prc::prc_gen::PRC_TYPE_TESS_idConcrete as Tess;
+    let Some(dir) = samples() else { return };
+    let parse = |name: &str| {
+        let bytes = std::fs::read(dir.join(name)).expect("sample");
+        let opts = prc::common::ParsingOptions { verbose: false, all: false, globals: true, tree: true, tess: true, geom: false, extgeom: false, schema: true, modelfile: true, dump_attachments: false };
+        prc::common::prc_describe(&bytes, "x.prc", &opts).expect("parses")
+    };
+    let (plain, compressed) = (parse("3D_PDF_PROSTEP-Auto_Carburetor.stream-78.prc"), parse("3D-PDF-Sample-Carburetor.stream-48.prc"));
+    let originals: Vec<Vec<[f64; 3]>> = plain
+        .fsi
+        .iter()
+        .flat_map(|f| &f.tess.tess)
+        .filter_map(|t| match &t.id_concrete {
+            Tess::tess_3d(t) => Some(t.tessellation_coordinates.coordinates.chunks_exact(3).map(|c| [c[0].value, c[1].value, c[2].value]).collect()),
+            _ => None,
+        })
+        .collect();
+    let meshes: Vec<_> = compressed
+        .fsi
+        .iter()
+        .flat_map(|f| &f.tess.tess)
+        .filter_map(|t| match &t.id_concrete {
+            Tess::tess_3d_compressed(c) => Some(c),
+            _ => None,
+        })
+        .collect();
+    assert_eq!((originals.len(), meshes.len()), (51, 51));
+    let (mut passed, mut wrong_rejected) = (0, 0);
+    for (i, (c, original)) in meshes.iter().zip(&originals).enumerate() {
+        let (pos, _tris, _stats, _bits, check) = pdf_3d::prc::debug_decode_compressed(c).expect("decodes");
+        let o = c.origin_array.as_ref().map_or([0.0; 3], |o| [o[0].value as f64, o[1].value as f64, o[2].value as f64]);
+        let tol = c.tolerance.value;
+        let far = pos
+            .iter()
+            .filter(|p| {
+                let p = [p[0] + o[0], p[1] + o[1], p[2] + o[2]];
+                !original.iter().any(|q| (0..3).map(|k| (p[k] - q[k]).powi(2)).sum::<f64>().sqrt() <= tol)
+            })
+            .count();
+        match check {
+            None => {
+                passed += 1;
+                assert_eq!(far, 0, "mesh {i} passes the check with {far} of {} points off", pos.len());
+            }
+            Some(_) if far > 0 => wrong_rejected += 1,
+            Some(_) => {}
+        }
+    }
+    assert!(passed >= 35, "{passed} of 51 meshes pass");
+    assert!(wrong_rejected >= 10, "{wrong_rejected}");
 }
 
 #[test]

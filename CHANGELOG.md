@@ -11,6 +11,57 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.11.0] — 2026-12-16
+
+More PRC models in 3D PDFs open interactively (part of #23).
+
+For users, in short:
+- **More CAD models (PRC) open in the 3D view (#23)**: models stored with
+  "highly compressed" geometry are decoded more reliably. Of 640 sample
+  models, 452 now open interactively (432 before); the rest keep their
+  preview image and the hint with the reason, as before.
+
+### Added
+- **PRC: the walk through a highly compressed mesh follows the stored
+  normals (#23).** The decoder used to carry the winding from triangle to
+  triangle; where a model's triangles are not wound alike it took a wrong
+  turn and everything after it ended up in the wrong place. The "reversed"
+  bit of a stored normal says which way a triangle faces, and with that
+  which neighbour comes first; the decoder follows it now (both readings of
+  the bit are tried per mesh, some writers wind against their normals).
+  Triangles lower than two tolerances, which rounding can turn over, are
+  tried both ways like triangles without area.
+- **PRC: stored normals are decoded** (azimuth and elevation in a system of
+  their triangle, settled on sample files) and used as evidence: a triangle
+  that takes over normals from its neighbours has to face their way.
+- **PRC: the length of a vector as the writer takes it**: Newton's iteration
+  on the squared length rounded to single precision (annex of the PRC
+  working draft) instead of `sqrt`; the two differ in the last bit for one
+  vector in four.
+
+### Changed
+- **PRC: a new self-check decides whether a compressed mesh is shown.** A
+  mesh passes when its normal data adds up, no triangle faces against the
+  normals it reuses, no turn was taken without evidence, planar faces are
+  planar, and its points do not depend on the last bits of the arithmetic:
+  it is decoded with the sums rounded in four orders and no point may move
+  by more than a quarter of the tolerance. Meshes without stored normals
+  pass when they are stable and do not turn at a triangle too low to have
+  a reliable winding. The old check (winding, folded triangles, edges)
+  rejected sound meshes and let a wrong one through. Measured on a model
+  that exists with plain and with compressed tessellation: all 37 meshes
+  that pass are right to within the tolerance, all 12 wrong ones are
+  rejected. On the sample corpus 31,479 of 34,859 compressed meshes pass
+  (23,196 before) and 25 of 166 files with compressed tessellation open
+  completely (5 before). A model is still shown completely or not at all.
+  Loading takes longer for compressed models (the check decodes a mesh up
+  to five times): all 640 samples in 15 s instead of 10.5 s.
+- Developer tool `prc_compare` (`crates/pdf_3d/examples`) compares the
+  decoded points of a compressed model with the plain copy of the same
+  model; `docs/prc-viewing.md` section 3 has the findings, including what
+  was tried without success to reproduce the writer's arithmetic bit for
+  bit.
+
 ## [1.9.0] — 2026-12-15
 
 The virtual printer takes any page size, also a custom one from Word
