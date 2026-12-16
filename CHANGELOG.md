@@ -11,6 +11,54 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.12.0] — 2026-12-16
+
+Every PRC model with a triangle mesh opens interactively (part of #23).
+
+For users, in short:
+- **CAD models (PRC) in 3D PDFs open in the 3D view (#23)**: models with
+  "highly compressed" geometry, of which most only showed their preview
+  image, are now decoded exactly. Of 640 sample models, 593 open
+  interactively (452 before); the other 47 hold no triangle mesh at all.
+- **Smoother shading for these models**: the normals stored in the file
+  are used instead of computed ones.
+
+### Changed
+- **PRC: the decoder for highly compressed tessellation is rewritten to
+  reproduce the writer bit for bit (#23).** Every point of such a mesh is
+  built from points before it, and over thin triangles a difference in the
+  last bit grows by sixteen orders of magnitude within sixty points; 1.11
+  could only detect that and leave the model out. The decoder now follows
+  ISO 14739-1 as corrected by the PDF Association's public errata
+  (pdf-association/pdf-issues #727 with its decompression outline, #773,
+  #869, #870), which three independent readers follow with identical
+  results:
+  - points are absolute: a piece starts at the origin of the tessellation
+    plus its first offset (the origin was added at the end, which changes
+    every last bit);
+  - which way a triangle faces, and with it which neighbour comes first,
+    is the sign of an inner product with the normal decoded for its first
+    corner, not a stored bit and not carried over from the neighbour;
+  - normals are decoded with the standard's four-term series for sine and
+    cosine, each power formed by repeated multiplication, in systems
+    normalized with `PrcPt::Length`; a reference to one of a point's
+    normals counts back from the last;
+  - a vector that cannot be normalized stays as it is; the fallback system
+    of `MakeOrthoRep` works on its own copy of X.
+  The trial decoding of both readings, the self-check by rounding order
+  and the heuristics of 1.11 are gone: the decoder is half the size and
+  faster. A mesh is shown when every stored array (points, reference
+  flags, references, normal bits, normal angles) is used up exactly.
+- **PRC: stored normals are shown** instead of normals computed from the
+  crease angle.
+
+Measured: on the model that exists with plain and with compressed
+tessellation, all 51 meshes and all 65,354 points are within the tolerance
+of the original (1.11: 37 meshes shown, 12 decoded wrong and held back). On
+the sample corpus all 34,859 compressed meshes in 166 files decode with
+every array used up (1.11: 31,479 meshes, 25 files); loading all 640
+samples takes 14.6 s (1.11: 15 s).
+
 ## [1.11.0] — 2026-12-16
 
 More PRC models in 3D PDFs open interactively (part of #23).

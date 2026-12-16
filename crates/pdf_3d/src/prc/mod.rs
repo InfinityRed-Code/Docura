@@ -176,13 +176,18 @@ fn parse(bytes: &[u8]) -> Result<prc::common::ParsedPrc, PrcError> {
 
 /// Dev probe (examples): decodes a compressed tessellation and checks it.
 /// Returns points (relative to the origin of the tessellation), triangles
-/// in stored order, the decoder's statistics as text, normal bits
-/// read/present, and the reason the check failed, if it did.
+/// in stored order, how much of each stored array was used as text, normal
+/// bits read/present, and the reason the check failed, if it did.
 #[cfg(feature = "prc-compressed-tess")]
 #[doc(hidden)]
 #[allow(clippy::type_complexity)]
 pub fn debug_decode_compressed(t: &prc::prc_gen::PRC_TYPE_TESS_3D_Compressed) -> Result<(Vec<[f64; 3]>, Vec<[u32; 3]>, String, (usize, usize), Option<String>), String> {
     let d = compressed::decode_raw(t)?;
-    let check = compressed::verify(t, &d).err().map(|e| format!("{e:?}"));
-    Ok((d.pos, d.tris, format!("{:?}", d.stats), d.bits, check))
+    let check = compressed::verify(&d).err().map(|e| format!("{e:?}"));
+    let o: [f64; 3] = match &t.origin_array {
+        Some(o) => [o[0].value as f64, o[1].value as f64, o[2].value as f64],
+        None => [0.0; 3],
+    };
+    let pos = d.pos.iter().map(|p| [p[0] - o[0], p[1] - o[1], p[2] - o[2]]).collect();
+    Ok((pos, d.tris, format!("{:?}", d.used), d.used.normal_bits, check))
 }

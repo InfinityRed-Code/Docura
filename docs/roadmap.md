@@ -365,8 +365,8 @@ Reihenfolge nach Nutzerbedarf sortieren, nicht streng umsetzen.
 - [ ] Optional Content Groups (Layer ein/aus) [E][U]
 - [ ] JavaScript-Actions in Formularen sicher ausführen [X: sandboxed JS]
 - [x] 3D-Annotationen: U3D anzeigen (interaktive Ansicht in der Seite: Orbit/Zoom, Ansichten, Render-Modi, Beleuchtung, Modellbaum, Schnitt, Vollbild; Vorschau für Dateien ohne Poster) und 3D-Modell einfügen (glTF/GLB, OBJ, STL, PLY, 3MF → U3D mit Standardansichten und Poster) [X: `pdf_3d`, three.js] (#1)
-- [x] 3D: PRC interaktiv anzeigen: Produktstruktur, normale Tessellierung, hochkomprimierte Tessellierung, soweit sie die Selbstprüfung besteht (seit 1.11: Durchlauf folgt den gespeicherten Normalen, Prüfung gegen Rundungsvarianten; 452 von 640 Beispielmodellen), sonst Poster + Hinweis mit Grund + Rohdaten-Export [X: `pdf_3d`, `vendor/prc`] (#1, #23)
-- [ ] 3D: PRC-Rest: Writer-Arithmetik bitgenau (instabile komprimierte Netze), nur exakte CAD-Geometrie, PRC-interne Ansichten, Drahtgeometrie, PMI, Texturen [X] (#23)
+- [x] 3D: PRC interaktiv anzeigen: Produktstruktur, normale und hochkomprimierte Tessellierung mit gespeicherten Normalen (seit 1.12 bitgenau nach ISO 14739-1 mit den Errata der PDF Association: alle 34 859 komprimierten Netze des Beispielkorpus, 593 von 640 Modellen), sonst Poster + Hinweis mit Grund + Rohdaten-Export [X: `pdf_3d`, `vendor/prc`] (#1, #23)
+- [ ] 3D: PRC-Rest: Modelle nur mit exakter CAD-Geometrie (B-Rep ohne Dreiecksnetz), PRC-interne Ansichten, Drahtgeometrie, PMI, Texturen [X] (#23)
 - [ ] 3D: Texturen und Vertex-Farben beim Einfügen übernehmen, Schnittflächen deckeln, U3D-Linien/-Punkte, Animation [X]
 - [ ] PDF/A-Validierung (veraPDF-CLI Bindung) [X]
 - [ ] PDF/X für Print-Workflows
