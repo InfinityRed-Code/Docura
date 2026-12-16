@@ -1,6 +1,8 @@
 // Lightweight i18n. German is the default; English is the fallback.
 // Keys are flat dotted strings. `t(key, params)` interpolates {name} tokens.
 
+import { localizeError } from "./errtext";
+
 export type Lang = "de" | "en";
 
 export const LANGS: { code: Lang; label: string }[] = [
@@ -515,6 +517,54 @@ const en: Dict = {
   "save.why.readonly": "The drive is write-protected.",
   "save.why.missing": "The folder no longer exists.",
   "save.why.other": "The file could not be written.",
+  // Backend errors (errtext.ts, #63)
+  "err.tooLarge": "The file {path} is too large.",
+  "err.not3d": "{path} is not a 3D model file that Docura can read.",
+  "err.read": "Could not read {path}: {e}",
+  "err.write": "Could not write {path}: {e}",
+  "err.mkdir": "Could not create the folder {path}: {e}",
+  "err.temp": "Could not write a temporary file: {e}",
+  "err.tooManyFiles": "There are too many files named “{name}” in this folder. Choose another name.",
+  "err.settingsPath": "The folder for the settings could not be found.",
+  "err.notPdf": "The file is not a PDF or is damaged.",
+  "err.cannotOpen": "The file could not be opened.",
+  "err.noPages": "The document has no pages.",
+  "err.parse": "The PDF could not be read; it may be damaged ({detail}).",
+  "err.pageGone": "This page does not exist (the document has {count} pages).",
+  "err.lastPage": "The last remaining page cannot be deleted.",
+  "err.notLoaded": "The document is no longer open.",
+  "err.encrypt": "The encryption of the PDF failed ({detail}).",
+  "err.pwNeeded": "Enter a user or owner password.",
+  "err.textBoxGone": "The text box no longer exists.",
+  "err.font": "The font “{name}” is not available.",
+  "err.xfdfEmpty": "The file contains no comments that can be imported.",
+  "err.linkScheme": "This kind of link is not allowed: {url}",
+  "err.noRanges": "Enter at least one page range.",
+  "err.badRange": "“{part}” is not a valid page range (example: 1-3, 5).",
+  "err.rangeTooBig": "The range “{part}” goes beyond the last page ({count}).",
+  "err.rangePage": "Page {part} does not exist.",
+  "err.3dFormat": "The 3D model has an unknown or unsupported format.",
+  "err.3dNoMesh": "The 3D model contains no surfaces that can be displayed.",
+  "err.3dDamaged": "The 3D model is damaged.",
+  "err.3dTooLarge": "The 3D model is too large.",
+  "err.pfxPassword": "The password for the certificate file is wrong.",
+  "err.pfxNoCert": "The certificate file contains no certificate.",
+  "err.pfxNoKey": "The certificate file contains no private key.",
+  "err.pfxBad": "The certificate file could not be read ({detail}).",
+  "err.sigName": "This name cannot be used for a signature.",
+  "err.tsaFailed": "The timestamp server could not be reached ({detail}). Is there an internet connection?",
+  "err.tsaBad": "The timestamp server sent an unusable answer ({detail}).",
+  "err.certStore": "The Windows certificate store reported an error ({detail}).",
+  "err.keyAlgo": "The key type of this certificate is not supported ({name}).",
+  "err.gsStart": "Ghostscript could not be started ({detail}).",
+  "err.gsFailed": "Ghostscript reported an error: {detail}",
+  "err.ocrStart": "Tesseract (text recognition) could not be started ({detail}).",
+  "err.officeStart": "Converting with LibreOffice failed ({detail}).",
+  "err.convBoth": "The built-in converter could not process this print job ({detail}), and neither could Ghostscript: {gs}",
+  "err.convNoGs": "The built-in converter could not process this print job ({detail}). Ghostscript, the other converter, is not installed.",
+  "err.convXps": "The built-in converter could not read this XPS print job ({detail}).",
+  "err.printerSetup": "Setting up the printer failed. Details: {detail}",
+  "err.cancelled": "Canceled.",
   "st.pdfaSkipped": "PDF/A skipped — the document is a fillable form. Saved as regular PDF: {path}",
   "st.gsRequired": "Ghostscript is required — install it first (Settings › PDF/A export)",
   "dlg.pdfaFormTitle": "PDF/A would flatten the form",
@@ -1193,6 +1243,54 @@ const de: Dict = {
   "save.why.readonly": "Das Laufwerk ist schreibgeschützt.",
   "save.why.missing": "Der Ordner existiert nicht (mehr).",
   "save.why.other": "Die Datei konnte nicht geschrieben werden.",
+  // Backend errors (errtext.ts, #63)
+  "err.tooLarge": "Die Datei {path} ist zu groß.",
+  "err.not3d": "{path} ist keine 3D-Modelldatei, die Docura lesen kann.",
+  "err.read": "{path} konnte nicht gelesen werden: {e}",
+  "err.write": "{path} konnte nicht geschrieben werden: {e}",
+  "err.mkdir": "Der Ordner {path} konnte nicht angelegt werden: {e}",
+  "err.temp": "Eine temporäre Datei konnte nicht geschrieben werden: {e}",
+  "err.tooManyFiles": "Im Ordner gibt es zu viele Dateien namens „{name}“. Bitte einen anderen Namen wählen.",
+  "err.settingsPath": "Der Ordner für die Einstellungen wurde nicht gefunden.",
+  "err.notPdf": "Die Datei ist kein PDF oder beschädigt.",
+  "err.cannotOpen": "Die Datei konnte nicht geöffnet werden.",
+  "err.noPages": "Das Dokument hat keine Seiten.",
+  "err.parse": "Das PDF konnte nicht gelesen werden, vielleicht ist es beschädigt ({detail}).",
+  "err.pageGone": "Diese Seite gibt es nicht (das Dokument hat {count} Seiten).",
+  "err.lastPage": "Die letzte verbliebene Seite kann nicht gelöscht werden.",
+  "err.notLoaded": "Das Dokument ist nicht mehr geöffnet.",
+  "err.encrypt": "Die Verschlüsselung des PDFs ist fehlgeschlagen ({detail}).",
+  "err.pwNeeded": "Bitte ein Benutzer- oder Besitzerpasswort eingeben.",
+  "err.textBoxGone": "Das Textfeld gibt es nicht mehr.",
+  "err.font": "Die Schrift „{name}“ ist nicht verfügbar.",
+  "err.xfdfEmpty": "Die Datei enthält keine Kommentare, die sich importieren lassen.",
+  "err.linkScheme": "Diese Art von Link ist nicht erlaubt: {url}",
+  "err.noRanges": "Bitte mindestens einen Seitenbereich angeben.",
+  "err.badRange": "„{part}“ ist kein gültiger Seitenbereich (Beispiel: 1-3, 5).",
+  "err.rangeTooBig": "Der Bereich „{part}“ geht über die letzte Seite ({count}) hinaus.",
+  "err.rangePage": "Seite {part} gibt es nicht.",
+  "err.3dFormat": "Das 3D-Modell hat ein unbekanntes oder nicht unterstütztes Format.",
+  "err.3dNoMesh": "Das 3D-Modell enthält keine darstellbaren Flächen.",
+  "err.3dDamaged": "Das 3D-Modell ist beschädigt.",
+  "err.3dTooLarge": "Das 3D-Modell ist zu groß.",
+  "err.pfxPassword": "Das Passwort für die Zertifikatsdatei ist falsch.",
+  "err.pfxNoCert": "Die Zertifikatsdatei enthält kein Zertifikat.",
+  "err.pfxNoKey": "Die Zertifikatsdatei enthält keinen privaten Schlüssel.",
+  "err.pfxBad": "Die Zertifikatsdatei konnte nicht gelesen werden ({detail}).",
+  "err.sigName": "Dieser Name ist für eine Unterschrift nicht zulässig.",
+  "err.tsaFailed": "Der Zeitstempel-Server war nicht erreichbar ({detail}). Besteht eine Internetverbindung?",
+  "err.tsaBad": "Der Zeitstempel-Server hat eine unbrauchbare Antwort geschickt ({detail}).",
+  "err.certStore": "Der Windows-Zertifikatspeicher meldet einen Fehler ({detail}).",
+  "err.keyAlgo": "Der Schlüsseltyp dieses Zertifikats wird nicht unterstützt ({name}).",
+  "err.gsStart": "Ghostscript konnte nicht gestartet werden ({detail}).",
+  "err.gsFailed": "Ghostscript meldet einen Fehler: {detail}",
+  "err.ocrStart": "Tesseract (Texterkennung) konnte nicht gestartet werden ({detail}).",
+  "err.officeStart": "Die Umwandlung mit LibreOffice ist fehlgeschlagen ({detail}).",
+  "err.convBoth": "Der integrierte Konverter konnte diesen Druckauftrag nicht verarbeiten ({detail}), Ghostscript auch nicht: {gs}",
+  "err.convNoGs": "Der integrierte Konverter konnte diesen Druckauftrag nicht verarbeiten ({detail}). Ghostscript, der andere Konverter, ist nicht installiert.",
+  "err.convXps": "Der integrierte Konverter konnte diesen XPS-Druckauftrag nicht lesen ({detail}).",
+  "err.printerSetup": "Die Einrichtung des Druckers ist fehlgeschlagen. Details: {detail}",
+  "err.cancelled": "Abgebrochen.",
   "st.pdfaSkipped": "PDF/A übersprungen — das Dokument ist ein ausfüllbares Formular. Als normales PDF gespeichert: {path}",
   "st.gsRequired": "Ghostscript wird benötigt — bitte zuerst installieren (Einstellungen › PDF/A-Export)",
   "dlg.pdfaFormTitle": "PDF/A würde das Formular abflachen",
@@ -1406,12 +1504,19 @@ export function setLang(l: Lang): void {
   localStorage.setItem("rustpdf-lang", l);
 }
 
+/** An error (backend text or exception) in the UI language if known. */
+export function errText(e: unknown): string {
+  return localizeError(String(e), t);
+}
+
 export function t(key: string, params?: Record<string, string | number>): string {
   let s = dicts[current][key] ?? en[key] ?? key;
   if (params) {
     for (const [k, v] of Object.entries(params)) {
+      // {e} is an error, mostly from the backend: in the UI language if known.
+      const val = k === "e" ? localizeError(String(v), t) : String(v);
       // Function replacer: "$&" etc. inside values (paths!) must stay literal.
-      s = s.replace(new RegExp(`\\{${k}\\}`, "g"), () => String(v));
+      s = s.replace(new RegExp(`\\{${k}\\}`, "g"), () => val);
     }
   }
   return s;

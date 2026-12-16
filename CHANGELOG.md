@@ -11,6 +11,29 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.10.5] — 2026-12-16
+
+Error messages in the language of the interface (#63).
+
+For users, in short:
+- **Error messages in German or English (#63)**: when something fails, the
+  message now says what went wrong in the language of the interface (file
+  could not be read or written, wrong certificate password, invalid page
+  range, damaged PDF or 3D model, timestamp server unreachable …) instead
+  of an English technical text.
+
+### Fixed
+- **Backend error messages localized (#63).** The Rust side reports most
+  failures as English text; `ui/src/errtext.ts` now recognizes the known
+  ones (file and folder errors, PDF parse errors, page ranges, PKCS#12,
+  timestamp server, Windows certificate store, 3D models, Ghostscript,
+  Tesseract, LibreOffice, virtual printer) and `t()` puts every `{e}`
+  through it, so they appear as a sentence in the UI language with the
+  path and the system message (which Windows already writes in its own
+  language) kept. Unknown messages are shown unchanged. Export and
+  protection errors go through the same path. Test `errtext.test.mjs`
+  also checks that the Rust messages it expects still exist.
+
 ## [1.10.1] — 2026-12-16
 
 Clearer English and an installer in German and English (#63).
