@@ -82,13 +82,13 @@ mod windows_impl {
     use std::time::{Duration, Instant};
 
     use windows::core::PCWSTR;
-    use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
-    use windows::Win32::Graphics::Printing::{ClosePrinter, EnumJobsW, FindClosePrinterChangeNotification, FindFirstPrinterChangeNotification, FindNextPrinterChangeNotification, OpenPrinterW, JOB_INFO_1W, PRINTER_CHANGE_ADD_JOB, PRINTER_CHANGE_DELETE_PRINTER, PRINTER_CHANGE_SET_JOB};
+    use windows::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use windows::Win32::Graphics::Printing::{ClosePrinter, EnumJobsW, FindClosePrinterChangeNotification, FindFirstPrinterChangeNotification, FindNextPrinterChangeNotification, OpenPrinterW, JOB_INFO_1W, PRINTER_HANDLE, PRINTER_CHANGE_ADD_JOB, PRINTER_CHANGE_DELETE_PRINTER, PRINTER_CHANGE_SET_JOB};
     use windows::Win32::System::Threading::WaitForSingleObject;
 
     /// The jobs in the queue: id and document name. `None`: the printer is
     /// gone.
-    fn jobs(printer: HANDLE) -> Option<Vec<(u32, String)>> {
+    fn jobs(printer: PRINTER_HANDLE) -> Option<Vec<(u32, String)>> {
         let (mut needed, mut count) = (0u32, 0u32);
         // First call for the size, then with a buffer; the queue can grow
         // in between, so try a few times.
@@ -116,7 +116,7 @@ mod windows_impl {
         None
     }
 
-    fn note(printer: HANDLE) -> bool {
+    fn note(printer: PRINTER_HANDLE) -> bool {
         match jobs(printer) {
             Some(list) => {
                 super::with_state(|s| s.record(&list, Instant::now()));
@@ -129,9 +129,9 @@ mod windows_impl {
     pub fn listen(printer: &str) {
         let wide: Vec<u16> = printer.encode_utf16().chain(std::iter::once(0)).collect();
         loop {
-            let mut handle = HANDLE::default();
+            let mut handle = PRINTER_HANDLE::default();
             let opened = unsafe { OpenPrinterW(PCWSTR(wide.as_ptr()), &mut handle, None) };
-            if opened.is_err() || handle.is_invalid() {
+            if opened.is_err() || handle.Value.is_null() {
                 // Not installed (yet).
                 std::thread::sleep(Duration::from_secs(10));
                 continue;

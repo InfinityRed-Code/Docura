@@ -79,7 +79,7 @@ static PDFIUM: OnceLock<SyncPdfium> = OnceLock::new();
 /// Held per engine call (one page render, one page's text, one open), never
 /// across a multi-page job, so a background engine (PDF/A rasterizer)
 /// delays the viewer by at most one such call.
-static PDFIUM_LOCK: ReentrantMutex<()> = parking_lot::const_reentrant_mutex(());
+static PDFIUM_LOCK: ReentrantMutex<()> = ReentrantMutex::new(());
 
 /// Hold PDFium for the calls that follow; see [`PDFIUM_LOCK`].
 fn pdfium_lock() -> ReentrantMutexGuard<'static, ()> {
@@ -580,7 +580,7 @@ impl PdfEngine for PdfiumEngine {
         let document = e.doc.as_ref().ok_or(CoreError::DocumentNotLoaded)?;
         let p = document
             .pages()
-            .get(page.0 as u16)
+            .get(page.0 as i32)
             .map_err(|err| CoreError::Engine(format!("page: {err}")))?;
         let sz = PageSize {
             width_pt: p.width().value,
@@ -601,7 +601,7 @@ impl PdfEngine for PdfiumEngine {
         let t_page = std::time::Instant::now();
         let page = document
             .pages()
-            .get(req.page.0 as u16)
+            .get(req.page.0 as i32)
             .map_err(|e| CoreError::Engine(format!("page: {e}")))?;
         let page_t = t_page.elapsed();
         let rot = match req.rotation {
@@ -658,7 +658,7 @@ impl PdfEngine for PdfiumEngine {
         let document = entry.doc.as_ref().ok_or(CoreError::DocumentNotLoaded)?;
         let page = document
             .pages()
-            .get(page.0 as u16)
+            .get(page.0 as i32)
             .map_err(|e| CoreError::Engine(format!("page: {e}")))?;
         let text = page
             .text()
@@ -674,7 +674,7 @@ impl PdfEngine for PdfiumEngine {
         let document = entry.doc.as_ref().ok_or(CoreError::DocumentNotLoaded)?;
         let p = document
             .pages()
-            .get(page.0 as u16)
+            .get(page.0 as i32)
             .map_err(|e| CoreError::Engine(format!("page: {e}")))?;
         let pv = page_view(&p);
         let text = p
@@ -717,7 +717,7 @@ impl PdfEngine for PdfiumEngine {
         let document = entry.doc.as_ref().ok_or(CoreError::DocumentNotLoaded)?;
         let p = document
             .pages()
-            .get(page.0 as u16)
+            .get(page.0 as i32)
             .map_err(|e| CoreError::Engine(format!("page: {e}")))?;
         let text = p
             .text()
@@ -755,7 +755,7 @@ impl PdfEngine for PdfiumEngine {
         let document = entry.doc.as_ref().ok_or(CoreError::DocumentNotLoaded)?;
         let p = document
             .pages()
-            .get(page.0 as u16)
+            .get(page.0 as i32)
             .map_err(|e| CoreError::Engine(format!("page: {e}")))?;
         let pv = page_view(&p);
         let text = p
@@ -788,7 +788,7 @@ impl PdfEngine for PdfiumEngine {
         let document = entry.doc.as_ref().ok_or(CoreError::DocumentNotLoaded)?;
         let p = document
             .pages()
-            .get(page.0 as u16)
+            .get(page.0 as i32)
             .map_err(|e| CoreError::Engine(format!("page: {e}")))?;
         textedit::list(&p).map_err(|e| CoreError::Engine(format!("text blocks: {e}")))
     }
@@ -986,7 +986,7 @@ impl PdfEngine for PdfiumEngine {
         let t = std::time::Instant::now();
         let page = document
             .pages()
-            .get(req.page.0 as u16)
+            .get(req.page.0 as i32)
             .map_err(|e| CoreError::Engine(format!("page: {e}")))?;
         let (rot, swap) = match req.rotation {
             Rotation::R0 => (0, false),
@@ -999,10 +999,11 @@ impl PdfEngine for PdfiumEngine {
         let full_w = (dw * req.zoom.0).round() as i32;
         let full_h = (dh * req.zoom.0).round() as i32;
         let bindings = document.bindings();
-        let bitmap = PdfBitmap::empty(width as i32, height as i32, PdfBitmapFormat::BGRA, bindings)
+        let bitmap = PdfBitmap::empty(width as i32, height as i32, PdfBitmapFormat::BGRA)
             .map_err(|e| CoreError::Engine(format!("bitmap: {e}")))?;
         let bmp = bindings.get_handle_from_bitmap(&bitmap);
-        bindings.FPDFBitmap_FillRect(bmp, 0, 0, width as i32, height as i32, 0xFFFF_FFFF);
+        // SAFETY: `bmp` is the bitmap created above, `width`×`height` in size.
+        unsafe { bindings.FPDFBitmap_FillRect(bmp, 0, 0, width as i32, height as i32, 0xFFFF_FFFF) };
         // Draw the whole page shifted by (-x, -y): PDFium clips to the
         // bitmap and skips page objects (image tiles) outside it entirely.
         const FPDF_ANNOT: i32 = 0x01;
@@ -1010,7 +1011,8 @@ impl PdfEngine for PdfiumEngine {
         // Sticky-note icons are painted here, upright (see `notes`).
         let sticky =
             notes::HiddenNotes::hide(bindings, page_handle, req.page.0, || entry.note_colors());
-        bindings.FPDF_RenderPageBitmap(bmp, page_handle, -x, -y, full_w, full_h, rot, FPDF_ANNOT);
+        // SAFETY: `bmp` and `page_handle` are live; PDFium clips to the bitmap.
+        unsafe { bindings.FPDF_RenderPageBitmap(bmp, page_handle, -x, -y, full_w, full_h, rot, FPDF_ANNOT) };
         // Form fields are not part of that: PDFium draws widgets only through
         // the form module (as `render` does via pdfium-render).
         if document.form().is_some() {
@@ -1043,7 +1045,8 @@ impl PdfEngine for PdfiumEngine {
         // revisions 5/6 (AES-256). -1 = no security handler.
         let bindings = document.bindings();
         let handle = bindings.get_handle_from_document(document);
-        Ok(bindings.FPDF_GetSecurityHandlerRevision(handle) != -1)
+        // SAFETY: `handle` is the loaded document, under the engine lock.
+        Ok(unsafe { bindings.FPDF_GetSecurityHandlerRevision(handle) } != -1)
     }
 
     fn save_copy_bytes(&self, doc: DocumentId) -> CoreResult<Vec<u8>> {
@@ -1084,11 +1087,15 @@ impl PdfEngine for PdfiumEngine {
         };
         let bindings = document.bindings();
         let handle = bindings.get_handle_from_document(document);
-        let ok = bindings.FPDF_SaveAsCopy(
-            handle,
-            &mut writer.fw as *mut FPDF_FILEWRITE,
-            FPDF_REMOVE_SECURITY,
-        );
+        // SAFETY: `handle` is the loaded document; `writer` outlives the call
+        // that writes into it through `write_block`.
+        let ok = unsafe {
+            bindings.FPDF_SaveAsCopy(
+                handle,
+                &mut writer.fw as *mut FPDF_FILEWRITE,
+                FPDF_REMOVE_SECURITY,
+            )
+        };
         if bindings.is_true(ok) {
             Ok(writer.buf)
         } else {
@@ -1105,7 +1112,8 @@ impl PdfEngine for PdfiumEngine {
         // therefore error out, which would read as "everything denied".
         let bindings = document.bindings();
         let handle = bindings.get_handle_from_document(document);
-        let rev = bindings.FPDF_GetSecurityHandlerRevision(handle);
+        // SAFETY: `handle` is the loaded document, under the engine lock.
+        let rev = unsafe { bindings.FPDF_GetSecurityHandlerRevision(handle) };
         let handler = match rev {
             -1 => "Unprotected".to_string(),
             2 => "Standard (rev 2)".to_string(),
@@ -1117,7 +1125,8 @@ impl PdfEngine for PdfiumEngine {
         };
         // /P bitfield, 1-based bit positions per PDF spec table 22.
         // Unprotected documents report 0xFFFF_FFFF (all allowed).
-        let p = bindings.FPDF_GetDocPermissions(handle) as u64;
+        // SAFETY: as above.
+        let p = unsafe { bindings.FPDF_GetDocPermissions(handle) } as u64;
         let bit = |n: u32| p & (1u64 << (n - 1)) != 0;
         let legacy = rev <= 2; // rev 2: bits 9-12 unused, bit 3 covers all printing
         Ok(DocPermissions {
@@ -1140,7 +1149,7 @@ impl PdfEngine for PdfiumEngine {
         let document = entry.doc.as_ref().ok_or(CoreError::DocumentNotLoaded)?;
         let p = document
             .pages()
-            .get(page.0 as u16)
+            .get(page.0 as i32)
             .map_err(|e| CoreError::Engine(format!("page: {e}")))?;
         let pv = page_view(&p);
         let mut out: Vec<PageLink> = Vec::new();

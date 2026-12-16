@@ -154,7 +154,8 @@ fn probe_pdfium(pdfium: &Pdfium, bytes: &[u8], png: &std::path::Path) {
     let img = page
         .render_with_config(&PdfRenderConfig::new().scale_page_by_factor(1.0))
         .expect("render")
-        .as_image();
+        .as_image()
+        .expect("image");
     let rgb = img.to_rgb8();
     let non_white = rgb.pixels().filter(|p| p.0 != [255, 255, 255]).count();
     println!(

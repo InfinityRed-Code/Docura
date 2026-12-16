@@ -148,7 +148,11 @@ impl<'a> HiddenNotes<'a> {
         page_index: u32,
         colors: impl Fn() -> &'c NoteColors,
     ) -> Self {
-        let mut out = HiddenNotes { bindings, hidden: Vec::new(), notes: Vec::new() };        for i in 0..bindings.FPDFPage_GetAnnotCount(page).max(0) {
+        let mut out = HiddenNotes { bindings, hidden: Vec::new(), notes: Vec::new() };
+        // SAFETY: `page` is a loaded page of the bindings it came from; every
+        // annotation handle is checked for null and closed in `Drop`.
+        unsafe {
+        for i in 0..bindings.FPDFPage_GetAnnotCount(page).max(0) {
             let annot = bindings.FPDFPage_GetAnnot(page, i);
             if annot.is_null() {
                 continue;
@@ -183,6 +187,7 @@ impl<'a> HiddenNotes<'a> {
             bindings.FPDFAnnot_SetFlags(annot, flags | FLAG_HIDDEN);
             out.hidden.push((annot, flags));
         }
+        }
         out
     }
 
@@ -205,6 +210,9 @@ impl<'a> HiddenNotes<'a> {
         const FPDF_REVERSE_BYTE_ORDER: c_int = 0x10;
         let flags = if reverse_bytes { FPDF_REVERSE_BYTE_ORDER } else { 0 };
         let b = self.bindings;
+        // SAFETY: `bitmap` and `page` are live handles of these bindings, and
+        // the icon page stays loaded for the call that draws it.
+        unsafe {
         let (bw, bh) = (b.FPDFBitmap_GetWidth(bitmap), b.FPDFBitmap_GetHeight(bitmap));
         for note in &self.notes {
             let (mut x, mut y) = (0, 0);
@@ -220,14 +228,18 @@ impl<'a> HiddenNotes<'a> {
             let Ok(icon_page) = doc.pages().get(0) else { continue };
             b.FPDF_RenderPageBitmap(bitmap, b.get_handle_from_page(&icon_page), x, y, side, side, 0, flags);
         }
+        }
     }
 }
 
 impl Drop for HiddenNotes<'_> {
     fn drop(&mut self) {
         for (annot, flags) in self.hidden.drain(..) {
-            self.bindings.FPDFAnnot_SetFlags(annot, flags);
-            self.bindings.FPDFPage_CloseAnnot(annot);
+            // SAFETY: each handle was opened in `hide` and is closed once here.
+            unsafe {
+                self.bindings.FPDFAnnot_SetFlags(annot, flags);
+                self.bindings.FPDFPage_CloseAnnot(annot);
+            }
         }
     }
 }
@@ -235,25 +247,32 @@ impl Drop for HiddenNotes<'_> {
 /// /C as PDFium reports it. It does not for an annotation that has an
 /// appearance stream.
 fn annot_color(bindings: &dyn PdfiumLibraryBindings, annot: FPDF_ANNOTATION) -> Option<[u8; 3]> {
-    if !bindings.is_true(bindings.FPDFAnnot_HasKey(annot, "C")) {
-        return None;
+    // SAFETY: `annot` is an open annotation handle of these bindings.
+    unsafe {
+        if !bindings.is_true(bindings.FPDFAnnot_HasKey(annot, "C")) {
+            return None;
+        }
+        let (mut r, mut g, mut b, mut a): (c_uint, c_uint, c_uint, c_uint) = (0, 0, 0, 0);
+        // 0 = FPDFANNOT_COLORTYPE_Color (/C).
+        bindings
+            .is_true(bindings.FPDFAnnot_GetColor(annot, 0, &mut r, &mut g, &mut b, &mut a))
+            .then(|| [r.min(255) as u8, g.min(255) as u8, b.min(255) as u8])
     }
-    let (mut r, mut g, mut b, mut a): (c_uint, c_uint, c_uint, c_uint) = (0, 0, 0, 0);
-    // 0 = FPDFANNOT_COLORTYPE_Color (/C).
-    bindings
-        .is_true(bindings.FPDFAnnot_GetColor(annot, 0, &mut r, &mut g, &mut b, &mut a))
-        .then(|| [r.min(255) as u8, g.min(255) as u8, b.min(255) as u8])
 }
 
 /// /Name of the annotation ("" when it has none).
 fn annot_name(bindings: &dyn PdfiumLibraryBindings, annot: FPDF_ANNOTATION) -> String {
     let mut buf = [0u16; 32];
-    let bytes = bindings.FPDFAnnot_GetStringValue(
-        annot,
-        "Name",
-        buf.as_mut_ptr() as *mut FPDF_WCHAR,
-        std::mem::size_of_val(&buf) as _,
-    ) as usize;
+    // SAFETY: `annot` is open; PDFium writes at most the given byte length
+    // into `buf`.
+    let bytes = unsafe {
+        bindings.FPDFAnnot_GetStringValue(
+            annot,
+            "Name",
+            buf.as_mut_ptr() as *mut FPDF_WCHAR,
+            std::mem::size_of_val(&buf) as _,
+        )
+    } as usize;
     // Byte length including the terminator; a longer name is none of ours.
     if bytes < 2 || bytes > std::mem::size_of_val(&buf) {
         return String::new();

@@ -6,7 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type { OpenedDocument } from "./types";
 import { state } from "./state";
-import { t } from "./i18n";
+import { errText, t } from "./i18n";
 import { setStatus } from "./dom";
 import { applyOpenedDoc, confirmDiscardChanges } from "./doc";
 
@@ -70,7 +70,7 @@ async function commitExportImages() {
     });
     setStatus(t("export.imagesDone", { n }));
   } catch (e) {
-    setStatus(`${t("export.error")}: ${e}`);
+    setStatus(`${t("export.error")}: ${errText(e)}`);
   }
 }
 
@@ -94,7 +94,7 @@ async function exportText() {
     });
     setStatus(t("export.textDone", { n }));
   } catch (e) {
-    setStatus(`${t("export.error")}: ${e}`);
+    setStatus(`${t("export.error")}: ${errText(e)}`);
   }
 }
 
@@ -117,7 +117,7 @@ async function exportHtml() {
     });
     setStatus(t("export.htmlDone", { n }));
   } catch (e) {
-    setStatus(`${t("export.error")}: ${e}`);
+    setStatus(`${t("export.error")}: ${errText(e)}`);
   }
 }
 
@@ -141,7 +141,7 @@ async function exportDocx() {
     });
     setStatus(t("export.docxDone", { n }));
   } catch (e) {
-    setStatus(`${t("export.error")}: ${e}`);
+    setStatus(`${t("export.error")}: ${errText(e)}`);
   }
 }
 
@@ -163,7 +163,7 @@ async function exportXlsx() {
     });
     setStatus(t("export.xlsxDone", { n }));
   } catch (e) {
-    setStatus(`${t("export.error")}: ${e}`);
+    setStatus(`${t("export.error")}: ${errText(e)}`);
   }
 }
 
@@ -187,7 +187,7 @@ async function officeToPdf() {
     setStatus(t("export.officeDone"));
   } catch (e) {
     if (String(e).includes("LIBREOFFICE_MISSING")) setStatus(t("export.loMissing"));
-    else setStatus(`${t("export.error")}: ${e}`);
+    else setStatus(`${t("export.error")}: ${errText(e)}`);
   }
 }
 
@@ -209,7 +209,7 @@ async function imagesToPdf() {
     applyOpenedDoc(res, res.temp_path, { temp: true });
     setStatus(t("export.imagesPdfDone", { n: paths.length }));
   } catch (e) {
-    setStatus(`${t("export.error")}: ${e}`);
+    setStatus(`${t("export.error")}: ${errText(e)}`);
   }
 }
 

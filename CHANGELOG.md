@@ -62,6 +62,139 @@ For users, in short:
   was tried without success to reproduce the writer's arithmetic bit for
   bit.
 
+## [1.10.5] — 2026-12-16
+
+Error messages in the language of the interface (#63).
+
+For users, in short:
+- **Error messages in German or English (#63)**: when something fails, the
+  message now says what went wrong in the language of the interface (file
+  could not be read or written, wrong certificate password, invalid page
+  range, damaged PDF or 3D model, timestamp server unreachable …) instead
+  of an English technical text.
+
+### Fixed
+- **Backend error messages localized (#63).** The Rust side reports most
+  failures as English text; `ui/src/errtext.ts` now recognizes the known
+  ones (file and folder errors, PDF parse errors, page ranges, PKCS#12,
+  timestamp server, Windows certificate store, 3D models, Ghostscript,
+  Tesseract, LibreOffice, virtual printer) and `t()` puts every `{e}`
+  through it, so they appear as a sentence in the UI language with the
+  path and the system message (which Windows already writes in its own
+  language) kept. Unknown messages are shown unchanged. Export and
+  protection errors go through the same path. Test `errtext.test.mjs`
+  also checks that the Rust messages it expects still exist.
+
+## [1.10.4] — 2026-12-16
+
+Tauri CLI 2.13 with its new installer template.
+
+### Changed
+- **Tauri CLI 2.10 → 2.13, installer template carried over.** Upstream
+  split the template into include files (the reinstall page now lives in
+  `pages\reinstall.nsh`), quotes the program path in the file
+  association, and adds a downgrade guard and hook points. The Docura
+  changes are carried over unchanged in behavior: an installed copy is
+  updated in place (no "uninstall first" page, no directory page;
+  repair for the same version, downgrade only after asking), the update
+  keeps the desktop-shortcut box hidden, the previous `.pdf` handler stays
+  the one the uninstaller restores, and a failed signature of the
+  uninstaller still stops the build. The reinstall page is skipped in
+  update mode by a small wrapper (`DocuraPageReinstall`) in front of
+  Tauri's own page function instead of editing it.
+
+## [1.10.3] — 2026-12-16
+
+Dependencies brought up to date (second step: new major versions).
+
+### Changed
+- **New major versions of dependencies.** lopdf 0.38 → 0.47,
+  pdfium-render 0.8 → 0.9 (held at the API level of the bundled PDFium,
+  build 7789, with the `pdfium_7763` feature), windows 0.58 → 0.62, ureq
+  2 → 3 (update check, OCR language download and signature timestamps;
+  TLS now through rustls with aws-lc), notify 9, rust_xlsxwriter 0.104,
+  resvg 0.50, lru 0.19, dirs 7, parking_lot 0.13, base64 0.23, getrandom
+  0.4, weezl 0.2; on the UI side Vite 5 → 8 (minifies with oxc instead of
+  esbuild) and TypeScript 5.6 → 7.
+- **Kept back:** the RustCrypto crates of the signature code (der, spki,
+  pkcs8, x509-cert, rsa, p256, sha2 …), because their new line needs cms
+  0.3 and pkcs12 0.2, which exist only as release candidates; the Tauri
+  CLI, whose new installer template comes in its own step.
+
+## [1.10.2] — 2026-12-16
+
+Dependencies brought up to date (first step).
+
+### Changed
+- **Dependencies updated.** All Rust crates to their newest compatible
+  versions (`cargo update`, about 290 packages, among them Tauri 2.10 →
+  2.13 and its plugins); on the UI side the Tauri packages to match
+  (`@tauri-apps/api` 2.13, plugins autostart 2.7, dialog 2.9, fs 2.8,
+  opener 2.7) and Lucide 1.17 → 1.93. The Tauri CLI stays at 2.10.1 for
+  now: its new installer template needs the Docura changes carried over
+  first. Major updates that need code changes (lopdf, pdfium-render, Vite,
+  TypeScript, the RustCrypto crates …) follow separately.
+
+### Fixed
+- **Test of the printer setup on Windows checkouts.** The check of the
+  old paper forms looked for a blank line as `\n\n` and failed where git
+  writes CRLF line ends.
+
+## [1.10.1] — 2026-12-16
+
+Clearer English and an installer in German and English (#63).
+
+For users, in short:
+- **English interface revised (#63)**: consistent US English, Windows-style
+  capitalization, mistakes fixed; the explanation of the virtual printer
+  matches the driver of 1.9 again (also in German).
+- **The installer speaks German or English**, following Windows (#63).
+
+### Fixed
+- **English interface revised (#63).** About 90 English texts rewritten:
+  US spelling throughout (color, rasterize, canceled), sentence case for
+  labels and buttons as in Windows ("Fit width", "Save as", "Fill &
+  sign"), one term per thing (strikethrough, note, pen, choose), error
+  messages as sentences ("Could not save the signature: …" instead of
+  "save signature error: …"), and outright mistakes fixed ("Print them",
+  "Thumbs", "Digital sign"). The virtual printer's explanation now
+  matches the driver of 1.9 (jobs arrive as XPS; the converter setting is
+  for PostScript jobs only) in English and German. `docs/i18n-glossary.md`
+  holds the rules and the core terms; `tests/i18n.test.mjs` checks that
+  both dictionaries have the same keys and placeholders and that the
+  English follows the rules.
+- **Installer in German and English (#63).** The setup speaks the language
+  of Windows: Tauri's own pages and our update, repair and downgrade texts
+  and the printer messages exist in both languages (`LangString` in
+  `nsis/hooks.nsi`).
+
+## [1.10.0] — 2026-12-16
+
+Settings now take effect with "Save" (#62).
+
+For users, in short:
+- **Settings have Save and Cancel (#62).** Changes apply only when saved;
+  closing the settings without saving discards them (after asking). The
+  close cross of every dialog sits at the top right.
+
+### Changed
+- **Settings take effect with "Save" (#62).** Until now every change in
+  the settings applied at once; a slip could not be undone. The settings
+  are now a form: Save and Cancel sit in a footer that stays visible below
+  the scrolling sections, Save is only active when something changed, and
+  "Unsaved changes" shows next to it. Closing with ✕, Cancel, Escape or a
+  click beside the dialog discards the changes and asks first when there
+  are any; the next time the settings show what was saved. The theme still
+  shows at once as a preview and returns to the saved one on discard;
+  switching the PDF/A converter adjusts the allowed level the same way.
+  The language changes when saved (the window reloads, after offering to
+  save an open document). Actions in the dialog – save a PDF/A copy,
+  install or repair the printer, check for updates – act at once as
+  before. The close cross of every dialog now sits at the right edge of
+  its header, where the window's own close button is. Node test
+  `tests/settingsform.test.mjs`, browser test
+  `tests/browser/settingsdialog.test.mjs`.
+
 ## [1.9.0] — 2026-12-15
 
 The virtual printer takes any page size, also a custom one from Word
