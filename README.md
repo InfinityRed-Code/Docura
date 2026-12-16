@@ -29,7 +29,8 @@ full inventory lives in [`docs/roadmap.md`](docs/roadmap.md).
   virtual printer. Continuous scroll, single page, two-page spread,
   fit-width/fit-page, rotate (per page / whole document), dark/invert mode,
   fullscreen, presentation mode. Configurable default zoom and render-cache
-  budget in Settings.
+  budget in Settings; changes there take effect with "Save", closing
+  without saving discards them.
 - **Navigation.** Thumbnail strip, outline / bookmarks, attachments panel,
   history back/forward via internal links, external link opener, page box in
   the status bar (Ctrl+G), Ctrl+F find (current page + whole document with hit
