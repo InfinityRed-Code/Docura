@@ -8,7 +8,6 @@
 //! Without a network, or when GitHub answers with an error, the automatic
 //! check stays silent.
 
-use std::io::Read;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -185,18 +184,19 @@ fn release_endpoint() -> String {
 }
 
 fn fetch_latest_release(url: &str) -> Result<String, String> {
-    let resp = ureq::get(url)
-        .set("Accept", "application/vnd.github+json")
-        .set("User-Agent", USER_AGENT)
-        .timeout(REQUEST_TIMEOUT)
+    let mut resp = ureq::get(url)
+        .header("Accept", "application/vnd.github+json")
+        .header("User-Agent", USER_AGENT)
+        .config()
+        .timeout_global(Some(REQUEST_TIMEOUT))
+        .build()
         .call()
         .map_err(|e| e.to_string())?;
-    let mut json = String::new();
-    resp.into_reader()
-        .take(MAX_RESPONSE_BYTES)
-        .read_to_string(&mut json)
-        .map_err(|e| e.to_string())?;
-    Ok(json)
+    resp.body_mut()
+        .with_config()
+        .limit(MAX_RESPONSE_BYTES)
+        .read_to_string()
+        .map_err(|e| e.to_string())
 }
 
 fn settings_path(state: &tauri::State<'_, AppState>) -> Option<PathBuf> {

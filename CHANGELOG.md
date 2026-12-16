@@ -11,6 +11,24 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.10.3] — 2026-12-16
+
+Dependencies brought up to date (second step: new major versions).
+
+### Changed
+- **New major versions of dependencies.** lopdf 0.38 → 0.47,
+  pdfium-render 0.8 → 0.9 (held at the API level of the bundled PDFium,
+  build 7789, with the `pdfium_7763` feature), windows 0.58 → 0.62, ureq
+  2 → 3 (update check, OCR language download and signature timestamps;
+  TLS now through rustls with aws-lc), notify 9, rust_xlsxwriter 0.104,
+  resvg 0.50, lru 0.19, dirs 7, parking_lot 0.13, base64 0.23, getrandom
+  0.4, weezl 0.2; on the UI side Vite 5 → 8 (minifies with oxc instead of
+  esbuild) and TypeScript 5.6 → 7.
+- **Kept back:** the RustCrypto crates of the signature code (der, spki,
+  pkcs8, x509-cert, rsa, p256, sha2 …), because their new line needs cms
+  0.3 and pkcs12 0.2, which exist only as release candidates; the Tauri
+  CLI, whose new installer template comes in its own step.
+
 ## [1.10.2] — 2026-12-16
 
 Dependencies brought up to date (first step).

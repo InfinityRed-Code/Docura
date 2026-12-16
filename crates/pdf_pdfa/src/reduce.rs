@@ -156,7 +156,7 @@ mod tests {
             let doc = Document::load_mem(&out.bytes).unwrap();
             assert!(doc.trailer.get(b"Info").is_err());
             let before = Document::load_mem(&input).unwrap();
-            let content = |d: &Document| d.get_page_content(d.page_iter().next().unwrap()).unwrap();
+            let content = |d: &Document| d.get_page_content(d.page_iter().next().unwrap());
             assert_eq!(content(&doc), content(&before));
             // Descendant font and descriptor are objects now; the program
             // lost its layout tables and the outlines nobody shows.

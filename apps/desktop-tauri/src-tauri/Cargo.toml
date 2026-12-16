@@ -42,18 +42,18 @@ pdf_pdfa = { workspace = true }
 pdf_ps = { workspace = true }
 pdf_xps = { workspace = true }
 mozjpeg = "0.10"
-base64 = "0.22"
+base64 = "0.23"
 regex = "1"
 semver = "1"
 image = { workspace = true }
-parking_lot = "0.12"
-notify = "6"
-dirs = "5"
-ureq = { version = "2", default-features = false, features = ["tls"] }
+parking_lot = "0.13"
+notify = "9"
+dirs = "7"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]
 lopdf = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 pdf_sign = { workspace = true, features = ["win-store"] }
-windows = { version = "0.58", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Graphics_Printing", "Win32_Security", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Graphics_Printing", "Win32_Security", "Win32_System_SystemInformation", "Win32_System_Threading"] }

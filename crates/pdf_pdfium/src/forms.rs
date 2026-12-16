@@ -69,13 +69,17 @@ pub(crate) fn draw_widgets(
 ) {
     // PDFium keeps the pointer for as long as the environment lives.
     let mut info = Box::new(form_fill_info());
-    let env = bindings.FPDFDOC_InitFormFillEnvironment(bindings.get_handle_from_document(document), &mut *info);
-    if env.is_null() {
-        return;
+    // SAFETY: `document`, `page` and `bitmap` are live handles of these
+    // bindings; `info` outlives the environment, which is closed here.
+    unsafe {
+        let env = bindings.FPDFDOC_InitFormFillEnvironment(bindings.get_handle_from_document(document), &mut *info);
+        if env.is_null() {
+            return;
+        }
+        bindings.FPDF_FFLDraw(env, bitmap, page, start.0, start.1, size.0, size.1, rotate, flags);
+        // Detach the page from this environment before it goes away; the page
+        // itself stays open for the caller.
+        bindings.FORM_OnBeforeClosePage(page, env);
+        bindings.FPDFDOC_ExitFormFillEnvironment(env);
     }
-    bindings.FPDF_FFLDraw(env, bitmap, page, start.0, start.1, size.0, size.1, rotate, flags);
-    // Detach the page from this environment before it goes away; the page
-    // itself stays open for the caller.
-    bindings.FORM_OnBeforeClosePage(page, env);
-    bindings.FPDFDOC_ExitFormFillEnvironment(env);
 }

@@ -159,7 +159,7 @@ fn large_files_stay_readable() {
         let pages = doc.get_pages();
         assert_eq!(pages.len(), 130, "{level}");
         for (n, id) in pages {
-            let text = doc.get_page_content(id).unwrap_or_default();
+            let text = doc.get_page_content(id);
             assert!(!text.is_empty(), "{level}: page {n} has no content");
         }
         // Parts 2 and later pack the objects into exactly one object stream
@@ -265,7 +265,7 @@ fn private_application_data_is_dropped() {
     // The page still shows its text and its form.
     let doc = reload(&small.bytes);
     let page = *doc.get_pages().values().next().unwrap();
-    assert!(String::from_utf8_lossy(&doc.get_page_content(page).unwrap()).contains("/Fm Do"));
+    assert!(String::from_utf8_lossy(&doc.get_page_content(page)).contains("/Fm Do"));
 
     // Switched off, parts 1 to 3 keep the data; PDF/A-4 never may.
     o.reduce_size = false;

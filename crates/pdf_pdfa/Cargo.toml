@@ -23,4 +23,4 @@ pdf_mutate = { workspace = true }
 pdf_pdfium = { workspace = true }
 pdf_core = { workspace = true }
 pdf_types = { workspace = true }
-weezl = "0.1"
+weezl = "0.2"

@@ -10,7 +10,7 @@ use der::oid::ObjectIdentifier;
 use der::Decode;
 use sha2::{Digest, Sha256};
 use windows::core::w;
-use windows::Win32::Foundation::BOOL;
+use windows::core::BOOL;
 use windows::Win32::Security::Cryptography::{
     CertCloseStore, CertEnumCertificatesInStore, CertFindCertificateInStore,
     CertFreeCertificateContext, CertGetCertificateContextProperty, CertGetNameStringW,
@@ -56,7 +56,7 @@ impl Store {
 impl Drop for Store {
     fn drop(&mut self) {
         unsafe {
-            let _ = CertCloseStore(self.0, 0);
+            let _ = CertCloseStore(Some(self.0), 0);
         }
     }
 }
