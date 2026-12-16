@@ -38,7 +38,8 @@ nur Tests, Werkzeuge).
 - **Regelmäßig prüfen**, mindestens vor jedem Release und zu Beginn eines
   neuen Arbeitsblocks, wenn die letzte Prüfung länger als etwa zwei Wochen
   her ist:
-  - Rust: `cargo update --dry-run --workspace` (kompatible Updates) und
+  - Rust: `cargo update --dry-run` (kompatible Updates aller Pakete;
+    **nicht** `--workspace`, das nimmt nur die eigenen Crates) und
     neue Major-Versionen der direkten Abhängigkeiten (`Cargo.toml` der
     Crates, z. B. mit `cargo search <crate>` oder crates.io);
   - UI: `pnpm --dir apps/desktop-tauri/ui outdated`;
