@@ -11,6 +11,24 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.10.4] — 2026-12-16
+
+Tauri CLI 2.13 with its new installer template.
+
+### Changed
+- **Tauri CLI 2.10 → 2.13, installer template carried over.** Upstream
+  split the template into include files (the reinstall page now lives in
+  `pages\reinstall.nsh`), quotes the program path in the file
+  association, and adds a downgrade guard and hook points. The Docura
+  changes are carried over unchanged in behavior: an installed copy is
+  updated in place (no "uninstall first" page, no directory page;
+  repair for the same version, downgrade only after asking), the update
+  keeps the desktop-shortcut box hidden, the previous `.pdf` handler stays
+  the one the uninstaller restores, and a failed signature of the
+  uninstaller still stops the build. The reinstall page is skipped in
+  update mode by a small wrapper (`DocuraPageReinstall`) in front of
+  Tauri's own page function instead of editing it.
+
 ## [1.10.3] — 2026-12-16
 
 Dependencies brought up to date (second step: new major versions).
