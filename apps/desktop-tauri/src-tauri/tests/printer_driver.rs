@@ -411,7 +411,9 @@ fn the_setup_removes_only_old_forms_that_duplicate_windows_sizes() {
     let start = SETUP_SCRIPT
         .find("$OldPpdForms = @(")
         .expect("list of old forms");
-    let list = &SETUP_SCRIPT[start..start + SETUP_SCRIPT[start..].find("\n\n").unwrap()];
+    // The list ends with the last name and the closing parenthesis (line ends
+    // may be CRLF in a Windows checkout, so no search for a blank line).
+    let list = &SETUP_SCRIPT[start..start + SETUP_SCRIPT[start..].find("')").unwrap() + 1];
     let names: Vec<&str> = list.split('\'').skip(1).step_by(2).collect();
     assert_eq!(names.len(), 16);
     // The forms of the sizes the GPD names itself stay: same names.
