@@ -103,3 +103,39 @@ fn signing_config_uses_the_filter_script() {
 fn failed_uninstaller_signing_stops_the_build() {
     assert!(TEMPLATE.contains("!uninstfinalize '${UNINSTALLERSIGNCOMMAND}' = 0"));
 }
+
+/// Our own installer texts exist in English and German (#63), every one the
+/// template and the hooks use is defined, and the hooks file carries a
+/// UTF-8 BOM (without it NSIS reads it in the ANSI code page and the
+/// umlauts break).
+#[test]
+fn installer_texts_are_english_and_german() {
+    let hooks_bytes = include_bytes!("../nsis/hooks.nsi");
+    assert!(hooks_bytes.starts_with(&[0xEF, 0xBB, 0xBF]), "hooks.nsi needs a UTF-8 BOM");
+    let hooks = std::str::from_utf8(hooks_bytes).unwrap();
+    let nsis = &tauri_conf()["bundle"]["windows"]["nsis"];
+    assert_eq!(nsis["languages"], serde_json::json!(["English", "German"]));
+    assert_eq!(nsis["displayLanguageSelector"], serde_json::json!(false), "the language of Windows decides");
+    assert!(TEMPLATE.contains("!insertmacro DocuraLangStrings"));
+    let mut defined: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    for l in hooks.lines().map(str::trim).filter(|l| l.starts_with("LangString Docura")) {
+        let mut it = l.split_whitespace();
+        let (_, name, lang) = (it.next(), it.next().unwrap(), it.next().unwrap());
+        defined.entry(name.to_string()).or_default().push(lang.to_string());
+    }
+    assert!(defined.len() >= 8, "{defined:?}");
+    for (name, langs) in &defined {
+        assert_eq!(langs, &["${LANG_ENGLISH}", "${LANG_GERMAN}"], "{name}");
+    }
+    let used: std::collections::BTreeSet<String> = [TEMPLATE, hooks]
+        .iter()
+        .flat_map(|t| t.split("$(Docura").skip(1).map(|s| format!("Docura{}", s.split(')').next().unwrap())))
+        .collect();
+    for u in &used {
+        assert!(defined.contains_key(u), "{u} is used but not defined");
+    }
+    // No English sentence of ours left in a message box.
+    for l in [TEMPLATE, hooks].iter().flat_map(|t| t.lines()).filter(|l| l.contains("MessageBox")) {
+        assert!(l.contains("$(Docura") || l.contains("$(") , "message box without a language string: {l}");
+    }
+}

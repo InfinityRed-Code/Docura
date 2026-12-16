@@ -48,6 +48,61 @@ Dependencies brought up to date (first step).
   old paper forms looked for a blank line as `\n\n` and failed where git
   writes CRLF line ends.
 
+## [1.10.1] — 2026-12-16
+
+Clearer English and an installer in German and English (#63).
+
+For users, in short:
+- **English interface revised (#63)**: consistent US English, Windows-style
+  capitalization, mistakes fixed; the explanation of the virtual printer
+  matches the driver of 1.9 again (also in German).
+- **The installer speaks German or English**, following Windows (#63).
+
+### Fixed
+- **English interface revised (#63).** About 90 English texts rewritten:
+  US spelling throughout (color, rasterize, canceled), sentence case for
+  labels and buttons as in Windows ("Fit width", "Save as", "Fill &
+  sign"), one term per thing (strikethrough, note, pen, choose), error
+  messages as sentences ("Could not save the signature: …" instead of
+  "save signature error: …"), and outright mistakes fixed ("Print them",
+  "Thumbs", "Digital sign"). The virtual printer's explanation now
+  matches the driver of 1.9 (jobs arrive as XPS; the converter setting is
+  for PostScript jobs only) in English and German. `docs/i18n-glossary.md`
+  holds the rules and the core terms; `tests/i18n.test.mjs` checks that
+  both dictionaries have the same keys and placeholders and that the
+  English follows the rules.
+- **Installer in German and English (#63).** The setup speaks the language
+  of Windows: Tauri's own pages and our update, repair and downgrade texts
+  and the printer messages exist in both languages (`LangString` in
+  `nsis/hooks.nsi`).
+
+## [1.10.0] — 2026-12-16
+
+Settings now take effect with "Save" (#62).
+
+For users, in short:
+- **Settings have Save and Cancel (#62).** Changes apply only when saved;
+  closing the settings without saving discards them (after asking). The
+  close cross of every dialog sits at the top right.
+
+### Changed
+- **Settings take effect with "Save" (#62).** Until now every change in
+  the settings applied at once; a slip could not be undone. The settings
+  are now a form: Save and Cancel sit in a footer that stays visible below
+  the scrolling sections, Save is only active when something changed, and
+  "Unsaved changes" shows next to it. Closing with ✕, Cancel, Escape or a
+  click beside the dialog discards the changes and asks first when there
+  are any; the next time the settings show what was saved. The theme still
+  shows at once as a preview and returns to the saved one on discard;
+  switching the PDF/A converter adjusts the allowed level the same way.
+  The language changes when saved (the window reloads, after offering to
+  save an open document). Actions in the dialog – save a PDF/A copy,
+  install or repair the printer, check for updates – act at once as
+  before. The close cross of every dialog now sits at the right edge of
+  its header, where the window's own close button is. Node test
+  `tests/settingsform.test.mjs`, browser test
+  `tests/browser/settingsdialog.test.mjs`.
+
 ## [1.9.0] — 2026-12-15
 
 The virtual printer takes any page size, also a custom one from Word
