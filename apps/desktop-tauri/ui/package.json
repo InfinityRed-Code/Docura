@@ -1,7 +1,7 @@
 {
   "name": "rustpdf-ui",
   "private": true,
-  "version": "1.10.3",
+  "version": "1.10.4",
   "type": "module",
   "scripts": {
     "dev": "vite --port 1420 --strictPort",
@@ -21,7 +21,7 @@
     "three": "0.187.0"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.10.1",
+    "@tauri-apps/cli": "^2.13.1",
     "@types/three": "0.187.0",
     "typescript": "~7.0.2",
     "vite": "^8.4.4"
