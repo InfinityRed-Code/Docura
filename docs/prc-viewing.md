@@ -1,6 +1,6 @@
 # PRC-Modelle in 3D-PDFs interaktiv anzeigen (Issue #23)
 
-Stand: 2026-12-16 (Abschnitt 3; Abschnitte 1 und 2: 2026-12-03, Basis `main` nach PR #29). Abschnitt 1 ist die
+Stand: 2026-12-16 (Abschnitte 3 und 4; Abschnitte 1 und 2: 2026-12-03, Basis `main` nach PR #29). Abschnitt 1 ist die
 Machbarkeitsanalyse vom 2026-11-29, Abschnitt 2 der umgesetzte Stand (PR #32,
 Teil von #23). Folgeauftrag zu #1 / PR #22
 (U3D anzeigen, Modelle einfügen). Vorentscheidungen des Owners: **nur lesen
@@ -455,3 +455,96 @@ laden in 15 s statt 10,5 s (sechs Threads); die langsamste Datei
   zum Schattieren benutzt (weiter aus der Geometrie berechnet).
 - Variante A (ganz oder gar nicht) bleibt; mit der neuen Prüfung wären es
   mit Variante B 98 Modelle mehr.
+
+## 4. Dritter Schritt: bitgenau nach den Errata (2026-12-16, Teil von #23)
+
+Abschnitt 3 endete mit einer Selbstprüfung, die instabile Netze erkennt und
+weglässt, und mit der offenen Frage nach der Arithmetik des Writers. Die
+Antwort steht in öffentlichen Quellen, die bei den ersten beiden Schritten
+übersehen wurden.
+
+### 4.1 Quelle
+
+Die PDF Association sammelt Korrekturen zu ISO 14739-1 in ihrem öffentlichen
+Issue-Tracker (`pdf-association/pdf-issues`). Für die hochkomprimierte
+Tessellierung sind das vor allem:
+
+| Issue | Inhalt |
+|---|---|
+| #727 | Sammel-Issue; enthält die „Decompression Implementation Outline“ (Pseudocode in 13 Abschnitten, Stand 3. Dezember 2026), Push-Reihenfolge, Neustart-Fälle, `edge_status_array` mit T oder 3T Einträgen |
+| #773 | Orientierung von Y und Z im Koordinatensystem des neuen Punkts |
+| #869 | Länge ist die Iteration `PrcPt::Length`, Form der Sinus-/Kosinus-Reihe |
+| #870 | Bitbreite einer Normalen-Referenz |
+
+Laut #869 liefern drei unabhängige Leser (nanoPRC, eine Neuimplementierung
+der Outline, der Leser von Datalogics) auf 71 Dateien aus `prc-db`
+bitgleiche Ergebnisse. `compressed.rs` ist nach diesen Texten neu
+geschrieben; Code aus anderen Implementierungen ist nicht übernommen (die
+AGPL-Bibliothek nanoPRC wurde weiterhin nicht gelesen).
+
+### 4.2 Was vorher falsch war
+
+1. **Relative statt absolute Punkte.** Der Dekodierer hat alle Punkte relativ
+   zum Ursprung des Netzes gerechnet und den Ursprung am Ende addiert. Der
+   Writer rechnet absolut: Der erste Punkt eines Stücks ist Ursprung plus
+   Versatz. Mathematisch dasselbe, im letzten Bit nicht – und über flache
+   Dreiecke wächst genau dieser Unterschied (3.2). Das allein hat in der
+   Referenz 8 der 12 falschen Netze richtig gemacht; die 2160 durchprobierten
+   Rechenvarianten aus 3.2 lagen alle daneben, weil sie alle relativ
+   gerechnet haben.
+2. **Orientierung aus dem Bit statt aus der Normale.** Ob ein Dreieck
+   „reversed“ ist (und damit, welche Kante die rechte ist), ist das
+   Vorzeichen von `((P2 − (P0+P1)/2) × (P1 − P0)) · N` mit der für seine
+   erste Ecke dekodierten Normale N, bei ebenen Flächen der Flächennormale.
+   Das Bit `triangle_normal_reversed` gehört nur zum Koordinatensystem der
+   Normale. Damit entfallen das Weiterreichen des Umlaufsinns, das
+   Probieren beider Lesarten und die Sonderbehandlung niedriger Dreiecke.
+3. **Normalen genau.** Sinus und Kosinus als vierteilige Reihe, jede Potenz
+   durch wiederholtes Multiplizieren, Summen von links nach rechts (nicht
+   Horner, nicht die Bibliotheksfunktionen); Normierung überall mit
+   `PrcPt::Length`; eine Referenz auf eine von n Normalen eines Punkts zählt
+   von der letzten zurück.
+4. **Gescheiterte Normierung.** `Unitize` lässt einen Vektor ohne Länge
+   unverändert (nicht null); `MakeOrthoRep` arbeitet auf einer eigenen,
+   nochmals normierten Kopie von X, und Y wird danach aus dem ursprünglichen
+   X berechnet. Erst damit dekodierten die letzten 116 Netze.
+
+Die Regeln, die schon stimmten: die Achsen (X vom neueren zum älteren
+Kantenpunkt, Y zum dritten Punkt hin), die Länge als Newton-Iteration, die
+Summe `((O + x·X) + y·Y) + z·Z`, rechts vor links auf den Stapel, die
+Bitbreite der Referenz, die Winkel als Azimut und Höhe.
+
+### 4.3 Prüfung und Ergebnis
+
+Ein Netz wird angezeigt, wenn der Dekodierer jedes gespeicherte Feld genau
+aufbraucht: Punkte, Referenz-Marken, Referenzen, Normalen-Bits und Winkel.
+Die fünf Felder werden im Gleichschritt gelesen; nach einem falschen
+Abbieger laufen sie auseinander. Die Prüfung gegen Rundungsvarianten aus 3.4
+und alle Heuristiken sind entfernt.
+
+| | 1.11 (Abschnitt 3) | jetzt |
+|---|---|---|
+| Referenzmodell: Netze richtig | 37 angezeigt, 12 falsch und zurückgehalten | **51 von 51**, alle 65 354 Punkte innerhalb der Toleranz |
+| komprimierte Netze im Korpus | 31 479 von 34 859 | **34 859 von 34 859** |
+| Dateien mit komprimierter Tessellierung, vollständig | 25 von 166 | **166 von 166** |
+| Beispiel-Streams interaktiv | 452 von 640 | **593 von 640** |
+| alle 640 laden (sechs Threads) | 15 s | 14,6 s |
+
+Die übrigen 47 Streams haben kein Dreiecksnetz: 43 nur exakte CAD-Geometrie,
+4 leer. Die gespeicherten Normalen werden jetzt auch angezeigt (vorher aus
+dem Knickwinkel berechnet). Ein in #727 genannter Prüfwert stimmt: die
+Normale von Dreieck 46 im ersten Netz von `smallBMS-(3D-pdf).stream-13` ist
+(1,000, 0,00007, −0,00033).
+
+Tests: `compressed_meshes_match_the_plain_copy_of_the_model` (alle 51 Netze
+der Referenz Punkt für Punkt), Referenzzahlen für vorher nicht dekodierbare
+Modelle (`3D-PDF-Sample-Gear-Box`: 182 750 Dreiecke), Unit-Tests für Länge,
+Reihe, Normalen-System und Punkt über der Kante.
+
+### 4.4 Was offen bleibt
+
+- Modelle nur mit exakter CAD-Geometrie (43 im Korpus): bräuchten einen
+  Tessellierer für B-Rep/NURBS.
+- PRC-interne Ansichten, Drahtgeometrie, PMI/Markups, Texturen.
+- Nicht in der App und nicht gegen Acrobat verglichen (nur mit dem
+  Software-Renderer `scene_png` angesehen).
