@@ -220,14 +220,17 @@ pub async fn download_ocr_language(app: tauri::AppHandle, lang: String) -> Resul
         let url = format!(
             "https://github.com/tesseract-ocr/tessdata_fast/raw/main/{lang}.traineddata"
         );
-        let resp = ureq::get(&url)
-            .timeout(std::time::Duration::from_secs(120))
+        let mut resp = ureq::get(&url)
+            .config()
+            .timeout_global(Some(std::time::Duration::from_secs(120)))
+            .build()
             .call()
             .map_err(|e| format!("OCR_DOWNLOAD_FAILED:{e}"))?;
-        let mut bytes: Vec<u8> = Vec::new();
-        resp.into_reader()
-            .take(100 * 1024 * 1024)
-            .read_to_end(&mut bytes)
+        let bytes: Vec<u8> = resp
+            .body_mut()
+            .with_config()
+            .limit(100 * 1024 * 1024)
+            .read_to_vec()
             .map_err(|e| format!("OCR_DOWNLOAD_FAILED:{e}"))?;
         if bytes.len() < 64 * 1024 {
             return Err("OCR_DOWNLOAD_FAILED:file too small".into());
@@ -243,7 +246,6 @@ pub async fn download_ocr_language(app: tauri::AppHandle, lang: String) -> Resul
     .map_err(|e| e.to_string())?
 }
 
-use std::io::Read;
 
 /// Resolve how to pass the requested languages to Tesseract. Plus-joined
 /// combos ("deu+eng") are supported. If any language only exists as a

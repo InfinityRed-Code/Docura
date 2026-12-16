@@ -38,7 +38,7 @@ fn main() {
         ("2.0", 2.0, true),
     ] {
         let t = Instant::now();
-        let page = doc.pages().get(page_idx).expect("page");
+        let page = doc.pages().get(page_idx as i32).expect("page");
         let t_load = t.elapsed();
         let mut cfg = PdfRenderConfig::new().scale_page_by_factor(scale);
         if !aa {
@@ -59,7 +59,7 @@ fn main() {
     }
 
     // Same page object, second render (is parsed content reused?).
-    let page = doc.pages().get(page_idx).expect("page");
+    let page = doc.pages().get(page_idx as i32).expect("page");
     let cfg = PdfRenderConfig::new().scale_page_by_factor(0.5);
     let t = Instant::now();
     let _ = page.render_with_config(&cfg).unwrap();
@@ -79,7 +79,8 @@ fn main() {
         let img = page
             .render_with_config(&PdfRenderConfig::new().scale_page_by_factor(0.3))
             .unwrap()
-            .as_image();
+            .as_image()
+            .unwrap();
         img.save(&out).unwrap();
         println!("wrote {out}");
     }

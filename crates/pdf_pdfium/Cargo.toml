@@ -13,14 +13,14 @@ pdfium-render = { workspace = true }
 pdf_core = { workspace = true }
 pdf_types = { workspace = true }
 pdf_fonts = { workspace = true }
-parking_lot = "0.12"
+parking_lot = "0.13"
 lopdf = { workspace = true }
 flate2 = "1"
 ttf-parser = "0.25"
 unicode-normalization = "0.1"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.58", features = [
+windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_Storage_Xps",

@@ -250,8 +250,7 @@ fn paths_transparency_gradients_and_images() {
     assert!(shading, "axial shading for the gradient");
     assert!(smask, "the PNG keeps its alpha as soft mask");
     let content = String::from_utf8(
-        doc.get_page_content(doc.page_iter().next().unwrap())
-            .unwrap(),
+        doc.get_page_content(doc.page_iter().next().unwrap()),
     )
     .unwrap();
     assert!(content.contains("f\n"), "nonzero fill (F1)");

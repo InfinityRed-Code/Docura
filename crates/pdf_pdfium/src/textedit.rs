@@ -530,16 +530,20 @@ fn add_lines<'a>(
 fn remove_objects(page: &PdfPage, indices: impl Iterator<Item = u32>) -> Result<(), String> {
     let bindings = page.bindings();
     let page_handle = bindings.get_handle_from_page(page);
-    let handles: Vec<FPDF_PAGEOBJECT> = indices
-        .map(|i| bindings.FPDFPage_GetObject(page_handle, i as std::os::raw::c_int))
-        .collect();
-    for handle in handles {
-        if handle.is_null()
-            || !bindings.is_true(bindings.FPDFPage_RemoveObject(page_handle, handle))
-        {
-            return Err("replace text: could not remove the old text".into());
+    // SAFETY: `page_handle` belongs to the loaded `page`; each object is
+    // checked for null, detached from the page and then destroyed once.
+    unsafe {
+        let handles: Vec<FPDF_PAGEOBJECT> = indices
+            .map(|i| bindings.FPDFPage_GetObject(page_handle, i as std::os::raw::c_int))
+            .collect();
+        for handle in handles {
+            if handle.is_null()
+                || !bindings.is_true(bindings.FPDFPage_RemoveObject(page_handle, handle))
+            {
+                return Err("replace text: could not remove the old text".into());
+            }
+            bindings.FPDFPageObj_Destroy(handle);
         }
-        bindings.FPDFPageObj_Destroy(handle);
     }
     Ok(())
 }
@@ -561,7 +565,7 @@ fn reads_back(page: &PdfPage, added: u32, lines: &[&str]) -> bool {
 }
 
 fn open_page<'a>(document: &PdfDocument<'a>, index: u16) -> Result<PdfPage<'a>, String> {
-    let mut page = document.pages().get(index).map_err(|e| format!("page: {e}"))?;
+    let mut page = document.pages().get(i32::from(index)).map_err(|e| format!("page: {e}"))?;
     // One content rewrite per step instead of one per touched object.
     page.set_content_regeneration_strategy(PdfPageContentRegenerationStrategy::Manual);
     Ok(page)

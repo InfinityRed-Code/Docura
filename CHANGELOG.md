@@ -34,6 +34,61 @@ For users, in short:
   protection errors go through the same path. Test `errtext.test.mjs`
   also checks that the Rust messages it expects still exist.
 
+## [1.10.4] — 2026-12-16
+
+Tauri CLI 2.13 with its new installer template.
+
+### Changed
+- **Tauri CLI 2.10 → 2.13, installer template carried over.** Upstream
+  split the template into include files (the reinstall page now lives in
+  `pages\reinstall.nsh`), quotes the program path in the file
+  association, and adds a downgrade guard and hook points. The Docura
+  changes are carried over unchanged in behavior: an installed copy is
+  updated in place (no "uninstall first" page, no directory page;
+  repair for the same version, downgrade only after asking), the update
+  keeps the desktop-shortcut box hidden, the previous `.pdf` handler stays
+  the one the uninstaller restores, and a failed signature of the
+  uninstaller still stops the build. The reinstall page is skipped in
+  update mode by a small wrapper (`DocuraPageReinstall`) in front of
+  Tauri's own page function instead of editing it.
+
+## [1.10.3] — 2026-12-16
+
+Dependencies brought up to date (second step: new major versions).
+
+### Changed
+- **New major versions of dependencies.** lopdf 0.38 → 0.47,
+  pdfium-render 0.8 → 0.9 (held at the API level of the bundled PDFium,
+  build 7789, with the `pdfium_7763` feature), windows 0.58 → 0.62, ureq
+  2 → 3 (update check, OCR language download and signature timestamps;
+  TLS now through rustls with aws-lc), notify 9, rust_xlsxwriter 0.104,
+  resvg 0.50, lru 0.19, dirs 7, parking_lot 0.13, base64 0.23, getrandom
+  0.4, weezl 0.2; on the UI side Vite 5 → 8 (minifies with oxc instead of
+  esbuild) and TypeScript 5.6 → 7.
+- **Kept back:** the RustCrypto crates of the signature code (der, spki,
+  pkcs8, x509-cert, rsa, p256, sha2 …), because their new line needs cms
+  0.3 and pkcs12 0.2, which exist only as release candidates; the Tauri
+  CLI, whose new installer template comes in its own step.
+
+## [1.10.2] — 2026-12-16
+
+Dependencies brought up to date (first step).
+
+### Changed
+- **Dependencies updated.** All Rust crates to their newest compatible
+  versions (`cargo update`, about 290 packages, among them Tauri 2.10 →
+  2.13 and its plugins); on the UI side the Tauri packages to match
+  (`@tauri-apps/api` 2.13, plugins autostart 2.7, dialog 2.9, fs 2.8,
+  opener 2.7) and Lucide 1.17 → 1.93. The Tauri CLI stays at 2.10.1 for
+  now: its new installer template needs the Docura changes carried over
+  first. Major updates that need code changes (lopdf, pdfium-render, Vite,
+  TypeScript, the RustCrypto crates …) follow separately.
+
+### Fixed
+- **Test of the printer setup on Windows checkouts.** The check of the
+  old paper forms looked for a blank line as `\n\n` and failed where git
+  writes CRLF line ends.
+
 ## [1.10.1] — 2026-12-16
 
 Clearer English and an installer in German and English (#63).

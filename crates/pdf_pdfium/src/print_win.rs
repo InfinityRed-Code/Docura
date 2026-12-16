@@ -47,10 +47,10 @@ pub fn print_document_dialog(engine: &PdfiumEngine, doc: DocumentId) -> CoreResu
             return Err(CoreError::Engine("printer returned no device context".into()));
         }
 
-        let dpi_x = GetDeviceCaps(hdc, LOGPIXELSX).max(72);
-        let dpi_y = GetDeviceCaps(hdc, LOGPIXELSY).max(72);
-        let horz = GetDeviceCaps(hdc, HORZRES).max(1);
-        let vert = GetDeviceCaps(hdc, VERTRES).max(1);
+        let dpi_x = GetDeviceCaps(Some(hdc), LOGPIXELSX).max(72);
+        let dpi_y = GetDeviceCaps(Some(hdc), LOGPIXELSY).max(72);
+        let horz = GetDeviceCaps(Some(hdc), HORZRES).max(1);
+        let vert = GetDeviceCaps(Some(hdc), VERTRES).max(1);
 
         let doc_name: Vec<u16> = "rustpdf\0".encode_utf16().collect();
         let di = DOCINFOW {
@@ -165,6 +165,6 @@ unsafe fn print_one_page(
 
 unsafe fn free_print_handles(pd: &PRINTDLGW) {
     // GlobalFree(NULL) is a harmless no-op, so free both unconditionally.
-    let _ = GlobalFree(pd.hDevMode);
-    let _ = GlobalFree(pd.hDevNames);
+    let _ = GlobalFree(Some(pd.hDevMode));
+    let _ = GlobalFree(Some(pd.hDevNames));
 }
