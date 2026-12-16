@@ -9,4 +9,4 @@ publish.workspace = true
 thiserror = { workspace = true }
 pdf_types = { workspace = true }
 docx-rs = "0.4"
-rust_xlsxwriter = "0.79"
+rust_xlsxwriter = "0.104"

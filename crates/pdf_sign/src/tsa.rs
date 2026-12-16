@@ -4,7 +4,6 @@
 //! DER `TimeStampToken` (a `ContentInfo`) to embed as the
 //! `id-aa-signatureTimeStampToken` unsigned attribute.
 
-use std::io::Read;
 
 use cms::content_info::ContentInfo;
 use der::asn1::OctetString;
@@ -91,15 +90,18 @@ impl TsaClient {
 impl TimestampClient for TsaClient {
     fn timestamp(&self, message: &[u8]) -> SignResult<Vec<u8>> {
         let req = Self::build_request(message)?;
-        let resp = ureq::post(&self.url)
-            .set("Content-Type", "application/timestamp-query")
-            .timeout(std::time::Duration::from_secs(20))
-            .send_bytes(&req)
+        let mut resp = ureq::post(&self.url)
+            .header("Content-Type", "application/timestamp-query")
+            .config()
+            .timeout_global(Some(std::time::Duration::from_secs(20)))
+            .build()
+            .send(&req[..])
             .map_err(|e| SignError::Timestamp(format!("TSA request failed: {e}")))?;
-        let mut buf = Vec::new();
-        resp.into_reader()
-            .take(1 << 20)
-            .read_to_end(&mut buf)
+        let buf = resp
+            .body_mut()
+            .with_config()
+            .limit(1 << 20)
+            .read_to_vec()
             .map_err(|e| SignError::Timestamp(e.to_string()))?;
         Self::parse_response(&buf)
     }

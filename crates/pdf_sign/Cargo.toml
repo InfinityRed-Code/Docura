@@ -24,7 +24,7 @@ sha2 = "0.10"
 signature = "2"
 
 # RFC 3161 timestamp client (blocking HTTP, rustls — no native TLS).
-ureq = { version = "2", default-features = false, features = ["tls"] }
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 
 [features]
 # Windows certificate-store signing (CNG). Off by default; the PKCS#12 path
@@ -32,7 +32,7 @@ ureq = { version = "2", default-features = false, features = ["tls"] }
 win-store = ["dep:windows"]
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.58", optional = true, features = [
+windows = { version = "0.62", optional = true, features = [
     "Win32_Security_Cryptography",
     "Win32_Foundation",
 ] }

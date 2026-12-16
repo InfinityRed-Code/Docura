@@ -807,7 +807,7 @@ mod tests {
             ..Default::default()
         };
         add_header_footer(&mut d, &opts).unwrap();
-        let content = d.get_page_content(page_id).unwrap();
+        let content = d.get_page_content(page_id);
         let s = String::from_utf8_lossy(&content);
         let tm: Vec<f32> = s
             .lines()
