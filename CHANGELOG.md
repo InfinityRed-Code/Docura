@@ -11,6 +11,33 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.10.0] — 2026-12-16
+
+Settings now take effect with "Save" (#62).
+
+For users, in short:
+- **Settings have Save and Cancel (#62).** Changes apply only when saved;
+  closing the settings without saving discards them (after asking). The
+  close cross of every dialog sits at the top right.
+
+### Changed
+- **Settings take effect with "Save" (#62).** Until now every change in
+  the settings applied at once; a slip could not be undone. The settings
+  are now a form: Save and Cancel sit in a footer that stays visible below
+  the scrolling sections, Save is only active when something changed, and
+  "Unsaved changes" shows next to it. Closing with ✕, Cancel, Escape or a
+  click beside the dialog discards the changes and asks first when there
+  are any; the next time the settings show what was saved. The theme still
+  shows at once as a preview and returns to the saved one on discard;
+  switching the PDF/A converter adjusts the allowed level the same way.
+  The language changes when saved (the window reloads, after offering to
+  save an open document). Actions in the dialog – save a PDF/A copy,
+  install or repair the printer, check for updates – act at once as
+  before. The close cross of every dialog now sits at the right edge of
+  its header, where the window's own close button is. Node test
+  `tests/settingsform.test.mjs`, browser test
+  `tests/browser/settingsdialog.test.mjs`.
+
 ## [1.9.0] — 2026-12-15
 
 The virtual printer takes any page size, also a custom one from Word

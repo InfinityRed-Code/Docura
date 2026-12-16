@@ -134,6 +134,7 @@ const en: Dict = {
   // Properties
   "ptab.info": "Info", "ptab.perms": "Permissions",
   // Settings
+  "set.unsaved": "Unsaved changes", "set.discardTitle": "Unsaved settings", "set.discardMsg": "Discard the changes to the settings?", "set.discard": "Discard", "set.keepEditing": "Back", "set.saved": "Settings saved", "set.saveFailed": "Settings could not be saved: {e}",
   "set.title": "Settings", "set.appearance": "Appearance", "set.theme": "Theme",
   "set.language": "Language", "theme.light": "Light", "theme.dark": "Dark", "theme.docura": "Docura",
   "theme.contrast": "High contrast",
@@ -817,6 +818,7 @@ const de: Dict = {
   "tip.closeEsc": "Schließen (Esc)", "lbl.gotoPage": "Gehe zu Seite", "btn.go": "Los",
   "drop.here": "PDF hier ablegen",
   "ptab.info": "Info", "ptab.perms": "Berechtigungen",
+  "set.unsaved": "Ungespeicherte Änderungen", "set.discardTitle": "Ungespeicherte Einstellungen", "set.discardMsg": "Änderungen an den Einstellungen verwerfen?", "set.discard": "Verwerfen", "set.keepEditing": "Zurück", "set.saved": "Einstellungen gespeichert", "set.saveFailed": "Einstellungen konnten nicht gespeichert werden: {e}",
   "set.title": "Einstellungen", "set.appearance": "Darstellung", "set.theme": "Design",
   "set.language": "Sprache", "theme.light": "Hell", "theme.dark": "Dunkel", "theme.docura": "Docura",
   "theme.contrast": "Hoher Kontrast",

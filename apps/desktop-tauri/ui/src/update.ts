@@ -89,11 +89,7 @@ export function initUpdates() {
       setStatus(t("upd.current", { version: s.currentVersion }));
     })
     .catch(() => {});
-  auto.addEventListener("change", () => {
-    void invoke("set_update_check", { enabled: auto.checked }).catch(() => {
-      auto.checked = !auto.checked;
-    });
-  });
+  // Saving the checkbox is up to the settings form (chrome.ts, #62).
   el("updateCheckBtn").addEventListener("click", () => void checkNow());
 
   // At most once a day and only when enabled (decided by the backend);
