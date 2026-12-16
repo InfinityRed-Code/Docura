@@ -11,16 +11,17 @@ scope each tag landed.
 
 ## [Unreleased]
 
-## [1.10.0] — 2026-12-16
+## [1.10.1] — 2026-12-16
 
-Settings now take effect with "Save" (#62).
+Clearer English and an installer in German and English (#63).
 
 For users, in short:
-- **Settings have Save and Cancel (#62).** Changes apply only when saved;
-  closing the settings without saving discards them (after asking). The
-  close cross of every dialog sits at the top right.
+- **English interface revised (#63)**: consistent US English, Windows-style
+  capitalization, mistakes fixed; the explanation of the virtual printer
+  matches the driver of 1.9 again (also in German).
+- **The installer speaks German or English**, following Windows (#63).
 
-### Changed
+### Fixed
 - **English interface revised (#63).** About 90 English texts rewritten:
   US spelling throughout (color, rasterize, canceled), sentence case for
   labels and buttons as in Windows ("Fit width", "Save as", "Fill &
@@ -37,6 +38,17 @@ For users, in short:
   of Windows: Tauri's own pages and our update, repair and downgrade texts
   and the printer messages exist in both languages (`LangString` in
   `nsis/hooks.nsi`).
+
+## [1.10.0] — 2026-12-16
+
+Settings now take effect with "Save" (#62).
+
+For users, in short:
+- **Settings have Save and Cancel (#62).** Changes apply only when saved;
+  closing the settings without saving discards them (after asking). The
+  close cross of every dialog sits at the top right.
+
+### Changed
 - **Settings take effect with "Save" (#62).** Until now every change in
   the settings applied at once; a slip could not be undone. The settings
   are now a form: Save and Cancel sit in a footer that stays visible below
