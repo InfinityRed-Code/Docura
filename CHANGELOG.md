@@ -11,6 +11,15 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.10.0] — 2026-12-16
+
+Settings now take effect with "Save" (#62).
+
+For users, in short:
+- **Settings have Save and Cancel (#62).** Changes apply only when saved;
+  closing the settings without saving discards them (after asking). The
+  close cross of every dialog sits at the top right.
+
 ### Changed
 - **Settings take effect with "Save" (#62).** Until now every change in
   the settings applied at once; a slip could not be undone. The settings
