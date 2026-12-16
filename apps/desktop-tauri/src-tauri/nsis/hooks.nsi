@@ -1,4 +1,4 @@
-; Docura PDF installer hooks, included by the Tauri NSIS template.
+﻿; Docura PDF installer hooks, included by the Tauri NSIS template.
 ;
 ; The installer runs per machine (tauri.conf.json: bundle.windows.nsis.
 ; installMode = "perMachine"), so Windows elevates it up front and every step
@@ -25,6 +25,31 @@
 ; explains in its settings.
 
 !define DOCURA_PRINTER_NAME "Docura PDF"
+
+; Texts of our own pages and messages in English and German (#63). The
+; installer picks the language of Windows (tauri.conf.json: languages);
+; installer.nsi expands this macro after the languages are set up, which
+; LangString needs. Variables in the texts are expanded when they are shown.
+; The details list (DetailPrint) and printer-setup.log stay English.
+!macro DocuraLangStrings
+  LangString DocuraUnknownVersion ${LANG_ENGLISH} "(unknown version)"
+  LangString DocuraUnknownVersion ${LANG_GERMAN} "(unbekannte Version)"
+  LangString DocuraKept ${LANG_ENGLISH} "Settings, saved signatures, shortcuts and the virtual printer are kept. If ${PRODUCTNAME} is running, Setup will ask to close it.$\r$\n$\r$\nClick Update to continue."
+  LangString DocuraKept ${LANG_GERMAN} "Einstellungen, gespeicherte Unterschriften, Verknüpfungen und der virtuelle Drucker bleiben erhalten. Läuft ${PRODUCTNAME}, fragt das Setup, ob es beendet werden darf.$\r$\n$\r$\nKlicken Sie auf „Aktualisieren“, um fortzufahren."
+  LangString DocuraUpdate ${LANG_ENGLISH} "Setup will update ${PRODUCTNAME} $InstalledVersion to version ${VERSION}. There is no need to uninstall it first."
+  LangString DocuraUpdate ${LANG_GERMAN} "Das Setup aktualisiert ${PRODUCTNAME} $InstalledVersion auf Version ${VERSION}. Eine Deinstallation vorher ist nicht nötig."
+  LangString DocuraRepair ${LANG_ENGLISH} "${PRODUCTNAME} ${VERSION} is already installed. Setup will install it again in place, which repairs missing or damaged program files."
+  LangString DocuraRepair ${LANG_GERMAN} "${PRODUCTNAME} ${VERSION} ist bereits installiert. Das Setup installiert es erneut an derselben Stelle und repariert so fehlende oder beschädigte Programmdateien."
+  LangString DocuraDowngradeAsk ${LANG_ENGLISH} "${PRODUCTNAME} $InstalledVersion is installed, which is newer than this setup (${VERSION}).$\r$\n$\r$\nReplace it with the older version ${VERSION}?"
+  LangString DocuraDowngradeAsk ${LANG_GERMAN} "Installiert ist ${PRODUCTNAME} $InstalledVersion, neuer als dieses Setup (${VERSION}).$\r$\n$\r$\nDurch die ältere Version ${VERSION} ersetzen?"
+  LangString DocuraDowngrade ${LANG_ENGLISH} "Setup will replace ${PRODUCTNAME} $InstalledVersion with the older version ${VERSION}."
+  LangString DocuraDowngrade ${LANG_GERMAN} "Das Setup ersetzt ${PRODUCTNAME} $InstalledVersion durch die ältere Version ${VERSION}."
+  LangString DocuraPrinterFailed ${LANG_ENGLISH} "The virtual printer '${DOCURA_PRINTER_NAME}' could not be installed (exit code $R0).$\r$\n$\r$\nDetails: $R1\DocuraPDF\printer-setup.log$\r$\n$\r$\nDocura PDF itself is installed. You can retry later in the app under Settings > Virtual printer > Install printer."
+  LangString DocuraPrinterFailed ${LANG_GERMAN} "Der virtuelle Drucker „${DOCURA_PRINTER_NAME}“ konnte nicht eingerichtet werden (Exit-Code $R0).$\r$\n$\r$\nDetails: $R1\DocuraPDF\printer-setup.log$\r$\n$\r$\nDocura PDF selbst ist installiert. Sie können es später in der App erneut versuchen: Einstellungen > Virtueller Drucker > Drucker installieren."
+  LangString DocuraPrinterRemoveFailed ${LANG_ENGLISH} "The virtual printer '${DOCURA_PRINTER_NAME}' could not be removed (exit code $R0).$\r$\n$\r$\nDetails: %ProgramData%\DocuraPDF\printer-setup.log$\r$\n$\r$\nRemove it under Settings > Bluetooth & devices > Printers & scanners."
+  LangString DocuraPrinterRemoveFailed ${LANG_GERMAN} "Der virtuelle Drucker „${DOCURA_PRINTER_NAME}“ konnte nicht entfernt werden (Exit-Code $R0).$\r$\n$\r$\nDetails: %ProgramData%\DocuraPDF\printer-setup.log$\r$\n$\r$\nEntfernen Sie ihn unter Einstellungen > Bluetooth und Geräte > Drucker und Scanner."
+!macroend
+
 ; Evaluated here, at include time: inside the macros __FILEDIR__ would be the
 ; directory of the generated installer.nsi instead of this file's.
 !define DOCURA_PRINTER_PS1 "${__FILEDIR__}\printer-setup.ps1"
@@ -173,7 +198,7 @@
     DetailPrint "Virtual printer '${DOCURA_PRINTER_NAME}' installed"
   ${Else}
     DetailPrint "Virtual printer setup failed (exit code $R0). Log: $R1\DocuraPDF\printer-setup.log"
-    MessageBox MB_OK|MB_ICONEXCLAMATION "The virtual printer '${DOCURA_PRINTER_NAME}' could not be installed (exit code $R0).$\r$\n$\r$\nDetails: $R1\DocuraPDF\printer-setup.log$\r$\n$\r$\nDocura PDF itself is installed. You can retry later in the app under Settings > Virtual printer > Install printer." /SD IDOK
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(DocuraPrinterFailed)" /SD IDOK
   ${EndIf}
   Pop $R1
   Pop $R0
@@ -210,7 +235,7 @@
     !insertmacro DocuraRunPrinterSetup Uninstall $R0
     ${If} $R0 != 0
       DetailPrint "Removing the virtual printer failed (exit code $R0), see printer-setup.log in %ProgramData%\DocuraPDF"
-      MessageBox MB_OK|MB_ICONEXCLAMATION "The virtual printer '${DOCURA_PRINTER_NAME}' could not be removed (exit code $R0).$\r$\n$\r$\nDetails: %ProgramData%\DocuraPDF\printer-setup.log$\r$\n$\r$\nRemove it under Settings > Bluetooth & devices > Printers & scanners." /SD IDOK
+      MessageBox MB_OK|MB_ICONEXCLAMATION "$(DocuraPrinterRemoveFailed)" /SD IDOK
     ${EndIf}
   ${EndIf}
   Pop $R0

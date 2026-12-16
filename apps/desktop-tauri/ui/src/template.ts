@@ -552,6 +552,7 @@ export function buildHtml(): string {
           </section>
         </div>
       </div>
+      <div class="settingsFooter wmActions"><span id="settingsDirty" class="settingsDirty hidden">${t("set.unsaved")}</span><button id="settingsSave" class="primaryBtn" disabled>${t("btn.save")}</button><button id="settingsCancel">${t("tip.cancel")}</button></div>
     </div>
   </div>
   <div id="wmOverlay" class="propsOverlay hidden">
@@ -1631,6 +1632,13 @@ export const CSS = `
   .propsTab.active { color:var(--accent); font-weight:600; border-bottom: 2px solid var(--accent); }
   .propsClose { background:transparent; color:var(--text-2); border:none; padding:0.3rem 0.6rem; cursor:pointer; font-size:1rem; }
   .propsClose:hover { color:var(--text); }
+  /* The close cross sits at the right edge of every dialog header, where
+     the window's own close button is (issue #62). */
+  .propsHeader .propsClose { margin-left:auto; flex-shrink:0; }
+  /* Settings: Save / Cancel always visible below the scrolling body. */
+  .settingsFooter { margin:0; padding:0.55rem 0.8rem; border-top:1px solid var(--border); background:var(--bg-2); align-items:center; flex-shrink:0; flex-wrap:wrap; }
+  .settingsDirty { margin-right:auto; font-size:0.82rem; color:var(--text-2); }
+  .settingsDirty.hidden { display:none; }
   .propsPanel { padding: 0.8rem 1rem; overflow:auto; }
   .propsPanel.hidden { display:none; }
   /* Settings modal: vertical nav rail + scrollable body (no horizontal scroll). */
