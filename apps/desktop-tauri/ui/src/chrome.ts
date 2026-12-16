@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { PDFA_LEVELS, isBuiltin, pdfaErrorText, pdfaLang, pdfaNotesText, syncLevelSelect, type PdfaSaved } from "./pdfa";
 import { listen } from "@tauri-apps/api/event";
-import { message, save } from "@tauri-apps/plugin-dialog";
+import { ask, message, save } from "@tauri-apps/plugin-dialog";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { enable as enableAutostart, disable as disableAutostart, isEnabled } from "@tauri-apps/plugin-autostart";
 import type {
@@ -23,6 +23,7 @@ import {
 import { deleteSelectedPages, triggerPrint } from "./edit";
 import { disarmAllTools } from "./annot";
 import { isColorPopoverOpenIn } from "./colorpicker";
+import { SettingsForm, type FieldValue } from "./settingsform";
 
 // ---------- Window controls (custom title bar) ----------
 //
@@ -293,6 +294,9 @@ async function togglePresentation() {
 
 // ---------- Settings (Ghostscript + Virtual Printer) ----------
 
+/** The settings dialog as a form (#62); set up in initChrome. */
+let settingsForm: SettingsForm | null = null;
+
 const OK_COLOR = "var(--ok, #2c7a2c)";
 const BAD_COLOR = "var(--danger)";
 
@@ -373,6 +377,8 @@ async function runSaveAsPdfa() {
     setStatus(t("st.cancelled"));
     return;
   }
+  // Saving a copy is an action, not a setting: a draft in the dialog is dropped.
+  settingsForm?.discard();
   dom.settingsOverlay.classList.add("hidden");
   setStatus(t("st.savingPdfa", { level }));
   try {
@@ -488,10 +494,6 @@ export function initChrome() {
   const savedTheme = localStorage.getItem("rustpdf-theme") ?? "light";
   themeSelect.value = savedTheme;
   applyTheme(savedTheme);
-  themeSelect.addEventListener("change", () => {
-    localStorage.setItem("rustpdf-theme", themeSelect.value);
-    applyTheme(themeSelect.value);
-  });
 
   // Accessibility: expose the UI language to assistive tech, and give every
   // icon-only button an aria-label mirrored from its tooltip (screen readers
@@ -503,18 +505,10 @@ export function initChrome() {
     }
   });
 
-  // Language — changing it re-renders the whole UI, so reload after persisting.
+  // Language — saving it re-renders the whole UI, so the window reloads.
   // Reloading drops the open document, so unsaved work is offered first.
   const langSelect = document.getElementById("langSelect") as HTMLSelectElement;
   langSelect.value = getLang();
-  langSelect.addEventListener("change", async () => {
-    if (!(await confirmDiscardChanges())) {
-      langSelect.value = getLang();
-      return;
-    }
-    setLang(langSelect.value as Lang);
-    location.reload();
-  });
 
   // Default zoom — the fit mode applied to documents on open. Persisted in
   // localStorage and seeded into state now so the first opened doc uses it.
@@ -526,70 +520,128 @@ export function initChrome() {
   const savedZoom = localStorage.getItem("docura-default-zoom") ?? "page";
   defaultZoomSelect.value = savedZoom;
   applyDefaultZoom(savedZoom);
-  defaultZoomSelect.addEventListener("change", () => {
-    localStorage.setItem("docura-default-zoom", defaultZoomSelect.value);
-    applyDefaultZoom(defaultZoomSelect.value);
-  });
 
-  // Render-cache budget (MB) — read the effective value from the backend and
-  // push changes back (clamped + persisted server-side).
+  // Render-cache budget (MB) — the effective value from the backend; saving
+  // pushes it back (clamped + persisted server-side).
   const cacheMbInput = document.getElementById("cacheMbInput") as HTMLInputElement;
   void invoke<number>("get_cache_mb")
     .then((mb) => { cacheMbInput.value = String(mb); })
     .catch(() => {});
-  cacheMbInput.addEventListener("change", () => {
-    let mb = parseInt(cacheMbInput.value, 10);
-    if (isNaN(mb) || mb < 16) mb = 16;
-    void invoke<number>("set_cache_mb", { mb })
-      .then((applied) => { cacheMbInput.value = String(applied); })
-      .catch(() => {});
-  });
 
   // System: run-in-background (close-to-tray) + autostart at login.
   const runBgCheck = document.getElementById("runBackgroundCheck") as HTMLInputElement;
   void invoke<boolean>("get_run_in_background")
     .then((v) => { runBgCheck.checked = v; })
     .catch(() => {});
-  runBgCheck.addEventListener("change", () => {
-    void invoke("set_run_in_background", { enabled: runBgCheck.checked }).catch(() => {});
-  });
-
   const autostartCheck = document.getElementById("autostartCheck") as HTMLInputElement;
   void isEnabled()
     .then((v) => { autostartCheck.checked = v; })
     .catch(() => {});
-  autostartCheck.addEventListener("change", () => {
-    const op = autostartCheck.checked ? enableAutostart() : disableAutostart();
-    void op.catch(() => { autostartCheck.checked = !autostartCheck.checked; });
-  });
+  const updateAutoCheck = document.getElementById("updateAutoCheck") as HTMLInputElement;
 
-  // Settings overlay
   void loadDefaultPdfa();
-  dom.pdfaLevelEl.addEventListener("change", () => {
-    void invoke("set_default_pdfa", { level: dom.pdfaLevelEl.value }).catch(() => {});
-  });
-  pdfaImagesLosslessEl().addEventListener("change", () => {
-    const box = pdfaImagesLosslessEl();
-    void invoke("set_pdfa_images_lossless", { lossless: box.checked }).catch(() => { box.checked = !box.checked; });
-  });
-  dom.pdfaEngineEl.addEventListener("change", () => {
-    const e = dom.pdfaEngineEl.value === "ghostscript" ? "ghostscript" : "builtin";
-    state.pdfaEngine = e;
-    void invoke("set_pdfa_engine", { engine: e }).catch(() => {});
-    const before = dom.pdfaLevelEl.value;
-    syncLevelSelect(dom.pdfaLevelEl);
-    syncLevelSelect(dom.convertLevelEl);
-    if (dom.pdfaLevelEl.value !== before) {
-      void invoke("set_default_pdfa", { level: dom.pdfaLevelEl.value }).catch(() => {});
-    }
-  });
   void refreshGhostscript();
+
+  // Settings overlay as a form (#62): every control is a draft until Save;
+  // closing in any way without saving puts the saved values back. Actions
+  // in the dialog (save a PDF/A copy, install the printer, check for
+  // updates …) are no settings and act at once.
+  const select = (el: HTMLSelectElement) => ({ read: () => el.value, write: (v: FieldValue) => { el.value = String(v); } });
+  const check = (el: HTMLInputElement) => ({ read: () => el.checked, write: (v: FieldValue) => { el.checked = v === true; } });
+  const engineOf = (v: FieldValue) => (v === "ghostscript" ? "ghostscript" : "builtin");
+  const fields = [
+    { id: "themeSelect", ...select(themeSelect), preview: (v: FieldValue) => applyTheme(String(v)),
+      apply: async (v: FieldValue) => { localStorage.setItem("rustpdf-theme", String(v)); } },
+    { id: "defaultZoomSelect", ...select(defaultZoomSelect),
+      apply: async (v: FieldValue) => { localStorage.setItem("docura-default-zoom", String(v)); applyDefaultZoom(String(v)); } },
+    { id: "cacheMbInput", read: () => cacheMbInput.value, write: (v: FieldValue) => { cacheMbInput.value = String(v); },
+      apply: async (v: FieldValue) => {
+        let mb = parseInt(String(v), 10);
+        if (isNaN(mb) || mb < 16) mb = 16;
+        return String(await invoke<number>("set_cache_mb", { mb }));
+      } },
+    // The converter decides which levels are allowed: its preview adjusts
+    // the level, which is the next field.
+    { id: "pdfaEngine", ...select(dom.pdfaEngineEl),
+      preview: (v: FieldValue) => { state.pdfaEngine = engineOf(v); syncLevelSelect(dom.pdfaLevelEl); syncLevelSelect(dom.convertLevelEl); },
+      apply: async (v: FieldValue) => { await invoke("set_pdfa_engine", { engine: engineOf(v) }); } },
+    { id: "pdfaLevel", ...select(dom.pdfaLevelEl),
+      apply: async (v: FieldValue) => { await invoke("set_default_pdfa", { level: String(v) }); } },
+    { id: "pdfaImagesLossless", ...check(pdfaImagesLosslessEl()),
+      apply: async (v: FieldValue) => { await invoke("set_pdfa_images_lossless", { lossless: v === true }); } },
+    { id: "vpConverter", ...select(dom.vpConverterEl),
+      apply: async (v: FieldValue) => {
+        await invoke("set_vprinter_converter", { converter: v === "ghostscript" ? "ghostscript" : "builtin" });
+        void refreshVirtualPrinter();
+      } },
+    { id: "runBackgroundCheck", ...check(runBgCheck),
+      apply: async (v: FieldValue) => { await invoke("set_run_in_background", { enabled: v === true }); } },
+    { id: "autostartCheck", ...check(autostartCheck),
+      apply: async (v: FieldValue) => { await (v === true ? enableAutostart() : disableAutostart()); } },
+    { id: "updateAutoCheck", ...check(updateAutoCheck),
+      apply: async (v: FieldValue) => { await invoke("set_update_check", { enabled: v === true }); } },
+    // Last: saving the language reloads the window.
+    { id: "langSelect", ...select(langSelect),
+      apply: async (v: FieldValue) => {
+        if (!(await confirmDiscardChanges())) return false;
+        setLang(String(v) as Lang);
+        location.reload();
+      } },
+  ];
+  const saveBtn = document.getElementById("settingsSave") as HTMLButtonElement;
+  const dirtyNote = document.getElementById("settingsDirty")!;
+  const form = new SettingsForm(fields, (dirty) => {
+    saveBtn.disabled = !dirty;
+    dirtyNote.classList.toggle("hidden", !dirty);
+  });
+  settingsForm = form;
+  let touched = false;
+  for (const f of fields) {
+    const el = document.getElementById(f.id)!;
+    const onChange = () => { touched = true; form.changed(f.id); };
+    el.addEventListener("change", onChange);
+    if (el instanceof HTMLInputElement && el.type === "number") el.addEventListener("input", onChange);
+  }
+  const hideSettings = () => dom.settingsOverlay.classList.add("hidden");
+  /** Close the dialog; with unsaved changes only after asking. */
+  const closeSettings = async () => {
+    if (form.isDirty()) {
+      let discard: boolean;
+      try {
+        discard = await ask(t("set.discardMsg"), { title: t("set.discardTitle"), kind: "warning", okLabel: t("set.discard"), cancelLabel: t("set.keepEditing") });
+      } catch {
+        discard = window.confirm(t("set.discardMsg"));
+      }
+      if (!discard) return;
+      form.discard();
+    }
+    hideSettings();
+  };
   document.getElementById("settingsBtnTop")!.addEventListener("click", () => {
     dom.settingsOverlay.classList.remove("hidden");
-    void refreshGhostscript();
-    void refreshVirtualPrinter();
+    // The dialog shows what is saved: take it as the starting point once
+    // the checks that may correct a control (Ghostscript gone → built-in
+    // converter) are done.
+    touched = false;
+    form.open();
+    void Promise.allSettled([refreshGhostscript(), refreshVirtualPrinter()]).then(() => {
+      if (!touched) form.open();
+    });
   });
-  document.getElementById("settingsClose")!.addEventListener("click", () => dom.settingsOverlay.classList.add("hidden"));
+  // ✕, Cancel, Escape and a click on the backdrop all end here
+  // (closeOverlay clicks the ✕).
+  document.getElementById("settingsClose")!.addEventListener("click", () => void closeSettings());
+  document.getElementById("settingsCancel")!.addEventListener("click", () => void closeSettings());
+  saveBtn.addEventListener("click", async () => {
+    saveBtn.disabled = true;
+    const r = await form.save();
+    if (r.ok) {
+      setStatus(t("set.saved"));
+      hideSettings();
+    } else if (r.error !== undefined) {
+      setStatus(t("set.saveFailed", { e: String(r.error) }));
+    }
+  });
 
   // Settings nav rail: clicking a tab scrolls its section into the body;
   // a scrollspy keeps the active tab in sync while scrolling.

@@ -364,6 +364,11 @@ LangString choowHowToInstall 0 ""
 {{#each language_files}}
   !include "{{this}}"
 {{/each}}
+; Docura: our own texts in English and German (hooks.nsi, #63); LangString
+; needs the languages above.
+!ifmacrodef DocuraLangStrings
+  !insertmacro DocuraLangStrings
+!endif
 
 Function .onInit
   ${GetParameters} $InstallerArgs
@@ -432,19 +437,19 @@ Function .onInit
     ; 0: same version, -1: older
     nsis_tauri_utils::SemverCompare "${VERSION}" $InstalledVersion
     Pop $R0
-    ${IfThen} $InstalledVersion == "" ${|} StrCpy $InstalledVersion "(unknown version)" ${|}
-    StrCpy $R1 "Settings, saved signatures, shortcuts and the virtual printer are kept. If ${PRODUCTNAME} is running, Setup will ask to close it.$\r$\n$\r$\nClick Update to continue."
+    ${IfThen} $InstalledVersion == "" ${|} StrCpy $InstalledVersion "$(DocuraUnknownVersion)" ${|}
+    StrCpy $R1 "$(DocuraKept)"
     ${If} $R0 = 1
-      StrCpy $WelcomeText "Setup will update ${PRODUCTNAME} $InstalledVersion to version ${VERSION}. There is no need to uninstall it first.$\r$\n$\r$\n$R1"
+      StrCpy $WelcomeText "$(DocuraUpdate)$\r$\n$\r$\n$R1"
     ${ElseIf} $R0 = 0
-      StrCpy $WelcomeText "${PRODUCTNAME} ${VERSION} is already installed. Setup will install it again in place, which repairs missing or damaged program files.$\r$\n$\r$\n$R1"
+      StrCpy $WelcomeText "$(DocuraRepair)$\r$\n$\r$\n$R1"
     ${Else}
       ${If} $PassiveMode <> 1
-        MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "${PRODUCTNAME} $InstalledVersion is installed, which is newer than this setup (${VERSION}).$\r$\n$\r$\nReplace it with the older version ${VERSION}?" /SD IDYES IDYES docura_downgrade_confirmed
+        MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "$(DocuraDowngradeAsk)" /SD IDYES IDYES docura_downgrade_confirmed
         Quit
       ${EndIf}
       docura_downgrade_confirmed:
-      StrCpy $WelcomeText "Setup will replace ${PRODUCTNAME} $InstalledVersion with the older version ${VERSION}.$\r$\n$\r$\n$R1"
+      StrCpy $WelcomeText "$(DocuraDowngrade)$\r$\n$\r$\n$R1"
     ${EndIf}
     StrCpy $UpdateMode 1
   ${EndIf}
