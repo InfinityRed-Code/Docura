@@ -1,6 +1,6 @@
 # PRC-Modelle in 3D-PDFs interaktiv anzeigen (Issue #23)
 
-Stand: 2026-12-03, Basis `main` nach PR #29 (`pdf_ps`). Abschnitt 1 ist die
+Stand: 2026-12-16 (Abschnitt 3; Abschnitte 1 und 2: 2026-12-03, Basis `main` nach PR #29). Abschnitt 1 ist die
 Machbarkeitsanalyse vom 2026-11-29, Abschnitt 2 der umgesetzte Stand (PR #32,
 Teil von #23). Folgeauftrag zu #1 / PR #22
 (U3D anzeigen, Modelle einfügen). Vorentscheidungen des Owners: **nur lesen
@@ -312,3 +312,146 @@ Hinweis.
   (`TESS_3D_Wire`), PMI/Markups, Texturen (Warnung „textures are not
   shown“), Linienstile, Animation.
 - PRC schreiben ist nicht vorgesehen.
+
+## 3. Zweiter Schritt (2026-12-16, Teil von #23)
+
+Ziel: mehr hochkomprimierte Netze zuverlässig dekodieren und die
+Selbstprüfung auf eine belastbare Grundlage stellen. Der Beispielkorpus ist
+inzwischen größer (640 Streams, davon 166 mit komprimierter Tessellierung;
+`git clone --depth 1 https://github.com/ralovich/prc-db` nach
+`%LOCALAPPDATA%\docura-prc-samples\prc-db`).
+
+### 3.1 Eine Referenz: dasselbe Modell normal und komprimiert
+
+Im Korpus liegt ein Modell zweimal: `3D_PDF_PROSTEP-Auto_Carburetor.stream-78`
+(normale Tessellierung, 51 Netze) und `3D-PDF-Sample-Carburetor.stream-48`
+(dieselben 51 Netze hochkomprimiert, gleiche Punktzahlen). Damit lässt sich
+der Dekodierer erstmals an echter Geometrie messen statt an Indizien: Ein
+richtig dekodierter Punkt liegt höchstens eine Toleranz neben einem Punkt des
+Originals (`cargo run --release -p pdf_3d --example prc_compare -- <normal>
+<komprimiert> -v`). Alle Zahlen dieses Abschnitts stammen aus diesem
+Vergleich.
+
+### 3.2 Zwei Fehlerursachen, nicht eine
+
+Abschnitt 2.2 hat die zerrissenen Netze allein der Rechengenauigkeit
+zugeschrieben. Tatsächlich waren es zwei Ursachen:
+
+1. **Falsch abgebogen.** Der Writer geht „links vor rechts“, und links und
+   rechts richten sich nach der Normale des Dreiecks (Entwurf 7.8.9.1). Der
+   Dekodierer hatte stattdessen den Umlaufsinn von Dreieck zu Dreieck
+   weitergereicht; wo die Quelle nicht einheitlich orientiert ist, bog er
+   falsch ab, und von dort an stand alles am falschen Ort. Das Bit
+   „reversed“ einer gespeicherten Normale sagt genau das Gesuchte: ob das
+   Dreieck (älterer Kantenpunkt, neuerer Kantenpunkt, dritter Punkt) gegen
+   seine Normale läuft. Der Dekodierer folgt jetzt diesem Bit. Manche Writer
+   winden alle Dreiecke gegen die Normalen; beide Lesarten werden je Netz
+   probiert.
+2. **Rechengenauigkeit.** Wo ein Punkt über die Kante eines flachen Dreiecks
+   gesetzt wird, wächst ein Unterschied im letzten Bit von Schritt zu
+   Schritt, gemessen um bis zu 16 Größenordnungen in 60 Punkten (eine Störung
+   von 1e-13 wird zu einer halben Toleranz). Solche Netze stimmen nur mit der
+   Arithmetik des Writers Bit für Bit. Die Länge eines Vektors nimmt der
+   Writer nicht mit `sqrt`, sondern mit einer eigenen Newton-Iteration auf
+   der einfach genau gerundeten Quadratsumme (Anhang des Entwurfs, dort
+   verstümmelt abgedruckt); sie weicht bei jedem vierten Vektor im letzten
+   Bit von `sqrt` ab und ist jetzt nachgebaut. Für die Summe, die den Punkt
+   zusammensetzt, legt der Text die Reihenfolge nicht fest.
+
+Durchprobiert und **ohne Treffer** (jeweils gegen die Referenz, 12 von 51
+Netzen bleiben falsch): 2160 Kombinationen aus Länge (Newton, `sqrt` der
+gerundeten Summe, `sqrt`), Normierung (Division, Kehrwert), Ursprung der
+Kante (vier Formen), zehn Reihenfolgen der Summe, Ort der Toleranz und Basis
+der Z-Achse; dieselben mit einer Arbeitskopie der Punkte in einfacher
+Genauigkeit (relativ und absolut; damit wird das Ergebnis zwar unabhängig
+von der Reihenfolge, aber ein Netz mehr falsch); und ein Software-Modell der
+x87-Arithmetik mit 64-Bit-Mantisse in vier Spielarten (die Writer waren
+32-Bit-Programme, der Entwurf verlangt „64 bits precision“ und sein
+Beispielcode vergleicht mit `(double)`-Casts). Belegt ist nur: Die Punkte
+entstehen aus den zurückgeschriebenen Näherungen, nicht aus den
+Originalpunkten, und die Rechnung ist auf besser als 1e-13 genau doppelt.
+
+Dazu kommt ein dritter, kleiner Fall: Dreiecke, die niedriger sind als etwa
+zwei Toleranzen. Durch das Runden der Punkte können sie umklappen; dann sagt
+ihr Bit nichts über den Umlaufsinn, den der Writer gesehen hat. Sie gelten
+jetzt wie Dreiecke ohne Fläche als offen und werden in beiden Richtungen
+probiert.
+
+### 3.3 Gespeicherte Normalen
+
+Die Normalen werden jetzt dekodiert, soweit der Durchlauf sie braucht. Der
+Aufbau (im Entwurf ohne Formel für die Winkel) wurde an Beispieldateien
+bestimmt: X entlang einer Kante an der Ecke, die einem rechten Winkel am
+nächsten kommt (zweiter minus erster Punkt, dritter minus zweiter, erster
+minus dritter), Z die Normale des Dreiecks, bei „reversed“ umgedreht,
+Y = Z × X; der erste Winkel ist der Azimut ab X, der zweite die Höhe über der
+Dreiecksebene (eine ebene Fläche speichert 0 und „alle Bits gesetzt“);
+„x reversed“ und „y reversed“ wählen den Quadranten. Der Parser liefert die
+Winkel vorzeichenerweitert aus ihrer Bitbreite (−1 statt 1023).
+
+Nutzen: Ein Dreieck, das keine eigene Normale speichert, sondern Normalen
+seiner Nachbarn wiederverwendet, muss zu diesen Normalen passen. In der
+Referenz widerspricht bei den 38 richtig dekodierten Netzen **kein einziges**
+Dreieck seinen Normalen; bei den falsch dekodierten sind es 4 bis 1569.
+
+### 3.4 Neue Selbstprüfung
+
+Die Prüfung aus 2.3 (Umlaufsinn, zurückgeklappte Dreiecke, Kanten) hat
+richtige Netze abgelehnt (echte Netze haben Falten und uneinheitliche
+Normalen) und mindestens ein falsches durchgelassen. Jetzt gilt ein Netz als
+verlässlich, wenn alles zutrifft:
+
+- Normalen-Bitfeld und Winkel gehen genau auf, keine Referenz passt nicht;
+- kein Dreieck widerspricht den Normalen, die es wiederverwendet;
+- kein Abbieger wurde ohne Beleg entschieden (beide Lesarten gleich gut);
+- ebene Flächen sind eben (nur bei Netzen aus Flächen; andere markieren
+  alles als eben);
+- **die Punkte hängen nicht von den letzten Bits ab:** Das Netz wird mit vier
+  Rundungsreihenfolgen dekodiert; kein Punkt darf sich um mehr als eine
+  Vierteltoleranz bewegen. Ein solches Netz stimmt unabhängig davon, wie der
+  Writer gerundet hat;
+- Netze ohne gespeicherte Normalen (`must_recalculate_normals`; die Datei
+  gibt dort den Umlaufsinn je Dreieck an) werden jetzt angenommen, wenn sie
+  stabil sind und an keinem zu niedrigen Dreieck abbiegen. Für sie gibt es
+  keine Referenz; die Regel ist deshalb die strengste, die nichts raten muss.
+
+Gegen die Referenz: 37 von 51 Netzen bestehen, alle 37 sind richtig; alle 12
+falsch dekodierten werden abgelehnt; 2 richtige werden vorsichtshalber
+abgelehnt. Test `checked_compressed_meshes_match_the_plain_copy_of_the_model`.
+
+### 3.5 Ergebnis
+
+| | vorher (2.4) | jetzt |
+|---|---|---|
+| komprimierte Netze, die bestehen | 23 196 von 34 859 (67 %) | 31 479 von 34 859 (90 %) |
+| Dateien mit komprimierter Tessellierung, vollständig | 5 von 166 | 25 von 166 |
+| alle Beispiel-Streams interaktiv (Variante A) | 432 von 640 | 452 von 640 |
+| zum Vergleich Variante B (nur gemessen) | – | 550 von 640, davon 98 mit fehlenden Körpern |
+
+Gründe für Nicht-Bestehen jetzt: hängt von den letzten Bits ab 898,
+widerspricht den Normalen 902, Normalendaten gehen nicht auf 538, Netz ohne
+Normalen biegt an zu niedrigem Dreieck ab 534, Abbieger ohne Beleg 365,
+ebene Fläche nicht eben 72, Referenzen 62, Dekodierfehler 9. Kein Modell, das
+vorher angezeigt wurde, fehlt jetzt.
+
+Neu interaktiv sind unter anderem `sheldonian-theater-PDF3D` (2160
+Dreiecke), drei `Fronema`-Baugruppen (bis 121 565), fünf Panorama-Kugeln, ein
+Geländemodell (296 227) und fünf Modelle einer Abschlussarbeit mit bis zu
+11,3 Mio. Dreiecken.
+
+Laufzeit: Die Prüfung dekodiert ein Netz bis zu fünfmal. Alle 640 Streams
+laden in 15 s statt 10,5 s (sechs Threads); die langsamste Datei
+(`FIGURR S1`, 6,2 Mio. Dreiecke komprimiert) braucht 8,4 s.
+
+### 3.6 Was weiter offen bleibt
+
+- Die Arithmetik des Writers Bit für Bit (3.2). Wer sie findet, bekommt die
+  898 instabilen Netze und einen Teil der 902 dazu; das Werkzeug
+  `prc_compare` zeigt es sofort (0 statt 12 falsche Netze).
+- Ketten zu niedriger Dreiecke, in denen die Probe-Dekodierung zweimal
+  hintereinander entscheiden muss (verschachtelte Suche fehlt).
+- Wie in 2.8: nur exakte CAD-Geometrie, PRC-interne Ansichten,
+  Drahtgeometrie, PMI, Texturen. Die dekodierten Normalen werden noch nicht
+  zum Schattieren benutzt (weiter aus der Geometrie berechnet).
+- Variante A (ganz oder gar nicht) bleibt; mit der neuen Prüfung wären es
+  mit Variante B 98 Modelle mehr.

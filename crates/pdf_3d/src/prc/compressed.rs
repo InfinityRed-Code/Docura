@@ -1,6 +1,8 @@
 //! Decoder for highly compressed tessellation (`PRC_TYPE_TESS_3D_Compressed`,
-//! PRC WD 7.8.9): rebuilds points and triangles. Normals are computed from
-//! the result (crease angle) instead of being decoded.
+//! PRC WD 7.8.9): rebuilds points and triangles. The stored normals are
+//! decoded as far as the walk needs them (which way a triangle faces);
+//! the normals of the mesh shown are computed from the result (crease
+//! angle).
 //!
 //! The writer walked the mesh from triangle to triangle over shared edges.
 //! The first triangle of a connected piece stores its three points; every
@@ -22,12 +24,16 @@
 //! - "Left" and "right" refer to the triangle's winding: for a triangle
 //!   wound `(a, b, c)` and entered over `a`–`b`, the left neighbour shares
 //!   `b`–`c`, the right one `a`–`c`.
-//! - The winding that decides left and right is the winding of the source
-//!   triangles, carried from triangle to triangle over shared edges. Where
-//!   it is open (the first triangle of a piece, triangles without area,
-//!   which tessellators insert with any winding), the decoder tries both
-//!   ways and keeps the one under which the following triangles fit (see
-//!   [`Decoder::decide`]).
+//! - Left and right follow the normal of the source triangle (7.8.9.1), and
+//!   that is what the "reversed" bit of a stored normal says: whether the
+//!   triangle (older edge point, newer edge point, third point) is wound
+//!   against its normal. A triangle that stores a normal is turned by that
+//!   bit; some writers wind all their triangles against the normals, so
+//!   both readings of the bit are tried per mesh. A triangle without a
+//!   normal of its own takes the winding carried over the shared edge.
+//!   Where the winding is open (triangles without area, a first triangle
+//!   without a normal), the decoder tries both ways and keeps the one
+//!   under which the following triangles fit (see [`Decoder::decide`]).
 //! - Meshes without normals (`must_recalculate_normals`) store the winding
 //!   of every triangle in `normal_is_reversed`.
 //! - Normal bit field: per triangle the corners in the order older edge
@@ -40,13 +46,27 @@
 //!   stored so far); a point with a single normal stores nothing more. A
 //!   planar face stores one normal, at the first corner of its first
 //!   triangle; its other corners store nothing.
+//! - A stored normal is two angles in a system of its triangle (7.8.9.4):
+//!   X along an edge at the corner nearest to a right angle (second minus
+//!   first point, third minus second, or first minus third), Z the normal
+//!   of (older edge point, newer edge point, third point), turned over
+//!   when "reversed" says so, Y = Z × X. The first angle is the azimuth
+//!   from X, the second the elevation above the triangle's plane, both
+//!   between 0 and a right angle in steps of 2^bits − 1; "x reversed" and
+//!   "y reversed" give the quadrant. The parser hands the angles out
+//!   sign-extended from their bit width.
 //!
-//! The writer rebuilds every point from the previous ones; along chains of
-//! long thin triangles a tiny difference in arithmetic grows from step to
-//! step. Not every file decodes exactly, so [`verify`] checks the result
-//! against what the file itself says (normal bits, the winding of the
-//! stored normals, planar faces) and the caller shows only meshes that
-//! pass.
+//! The writer rebuilds every point from the previous ones. Where a point
+//! is placed across the edge of a thin triangle, a difference in the last
+//! bit of the arithmetic grows from step to step, in some meshes by more
+//! than sixteen orders of magnitude; such a mesh only comes out right with
+//! the writer's arithmetic bit for bit, which the texts do not pin down
+//! (the length of a vector is taken as the annex gives it, see
+//! [`length`]). [`verify`] therefore decodes a mesh several times with
+//! the sums rounded in different orders: a mesh whose points do not move
+//! does not depend on those bits and is right, any other is not shown.
+//! Measured on a model that exists with plain and with compressed
+//! tessellation (`examples/prc_compare`).
 
 use std::collections::HashMap;
 
@@ -72,8 +92,33 @@ fn dot(a: P, b: P) -> f64 {
 /// length rounded to single precision, and a vector shorter than
 /// FLT_EPSILON has no direction.
 fn unitize(a: P) -> Option<P> {
-    let l = (dot(a, a) as f32 as f64).sqrt();
+    let l = length(a);
     (l >= f32::EPSILON as f64 && l.is_finite()).then(|| [a[0] / l, a[1] / l, a[2] / l])
+}
+
+/// `PrcPt::Length` of the draft's annex, step by step: the writer does not
+/// call `sqrt` but runs Newton's iteration on the squared length rounded
+/// to single precision, started from that value with its exponent halved,
+/// until the value repeats (at most 100 steps, else there is no length).
+/// The result differs from `sqrt` in the last bit for about one vector in
+/// four, and the points of the following triangles are built on it.
+fn length(a: P) -> f64 {
+    let sum = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) as f32;
+    let squared = sum as f64;
+    let mut bits = sum.to_bits();
+    let exponent = (bits >> 23) & 0xff;
+    if exponent > 127 {
+        bits = (bits & !(0xff << 23)) | (((exponent - 127) / 2 + 127) << 23);
+    }
+    let mut x0 = f32::from_bits(bits) as f64;
+    for _ in 0..100 {
+        let xi = 0.5 * (x0 + squared / x0);
+        if xi == x0 {
+            return xi;
+        }
+        x0 = xi;
+    }
+    -1.0
 }
 
 /// Y and Z for a unit X when the triangle gives none (`MakeOrthoRep` of the
@@ -84,12 +129,20 @@ fn make_ortho_rep(x: P) -> (P, P) {
     (y, z)
 }
 
+/// Ways to round the sums of [`across`]: 0 is the reading of the draft,
+/// the others give the same point but for the last bits (see [`verify`]).
+const ROUNDINGS: u8 = 4;
+
 /// Position of a point stored as offset `d` across the edge `p`–`q` of a
 /// triangle whose third point is `o` (7.8.9.2).
-fn across(pos: &[P], p: u32, q: u32, o: u32, d: P) -> P {
+fn across(pos: &[P], p: u32, q: u32, o: u32, d: P, rounding: u8) -> P {
     let (vp, vq, vo) = (pos[p as usize], pos[q as usize], pos[o as usize]);
-    let origin = [(vp[0] + vq[0]) * 0.5, (vp[1] + vq[1]) * 0.5, (vp[2] + vq[2]) * 0.5];
     let (older, newer) = if p < q { (vp, vq) } else { (vq, vp) };
+    let origin = if rounding == 3 {
+        [older[0] + (newer[0] - older[0]) * 0.5, older[1] + (newer[1] - older[1]) * 0.5, older[2] + (newer[2] - older[2]) * 0.5]
+    } else {
+        [(vp[0] + vq[0]) * 0.5, (vp[1] + vq[1]) * 0.5, (vp[2] + vq[2]) * 0.5]
+    };
     let Some(x) = unitize(sub(older, newer)) else {
         // An edge without length: no direction to work with.
         return [origin[0] + d[0], origin[1] + d[1], origin[2] + d[2]];
@@ -98,11 +151,54 @@ fn across(pos: &[P], p: u32, q: u32, o: u32, d: P) -> P {
         Some(yz) => yz,
         None => make_ortho_rep(x),
     };
-    [
-        origin[0] + d[0] * x[0] + d[1] * y[0] + d[2] * z[0],
-        origin[1] + d[0] * x[1] + d[1] * y[1] + d[2] * z[1],
-        origin[2] + d[0] * x[2] + d[1] * y[2] + d[2] * z[2],
-    ]
+    [0, 1, 2].map(|k| {
+        let (tx, ty, tz) = (d[0] * x[k], d[1] * y[k], d[2] * z[k]);
+        match rounding {
+            1 | 3 => origin[k] + ((tx + ty) + tz),
+            2 => ((origin[k] + tz) + ty) + tx,
+            _ => ((origin[k] + tx) + ty) + tz,
+        }
+    })
+}
+
+/// A stored normal from its angles in the system of the triangle `f`,
+/// `s`, `t` (older edge point, newer edge point, third point; see the
+/// module text).
+fn normal_from_angles([f, s, t]: [P; 3], reversed: bool, x_reversed: bool, y_reversed: bool, azimuth: f64, elevation: f64) -> Option<P> {
+    let unit = |v: P| {
+        let l = dot(v, v).sqrt();
+        (l > 0.0 && l.is_finite()).then(|| [v[0] / l, v[1] / l, v[2] / l])
+    };
+    let neg = |v: P| [-v[0], -v[1], -v[2]];
+    let (v1, v2, v3) = (unit(sub(s, f))?, unit(sub(t, f))?, unit(sub(t, s))?);
+    // The corner nearest to a right angle: smallest |cos|.
+    let (c1, c2, c3) = (dot(v1, v2).abs(), dot(v3, v1).abs(), dot(v2, v3).abs());
+    let x = if c1 < c2 && c1 < c3 {
+        v1
+    } else if c2 < c3 {
+        v3
+    } else {
+        neg(v2)
+    };
+    let z = unit(cross(v1, v2))?;
+    let z = if reversed { neg(z) } else { z };
+    let y = cross(z, x);
+    let (mut nx, mut ny, nz) = (elevation.cos() * azimuth.cos(), elevation.cos() * azimuth.sin(), elevation.sin());
+    if x_reversed {
+        nx = -nx;
+    }
+    if y_reversed {
+        ny = -ny;
+    }
+    unit([nx * x[0] + ny * y[0] + nz * z[0], nx * x[1] + ny * y[1] + nz * z[1], nx * x[2] + ny * y[2] + nz * z[2]])
+}
+
+/// Smallest height of a triangle.
+fn height_of([a, b, c]: [P; 3]) -> f64 {
+    let (u, v, w) = (sub(b, a), sub(c, a), sub(c, b));
+    let n = cross(u, v);
+    let longest = dot(u, u).max(dot(v, v)).max(dot(w, w));
+    if longest > 0.0 { (dot(n, n) / longest).sqrt() } else { 0.0 }
 }
 
 /// `GetNumberOfBitsUsedToStoreUnsignedInteger` of the draft.
@@ -122,6 +218,10 @@ const HAS_LEFT: i8 = 0x2;
 /// this has no reliable winding of its own.
 const FLAT_SINE: f64 = 1e-4;
 
+/// A triangle lower than this many tolerances has no reliable winding
+/// either: every point is rounded by up to one tolerance.
+const FLAT_HEIGHT: f64 = 2.0;
+
 /// Triangles decoded ahead to settle an open winding.
 const LOOKAHEAD: usize = 48;
 
@@ -132,6 +232,7 @@ const FAULT_BITS: usize = 50;
 const FAULT_PLANE: usize = 2;
 const FAULT_WINDING: usize = 1;
 const FAULT_FOLD: usize = 1;
+const FAULT_NORMAL: usize = 3;
 const FAULT_ERROR: usize = 1000;
 
 /// A decoded triangle: `s` wound like the surface, `c` wound as the writer
@@ -175,6 +276,16 @@ pub(crate) struct Stats {
     pub plane_winding: usize,
     /// Windings settled by trying both.
     pub decided: usize,
+    /// ... of which both readings went on equally well: no evidence for
+    /// the one taken.
+    pub ties: usize,
+    /// Triangles that use normals stored earlier and face the other way
+    /// than those normals say.
+    pub normal_faults: usize,
+    /// Meshes without normals: triangles too low to have a reliable
+    /// winding from which the walk went on (nothing to check the turn
+    /// against).
+    pub blind_turns: usize,
 }
 
 impl Stats {
@@ -187,6 +298,7 @@ impl Stats {
             + self.folds * FAULT_FOLD
             + self.off_plane * FAULT_PLANE
             + self.plane_winding * FAULT_WINDING
+            + self.normal_faults * FAULT_NORMAL
     }
 }
 
@@ -203,6 +315,8 @@ struct Journal {
     pending: Vec<(u64, Option<u32>)>,
     /// Planar faces changed: (face, old entry).
     planes: Vec<(i32, Option<Option<P>>)>,
+    /// Planar faces that got their stored normal.
+    face_normals: Vec<i32>,
 }
 
 struct Checkpoint {
@@ -210,6 +324,8 @@ struct Checkpoint {
     fi: usize,
     ri: usize,
     bi: usize,
+    ai: usize,
+    normals: usize,
     points: usize,
     tris: usize,
     stack: usize,
@@ -227,6 +343,22 @@ struct Decoder<'a> {
     normal_bits: &'a [bool],
     /// Winding per triangle for meshes without normals.
     reversed: &'a [bool],
+    /// The writer winds its triangles against the stored normals.
+    turn: bool,
+    /// How [`across`] rounds.
+    rounding: u8,
+    /// Stored normals: two angles each, in steps of `angle_step`, cut to
+    /// `angle_mask`.
+    angles: &'a [i16],
+    angle_step: f64,
+    angle_mask: u16,
+    ai: usize,
+    /// Decoded normals (a null vector where the triangle gave no system),
+    /// per point the ones stored for it, in order, and the one of every
+    /// planar face met.
+    normal: Vec<P>,
+    point_normals: Vec<Vec<u32>>,
+    face_normal: HashMap<i32, P>,
     tolerance: f64,
     total: usize,
     // Cursors into the arrays above.
@@ -264,6 +396,8 @@ impl Decoder<'_> {
             fi: self.fi,
             ri: self.ri,
             bi: self.bi,
+            ai: self.ai,
+            normals: self.normal.len(),
             points: self.pos.len(),
             tris: self.tris.len(),
             stack: self.stack.len(),
@@ -298,6 +432,12 @@ impl Decoder<'_> {
             if let Some(s) = self.state.get_mut(v as usize) {
                 *s = old;
             }
+            if let Some(l) = self.point_normals.get_mut(v as usize) {
+                l.truncate((old & COUNT) as usize);
+            }
+        }
+        for f in j.face_normals {
+            self.face_normal.remove(&f);
         }
         self.stack.truncate(self.stack.len().saturating_sub(j.pushed));
         self.stack.extend(j.popped.into_iter().rev());
@@ -306,8 +446,11 @@ impl Decoder<'_> {
         self.fi = c.fi;
         self.ri = c.ri;
         self.bi = c.bi;
+        self.ai = c.ai;
+        self.normal.truncate(c.normals);
         self.pos.truncate(c.points);
         self.state.truncate(c.points);
+        self.point_normals.truncate(c.points);
         self.tris.truncate(c.tris);
         self.stats = c.stats;
         self.cur = c.cur;
@@ -422,6 +565,7 @@ impl Decoder<'_> {
             }
             self.pos.push(q);
             self.state.push(0);
+            self.point_normals.push(Vec::new());
             Ok(self.pos.len() as u32 - 1)
         }
     }
@@ -441,21 +585,27 @@ impl Decoder<'_> {
         usize::try_from(face).ok().and_then(|f| self.planar.get(f)).copied().unwrap_or(false)
     }
 
-    /// Reads the normal bits of a triangle with corners older edge point,
-    /// newer edge point, third point; returns the "reversed" bit of the
-    /// first normal stored, if any.
-    fn normals(&mut self, face: i32, corners: [u32; 3]) -> Option<bool> {
+    /// Reads the normals of a triangle with corners older edge point, newer
+    /// edge point, third point. Returns the "reversed" bit of the first
+    /// normal stored, if any, and else whether the triangle faces against
+    /// the normals it uses again (`None`: it has no usable normal).
+    fn normals(&mut self, face: i32, corners: [u32; 3]) -> (Option<bool>, Option<bool>) {
         if self.normal_bits.is_empty() {
-            return None;
+            return (None, None);
         }
+        let geom = self.normal_of(corners);
+        let against = |n: Option<P>| Some(dot(n?, geom?) < 0.0);
         let planar = self.is_planar(face);
         if planar {
             if self.planes.contains_key(&face) {
-                return None;
+                // One normal for the whole face, stored with its first
+                // triangle.
+                return (None, against(self.face_normal.get(&face).copied()));
             }
             self.set_plane(face, None);
         }
         let mut reversed = None;
+        let mut known: Option<P> = None;
         for v in corners {
             let mut st = self.state[v as usize];
             if st & SEEN == 0 {
@@ -465,9 +615,11 @@ impl Decoder<'_> {
                 }
             }
             let n = st & COUNT;
+            let mut used = None;
             let stores = if n == 0 {
                 true
             } else if st & SEVERAL == 0 {
+                used = Some(0);
                 false
             } else if self.bit() {
                 // A reference to one of the n normals of the point.
@@ -477,16 +629,31 @@ impl Decoder<'_> {
                 }
                 if index >= n {
                     self.stats.bad_indices += 1;
+                } else {
+                    used = Some(index as usize);
                 }
                 false
             } else {
                 true
             };
+            if known.is_none() {
+                if let Some(i) = used {
+                    known = self.point_normals[v as usize].get(i).map(|k| self.normal[*k as usize]).filter(|n| dot(*n, *n) > 0.0);
+                }
+            }
             if stores {
                 let r = self.bit();
-                self.bit();
-                self.bit();
+                let (x_reversed, y_reversed) = (self.bit(), self.bit());
                 reversed.get_or_insert(r);
+                let normal = self.stored_normal(corners, r, x_reversed, y_reversed).unwrap_or([0.0; 3]);
+                self.point_normals[v as usize].push(self.normal.len() as u32);
+                self.normal.push(normal);
+                if planar && dot(normal, normal) > 0.0 {
+                    self.face_normal.insert(face, normal);
+                    if self.journal.on {
+                        self.journal.face_normals.push(face);
+                    }
+                }
                 st = (st & !COUNT) | (n + 1).min(COUNT);
             }
             if st != self.state[v as usize] {
@@ -496,7 +663,17 @@ impl Decoder<'_> {
                 break;
             }
         }
-        reversed
+        (reversed, if reversed.is_none() { against(known) } else { None })
+    }
+
+    /// The next stored normal, from its two angles in the system of the
+    /// triangle (see the module text).
+    fn stored_normal(&mut self, corners: [u32; 3], reversed: bool, x_reversed: bool, y_reversed: bool) -> Option<P> {
+        let (mask, step) = (self.angle_mask, self.angle_step);
+        let angles = self.angles.get(self.ai..self.ai + 2).map(|a| [(a[0] as u16 & mask) as f64 * step, (a[1] as u16 & mask) as f64 * step]);
+        self.ai += 2;
+        let [azimuth, elevation] = angles?;
+        normal_from_angles(corners.map(|i| self.pos[i as usize]), reversed, x_reversed, y_reversed, azimuth, elevation)
     }
 
     /// Sine of the corner at the first point.
@@ -582,7 +759,8 @@ impl Decoder<'_> {
                 [v0, v1, v2]
             }
             Some((p, q, o, from)) => {
-                let d = self.point(|pos, off| across(pos, p, q, o, off))?;
+                let rounding = self.rounding;
+                let d = self.point(|pos, off| across(pos, p, q, o, off, rounding))?;
                 if d == p || d == q || d == o {
                     self.stats.self_refs += 1;
                 }
@@ -597,34 +775,52 @@ impl Decoder<'_> {
         let (f, sp) = (a.min(b), a.max(b));
         // Winding relative to (older edge point, newer edge point, third).
         let surface_rev = a > b;
-        let stored = if self.reversed.is_empty() {
+        let (stored, used) = if self.reversed.is_empty() {
             self.normals(face, [f, sp, t])
         } else {
             // Stored the other way round than the bit of a normal.
-            self.reversed.get(index).map(|r| !*r)
+            (self.reversed.get(index).map(|r| !*r), None)
         };
-        let flat = self.sine([f, sp, t]) < FLAT_SINE;
+        // Without area, or so low that rounding the points to the tolerance
+        // can have turned it over: its normal says nothing about the
+        // winding the writer saw.
+        let flat = self.sine([f, sp, t]) < FLAT_SINE || height_of([f, sp, t].map(|i| self.pos[i as usize])) < FLAT_HEIGHT * self.tolerance;
         let mut srev = surface_rev;
+        // The file does not say how the triangle is wound: tried both ways
+        // below.
+        let mut open = entry.is_none() || flat;
         if !self.reversed.is_empty() {
             // Meshes without normals: the file gives the winding.
             srev = stored.unwrap_or(surface_rev);
-        } else if entry.is_none() {
-            // A new piece takes its winding from its normal, or from the
-            // plane of its face (and is tried the other way below).
-            if let Some(r) = stored {
-                srev = r;
-            } else if let (Some(Some(n)), Some(g)) = (self.planes.get(&face).copied(), self.normal_of([f, sp, t])) {
-                let d = dot(n, g);
-                if d.abs() > 0.5 {
-                    srev = d < 0.0;
-                }
-            }
-        } else if !flat {
-            if let Some(r) = stored {
+        } else if let (Some(r), false) = (stored, flat) {
+            // The stored normal says how the triangle is wound, and with
+            // that which neighbour is the left one.
+            let r = r ^ self.turn;
+            if entry.is_some() {
                 if r == surface_rev {
                     self.stats.agree += 1;
                 } else {
                     self.stats.disagree += 1;
+                }
+            }
+            srev = r;
+            open = false;
+        } else if let (Some(r), false, true) = (used, flat, entry.is_some()) {
+            // No normal of its own: the winding carried over stands, and
+            // the normals it uses again should agree with it.
+            if (r ^ self.turn) != surface_rev {
+                self.stats.normal_faults += 1;
+            }
+        } else if entry.is_none() {
+            if let (Some(r), false) = (used, flat) {
+                srev = r ^ self.turn;
+            }
+            // A new piece without a normal of its own: the plane of its
+            // face, if known.
+            if let (Some(Some(n)), Some(g)) = (self.planes.get(&face).copied(), self.normal_of([f, sp, t])) {
+                let d = dot(n, g);
+                if d.abs() > 0.5 {
+                    srev = d < 0.0;
                 }
             }
         }
@@ -661,29 +857,24 @@ impl Decoder<'_> {
         self.cur = Some(node);
         let flags = self.status[index];
         let leaf = flags & (HAS_LEFT | HAS_RIGHT) == 0 || self.tris.len() >= self.total;
-        if !leaf && !trial && self.reversed.is_empty() {
-            if entry.is_none() {
-                self.decide(node, true);
-            } else if flat {
-                self.decide(node, false);
-            }
+        if !leaf && !trial && self.reversed.is_empty() && open {
+            self.decide(node, entry.is_none());
+        }
+        if !leaf && flat && !self.reversed.is_empty() {
+            self.stats.blind_turns += 1;
         }
         Ok(())
     }
 
-    /// Settles an open winding: the first triangle of a piece (its normal
-    /// gives the winding of most files, but some writers wind against
-    /// their normals) or a triangle without area (the writer took its
-    /// winding from a normal that is only rounding noise). Both readings
-    /// are tried for a stretch of triangles; the one with fewer signs of a
-    /// wrong turn wins, the first on a tie.
+    /// Settles an open winding: the first triangle of a piece that stores
+    /// no normal, or a triangle without area (the writer took its winding
+    /// from a normal that is only rounding noise). Both readings are tried
+    /// for a stretch of triangles; the one with fewer signs of a wrong
+    /// turn wins, the first on a tie.
     fn decide(&mut self, node: Node, start: bool) {
         let [a, b, c] = node.s;
         let other = if start { Node { s: [b, a, c], c: [b, a, c], face: node.face } } else { Node { c: [b, a, c], ..node } };
         let keep = self.trial(node);
-        if keep == 0 {
-            return;
-        }
         // At a piece start the plane of the face, if this triangle gave
         // it, turns along.
         let mine = self.normal_of(node.s);
@@ -693,6 +884,9 @@ impl Decoder<'_> {
         }
         let flip = self.trial(other);
         self.stats.decided += 1;
+        if flip == keep {
+            self.stats.ties += 1;
+        }
         if flip < keep {
             self.cur = Some(other);
             if start {
@@ -734,9 +928,41 @@ pub(crate) struct Decoded {
     pub stats: Stats,
     /// Normal bits read and present.
     pub bits: (usize, usize),
+    /// Normal angles read (two per stored normal) and present.
+    pub angles: (usize, usize),
+    /// The triangles were turned by the stored normals read the other way
+    /// round.
+    turn: bool,
 }
 
 pub(crate) fn decode_raw(t: &PRC_TYPE_TESS_3D_Compressed) -> Result<Decoded, String> {
+    // Most writers wind their triangles like the stored normals; the bit
+    // read the other way round is only tried when that goes wrong.
+    let straight = decode_as(t, false, 0);
+    if let Ok(d) = &straight {
+        if d.data_adds_up() && d.stats.self_refs == 0 && d.stats.disagree <= d.stats.agree {
+            return straight;
+        }
+    }
+    let turned = decode_as(t, true, 0);
+    match (&straight, &turned) {
+        (Ok(a), Ok(b)) => {
+            let better = (b.data_adds_up(), std::cmp::Reverse(b.stats.score())) > (a.data_adds_up(), std::cmp::Reverse(a.stats.score()));
+            if better { turned } else { straight }
+        }
+        (Err(_), Ok(_)) => turned,
+        _ => straight,
+    }
+}
+
+impl Decoded {
+    /// The normal data of the mesh was used up exactly.
+    fn data_adds_up(&self) -> bool {
+        !self.stats.bits_out && self.bits.0 == self.bits.1 && (self.angles.1 == 0 || self.angles.0 == self.angles.1)
+    }
+}
+
+fn decode_as(t: &PRC_TYPE_TESS_3D_Compressed, turn: bool, rounding: u8) -> Result<Decoded, String> {
     let n = t.triangle_face_array.a.len();
     if n > MAX_TRIANGLES {
         return Err("too many triangles".into());
@@ -749,6 +975,8 @@ pub(crate) fn decode_raw(t: &PRC_TYPE_TESS_3D_Compressed) -> Result<Decoded, Str
         return Err("invalid tolerance".into());
     }
     let recalc = t.must_recalculate_normals.value;
+    let angle_bits = t.normal_angle_number_of_bits.as_ref().map_or(10, |b| (b.value as u32).clamp(1, 16));
+    let angle_mask = ((1u32 << angle_bits) - 1) as u16;
     let mut d = Decoder {
         points: &t.point_array.a,
         is_ref: &t.point_is_reference_array.a,
@@ -758,6 +986,15 @@ pub(crate) fn decode_raw(t: &PRC_TYPE_TESS_3D_Compressed) -> Result<Decoded, Str
         planar: t.is_face_planar.as_ref().map(|a| a.a.as_slice()).unwrap_or(&[]),
         normal_bits: if recalc { &[] } else { t.normal_binary_data.as_ref().map(|a| a.a.as_slice()).unwrap_or(&[]) },
         reversed: if recalc { t.normal_is_reversed.as_ref().map(|a| a.a.as_slice()).unwrap_or(&[]) } else { &[] },
+        turn,
+        rounding,
+        angles: if recalc { &[] } else { t.normal_angle_array.as_ref().map(|a| a.a.as_slice()).unwrap_or(&[]) },
+        angle_step: std::f64::consts::FRAC_PI_2 / angle_mask as f64,
+        angle_mask,
+        ai: 0,
+        normal: Vec::new(),
+        point_normals: Vec::new(),
+        face_normal: HashMap::new(),
         tolerance,
         total: n,
         pi: 0,
@@ -779,70 +1016,79 @@ pub(crate) fn decode_raw(t: &PRC_TYPE_TESS_3D_Compressed) -> Result<Decoded, Str
     }
     // Wind like the normals of the file, so that computed normals face the
     // same way.
-    if d.stats.disagree > d.stats.agree {
+    if turn {
         for t in &mut d.tris {
             t.swap(0, 1);
         }
     }
-    Ok(Decoded { bits: (d.bi, d.normal_bits.len()), stats: d.stats, pos: d.pos, tris: d.tris })
+    let angles = if recalc { 0 } else { t.normal_angle_array.as_ref().map_or(0, |a| a.a.len()) };
+    Ok(Decoded { bits: (d.bi, d.normal_bits.len()), angles: (d.ai, angles), turn, stats: d.stats, pos: d.pos, tris: d.tris })
 }
 
 /// Why a decoded mesh is not trusted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Unverified {
-    /// The mesh stores no normals: nothing to check it against.
-    NoNormals,
-    /// The normal bit field does not add up.
-    NormalBits,
-    /// A point or normal reference does not fit the triangle.
+    /// The normal bit field or the normal angles do not add up: a wrong
+    /// turn somewhere.
+    NormalData,
+    /// A point reference does not fit its triangle, or a normal reference
+    /// its point.
     References,
-    /// Stored normals disagree with the rebuilt triangles.
-    Winding,
-    /// Triangles folded back onto their neighbours.
-    Folds,
+    /// Triangles face against the normals stored for their points.
+    Normals,
+    /// A mesh without normals turns at triangles without a reliable
+    /// winding.
+    BlindTurns,
+    /// A winding was tried both ways and nothing told the readings apart.
+    Undecided,
     /// A planar face is not planar.
     Planes,
-    /// Edges with more than two triangles.
-    Edges,
+    /// The points depend on the last bits of the arithmetic.
+    Unstable,
 }
 
-/// Checks a decoded mesh against what the file says about it. Strict: a
-/// mesh that cannot be checked (no stored normals) does not pass.
+/// Largest distance, in tolerances, by which a point may move between
+/// readings of the arithmetic. The error against the writer's own points
+/// is of the same size, far below what can be seen.
+const STABLE_WITHIN: f64 = 0.25;
+
+/// Checks a decoded mesh: the file's own data must add up, and the points
+/// must not depend on how the sums are rounded (see the module text).
 pub(crate) fn verify(t: &PRC_TYPE_TESS_3D_Compressed, d: &Decoded) -> Result<(), Unverified> {
-    let s = &d.stats;
-    if t.must_recalculate_normals.value || d.bits.1 == 0 {
-        return Err(Unverified::NoNormals);
+    if !d.data_adds_up() {
+        return Err(Unverified::NormalData);
     }
-    if s.bits_out || d.bits.0 != d.bits.1 {
-        return Err(Unverified::NormalBits);
-    }
-    if s.self_refs > 0 || s.bad_indices > 0 {
+    if d.stats.self_refs > 0 || d.stats.bad_indices > 0 {
         return Err(Unverified::References);
     }
-    // The winding carried over agrees with the stored normals (or, for
-    // writers that wind against them, disagrees) but for rare exceptions.
-    let minority = s.agree.min(s.disagree);
-    if minority * 200 > s.agree + s.disagree {
-        return Err(Unverified::Winding);
+    // In a mesh decoded right no triangle faces against the normals it
+    // takes over from its neighbours; one decoded wrong has many.
+    if d.stats.normal_faults > 0 {
+        return Err(Unverified::Normals);
     }
-    if s.folds * 1000 > d.tris.len().max(1) {
-        return Err(Unverified::Folds);
+    if d.stats.blind_turns > 0 {
+        return Err(Unverified::BlindTurns);
     }
-    if s.off_plane > 0 || s.plane_winding > 0 || !planes_flat(t, d) {
+    if d.stats.ties > 0 {
+        return Err(Unverified::Undecided);
+    }
+    // Meshes not built from faces flag anything as planar.
+    if t.has_faces.value && !planes_flat(t, d) {
         return Err(Unverified::Planes);
     }
-    let mut edges: HashMap<u64, u8> = HashMap::with_capacity(d.tris.len() * 2);
-    for tri in &d.tris {
-        for k in 0..3 {
-            let (a, b) = (tri[k], tri[(k + 1) % 3]);
-            if a == b {
-                continue;
-            }
-            let c = edges.entry(edge_key(a, b)).or_insert(0);
-            *c = c.saturating_add(1);
-            if *c > 2 {
-                return Err(Unverified::Edges);
-            }
+    let limit = STABLE_WITHIN * t.tolerance.value;
+    for rounding in 1..ROUNDINGS {
+        let Ok(other) = decode_as(t, d.turn, rounding) else { return Err(Unverified::Unstable) };
+        if other.pos.len() != d.pos.len() || other.tris.len() != d.tris.len() {
+            return Err(Unverified::Unstable);
+        }
+        let moved = d.pos.iter().zip(&other.pos).any(|(a, b)| {
+            let v = sub(*a, *b);
+            let far = dot(v, v).sqrt();
+            far.is_nan() || far > limit
+        });
+        if moved {
+            return Err(Unverified::Unstable);
         }
     }
     Ok(())
@@ -955,15 +1201,92 @@ mod tests {
     }
 
     #[test]
+    fn length_is_newtons_iteration_of_the_annex() {
+        // Exact where the square root is.
+        assert_eq!(length([3.0, 4.0, 0.0]), 5.0);
+        assert_eq!(length([0.0, 0.0, 1.0]), 1.0);
+        assert_eq!(length([0.0, 2.0, 0.0]), 2.0);
+        // No length: the iteration never settles on a value.
+        assert_eq!(length([0.0; 3]), -1.0);
+        assert!(unitize([0.0; 3]).is_none());
+        // Else the square root of the sum rounded to single precision, at
+        // most one step of a double away, and not always the same.
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 11) as f64 / (1u64 << 53) as f64 * 200.0 - 100.0
+        };
+        let (mut differ, n) = (0usize, 20_000usize);
+        for _ in 0..n {
+            let v = [next(), next(), next()];
+            let root = ((dot(v, v) as f32) as f64).sqrt();
+            let l = length(v);
+            assert!((l - root).abs() <= root * 2.3e-16, "{v:?}: {l:e} vs {root:e}");
+            differ += usize::from(l != root);
+        }
+        assert!(differ > n / 20 && differ < n / 2, "{differ} of {n} differ from sqrt");
+    }
+
+    #[test]
+    fn stored_normals_are_azimuth_and_elevation_in_the_triangle() {
+        use std::f64::consts::FRAC_PI_2;
+        // Right angle at the first point: X along the first edge, Z the
+        // triangle's normal, Y = Z × X.
+        let tri = [[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 3.0, 0.0]];
+        let close = |a: Option<P>, b: P| a.is_some_and(|a| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-12));
+        // The elevation of a right angle is the normal of the triangle
+        // (a planar face stores 0 and all bits set), turned over by
+        // "reversed".
+        assert!(close(normal_from_angles(tri, false, false, false, 0.0, FRAC_PI_2), [0.0, 0.0, 1.0]));
+        assert!(close(normal_from_angles(tri, true, false, false, 0.0, FRAC_PI_2), [0.0, 0.0, -1.0]));
+        // In the plane: azimuth 0 is X, a right angle is Y; the bits mirror.
+        assert!(close(normal_from_angles(tri, false, false, false, 0.0, 0.0), [1.0, 0.0, 0.0]));
+        assert!(close(normal_from_angles(tri, false, true, false, 0.0, 0.0), [-1.0, 0.0, 0.0]));
+        assert!(close(normal_from_angles(tri, false, false, false, FRAC_PI_2, 0.0), [0.0, 1.0, 0.0]));
+        assert!(close(normal_from_angles(tri, false, false, true, FRAC_PI_2, 0.0), [0.0, -1.0, 0.0]));
+        // Turned over, Y turns with Z.
+        assert!(close(normal_from_angles(tri, true, false, false, FRAC_PI_2, 0.0), [0.0, -1.0, 0.0]));
+        // Right angle at the second point: X runs from the second to the
+        // third point.
+        let tri = [[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [2.0, 3.0, 0.0]];
+        assert!(close(normal_from_angles(tri, false, false, false, 0.0, 0.0), [0.0, 1.0, 0.0]));
+        // ... at the third: from the third to the first.
+        let tri = [[0.0, 0.0, 0.0], [2.0, 2.0, 0.0], [0.0, 2.0, 0.0]];
+        assert!(close(normal_from_angles(tri, false, false, false, 0.0, 0.0), [0.0, -1.0, 0.0]));
+        // No triangle, no normal.
+        assert!(normal_from_angles([[0.0; 3]; 3], false, false, false, 0.0, 0.0).is_none());
+    }
+
+    #[test]
+    fn low_triangles_have_no_reliable_winding() {
+        // Height 1 over a base of 10: the smallest of the three heights.
+        let h = height_of([[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [3.0, 1.0, 0.0]]);
+        assert!((h - 1.0).abs() < 1e-12, "{h}");
+        assert_eq!(height_of([[1.0; 3]; 3]), 0.0);
+    }
+
+    #[test]
+    fn roundings_agree_but_for_the_last_bits() {
+        let pos = vec![[0.1, 0.2, 0.3], [2.7, 0.4, -0.9], [1.3, 1.9, 0.2]];
+        let base = across(&pos, 0, 1, 2, [0.37, -1.21, 0.05], 0);
+        for rounding in 1..ROUNDINGS {
+            let p = across(&pos, 0, 1, 2, [0.37, -1.21, 0.05], rounding);
+            assert!((0..3).all(|k| (p[k] - base[k]).abs() < 1e-14), "{rounding}: {p:?} vs {base:?}");
+        }
+    }
+
+    #[test]
     fn frame_places_the_point_across_the_edge() {
         // Edge from (0,0,0) (older) to (2,0,0), third point above it at
         // (1,1,0). A point stored as (0, -1, 0) lies mirrored below the
         // edge: Y points to the third point.
         let pos = vec![[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [1.0, 1.0, 0.0]];
-        let p = across(&pos, 0, 1, 2, [0.0, -1.0, 0.0]);
+        let p = across(&pos, 0, 1, 2, [0.0, -1.0, 0.0], 0);
         assert!((p[0] - 1.0).abs() < 1e-12 && (p[1] + 1.0).abs() < 1e-12 && p[2].abs() < 1e-12, "{p:?}");
         // X runs from the newer point to the older one.
-        let p = across(&pos, 0, 1, 2, [0.5, 0.0, 0.0]);
+        let p = across(&pos, 0, 1, 2, [0.5, 0.0, 0.0], 0);
         assert!((p[0] - 0.5).abs() < 1e-12, "{p:?}");
     }
 
@@ -971,7 +1294,7 @@ mod tests {
     fn degenerate_frame_falls_back() {
         // The third point on the edge: MakeOrthoRep gives the axes.
         let pos = vec![[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [1.0, 0.0, 0.0]];
-        let p = across(&pos, 0, 1, 2, [0.0, 0.0, 1.0]);
+        let p = across(&pos, 0, 1, 2, [0.0, 0.0, 1.0], 0);
         assert!(p.iter().all(|v| v.is_finite()));
         assert!(((p[0] - 1.0).powi(2) + p[1].powi(2) + p[2].powi(2) - 1.0).abs() < 1e-9);
     }

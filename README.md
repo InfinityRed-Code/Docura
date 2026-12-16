@@ -9,7 +9,7 @@ traits so the same binary plan applies once the Linux PDFium binary is in place.
 > The application is branded **Docura PDF** (`com.docura.pdf`). The repository,
 > crates, and internal keys stay named `rustpdf` for historical reasons.
 
-Current status: **v1.10.5** — milestones v0.1 through v1.0 (Reader, Navigation,
+Current status: **v1.11.0** — milestones v0.1 through v1.0 (Reader, Navigation,
 Organise, Export & Virtual printer, Annotation, Forms, Fill & Sign, Security &
 Redaction, Export & Conversion, OCR) are shipped; v1.1 "Performance & Polish"
 is largely done (simplified UI, render pool, caches, tray, accessibility —
@@ -95,7 +95,9 @@ full inventory lives in [`docs/roadmap.md`](docs/roadmap.md).
   model tree with visibility, a section plane, fullscreen. Files without a
   poster get a rendered preview. Insert a 3D model from glTF/GLB, OBJ (+MTL),
   STL, PLY or 3MF: it is written as U3D with seven preset views and a poster.
-  PRC models show their poster with a hint and can be exported as raw data.
+  PRC models (the format CAD exporters write) open in the same view when
+  their triangle meshes decode reliably; otherwise the poster stays, with a
+  hint that names the reason, and the 3D data can be saved.
 - **Performance.** Bounded, viewport-prioritised render pool (pages encode while
   the next rasterises; no UI freeze on large pages), byte-budgeted LRU page
   cache keyed by zoom, lazy thumbnails, eviction of far-from-viewport slots.
