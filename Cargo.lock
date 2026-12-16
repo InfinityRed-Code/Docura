@@ -1101,7 +1101,7 @@ dependencies = [
 
 [[package]]
 name = "desktop-tauri"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3557,7 +3557,7 @@ dependencies = [
 
 [[package]]
 name = "pdf_3d"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "image",
  "prc",
@@ -3568,7 +3568,7 @@ dependencies = [
 
 [[package]]
 name = "pdf_cache"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "lru",
  "pdf_types",
@@ -3576,7 +3576,7 @@ dependencies = [
 
 [[package]]
 name = "pdf_core"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "anyhow",
  "pdf_types",
@@ -3587,7 +3587,7 @@ dependencies = [
 
 [[package]]
 name = "pdf_export"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "docx-rs",
  "pdf_types",
@@ -3597,7 +3597,7 @@ dependencies = [
 
 [[package]]
 name = "pdf_fonts"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "serde",
  "ttf-parser",
@@ -3605,7 +3605,7 @@ dependencies = [
 
 [[package]]
 name = "pdf_mutate"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "anyhow",
  "getrandom 0.4.4",
@@ -3623,7 +3623,7 @@ dependencies = [
 
 [[package]]
 name = "pdf_pdfa"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "adler2",
  "flate2",
@@ -3644,7 +3644,7 @@ dependencies = [
 
 [[package]]
 name = "pdf_pdfium"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "anyhow",
  "flate2",
@@ -3667,7 +3667,7 @@ dependencies = [
 
 [[package]]
 name = "pdf_ps"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "flate2",
  "image",
@@ -3682,7 +3682,7 @@ dependencies = [
 
 [[package]]
 name = "pdf_services"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "anyhow",
  "pdf_types",
@@ -3692,7 +3692,7 @@ dependencies = [
 
 [[package]]
 name = "pdf_sign"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "cms",
  "der",
@@ -3715,7 +3715,7 @@ dependencies = [
 
 [[package]]
 name = "pdf_types"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "serde",
  "uuid",
@@ -3723,7 +3723,7 @@ dependencies = [
 
 [[package]]
 name = "pdf_xps"
-version = "1.10.4"
+version = "1.10.5"
 dependencies = [
  "flate2",
  "lopdf",

@@ -240,6 +240,7 @@ Harter Schnitt: alles flüssig, stabil, mitnehmbar.
 - [ ] Crash-Reporting opt-in (Sentry oder eigenes) [X]
 - [x] Lokalisierung: de / en mindestens [U] — `i18n.ts` (Deutsch Standard, Englisch); v1.1.0 hat die restlichen hart kodierten englischen Status-/Dialogtexte übersetzt
 - [x] Englisch überarbeitet (US-Englisch, Satz-Großschreibung, einheitliche Begriffe, Fehlermeldungen als Satz), Glossar `docs/i18n-glossary.md`, Prüf-Test `i18n.test.mjs`, Installer-Texte Deutsch/Englisch (#63) [U]
+- [x] Fehlermeldungen des Rust-Teils in der Sprache der Oberfläche (`errtext.ts`, Test `errtext.test.mjs`) (#63) [U]
 - [x] Vereinfachte Bedienung (v1.1.0) [U] — 7 aufgabenorientierte Tabs statt 9 (keine doppelten Befehle, Gruppen-Beschriftungen), Statusleiste mit Seiten-/Zoom-Steuerung, Startbildschirm (PDF öffnen, zuletzt geöffnet), Speichern (Strg+S) mit Rückfrage bei ungespeicherten Änderungen, Teilen-Dialog, Seitenraster mit Einfügemarke beim Ziehen
 - [x] Accessibility: Keyboard-Nav, Screenreader-Labels, High-Contrast [U] — High-Contrast-Theme (schwarz/weiß + gelber Akzent, solide Rahmen), globaler `:focus-visible`-Outline, `aria-label` aus Tooltips für Icon-only-Buttons gespiegelt, `<html lang>` gesetzt
 - [x] Erweitertes Settings-Fenster (Standard-Zoom, Theme, Sprache, Cache-Größe)

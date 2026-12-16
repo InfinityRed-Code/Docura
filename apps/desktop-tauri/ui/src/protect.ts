@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
 import type { DocSnapshot, RectPt } from "./types";
-import { t } from "./i18n";
+import { errText, t } from "./i18n";
 import { state, callbacks } from "./state";
 import { setStatus } from "./dom";
 import { applyDocSnapshot, markDirty, refreshUndoUi, saveDocumentAs } from "./doc";
@@ -80,7 +80,7 @@ async function commitProtection() {
       permissions,
     });
   } catch (e) {
-    setStatus(`${t("protect.error")}: ${e}`);
+    setStatus(`${t("protect.error")}: ${errText(e)}`);
     return;
   }
   closeProtectDialog();
@@ -96,7 +96,7 @@ async function removeProtection() {
   try {
     await invoke("remove_pdf_protection", { document: state.currentDoc });
   } catch (e) {
-    setStatus(`${t("protect.error")}: ${e}`);
+    setStatus(`${t("protect.error")}: ${errText(e)}`);
     return;
   }
   setStatus(t("protect.removed"));
@@ -186,7 +186,7 @@ async function applyRedactions() {
     applyDocSnapshot(snap);
     setStatus(t("redact.done", { n: regions.length }));
   } catch (e) {
-    setStatus(`${t("redact.error")}: ${e}`);
+    setStatus(`${t("redact.error")}: ${errText(e)}`);
   } finally {
     redacting = false;
   }
@@ -207,7 +207,7 @@ async function sanitizeMetadata() {
     setStatus(t("sanitize.done", { n: removed }));
     void refreshUndoUi();
   } catch (e) {
-    setStatus(`${t("sanitize.error")}: ${e}`);
+    setStatus(`${t("sanitize.error")}: ${errText(e)}`);
   }
 }
 
@@ -264,7 +264,7 @@ async function commitPatternSearch() {
     updateRedactUi();
     setStatus(t("pattern.done", { n: regions.length }));
   } catch (e) {
-    setStatus(`${t("pattern.error")}: ${e}`);
+    setStatus(`${t("pattern.error")}: ${errText(e)}`);
   }
 }
 
@@ -341,7 +341,7 @@ async function findHiddenContent() {
     setStatus("");
     renderHiddenReport(rep);
   } catch (e) {
-    setStatus(`${t("hidden.error")}: ${e}`);
+    setStatus(`${t("hidden.error")}: ${errText(e)}`);
   }
 }
 
