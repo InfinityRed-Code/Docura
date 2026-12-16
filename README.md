@@ -9,7 +9,7 @@ traits so the same binary plan applies once the Linux PDFium binary is in place.
 > The application is branded **Docura PDF** (`com.docura.pdf`). The repository,
 > crates, and internal keys stay named `rustpdf` for historical reasons.
 
-Current status: **v1.10.0** — milestones v0.1 through v1.0 (Reader, Navigation,
+Current status: **v1.10.1** — milestones v0.1 through v1.0 (Reader, Navigation,
 Organise, Export & Virtual printer, Annotation, Forms, Fill & Sign, Security &
 Redaction, Export & Conversion, OCR) are shipped; v1.1 "Performance & Polish"
 is largely done (simplified UI, render pool, caches, tray, accessibility —
@@ -133,7 +133,7 @@ UI is split into cohesive modules under `apps/desktop-tauri/ui/src/`
 (`types`, `state`, `dom`, `template`, `viewer`, `doc`, `edit`, `annot`,
 `chrome`, `sign`, `protect`, `export`, `ocr`, `threed*`, `i18n`, `main`). State is a single
 shared object; cross-module hooks go through a small callback registry to keep
-the import graph acyclic. The interface is localised (German default + English).
+the import graph acyclic. The interface is localized (German default + English; rules and glossary in `docs/i18n-glossary.md`), and so is the installer.
 
 ## Architecture rules
 

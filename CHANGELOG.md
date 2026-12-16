@@ -11,6 +11,34 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.10.1] — 2026-12-16
+
+Clearer English and an installer in German and English (#63).
+
+For users, in short:
+- **English interface revised (#63)**: consistent US English, Windows-style
+  capitalization, mistakes fixed; the explanation of the virtual printer
+  matches the driver of 1.9 again (also in German).
+- **The installer speaks German or English**, following Windows (#63).
+
+### Fixed
+- **English interface revised (#63).** About 90 English texts rewritten:
+  US spelling throughout (color, rasterize, canceled), sentence case for
+  labels and buttons as in Windows ("Fit width", "Save as", "Fill &
+  sign"), one term per thing (strikethrough, note, pen, choose), error
+  messages as sentences ("Could not save the signature: …" instead of
+  "save signature error: …"), and outright mistakes fixed ("Print them",
+  "Thumbs", "Digital sign"). The virtual printer's explanation now
+  matches the driver of 1.9 (jobs arrive as XPS; the converter setting is
+  for PostScript jobs only) in English and German. `docs/i18n-glossary.md`
+  holds the rules and the core terms; `tests/i18n.test.mjs` checks that
+  both dictionaries have the same keys and placeholders and that the
+  English follows the rules.
+- **Installer in German and English (#63).** The setup speaks the language
+  of Windows: Tauri's own pages and our update, repair and downgrade texts
+  and the printer messages exist in both languages (`LangString` in
+  `nsis/hooks.nsi`).
+
 ## [1.10.0] — 2026-12-16
 
 Settings now take effect with "Save" (#62).
