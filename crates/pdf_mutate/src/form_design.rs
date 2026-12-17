@@ -361,7 +361,7 @@ fn apply_widget(doc: &mut Document, widget: ObjectId, d: &FieldDesign, rect: Opt
             mk.remove(b"BG");
         }
     }
-    if d.turns % 4 != 0 {
+    if !d.turns.is_multiple_of(4) {
         mk.set("R", (d.turns % 4) as i64 * 90);
     } else {
         mk.remove(b"R");

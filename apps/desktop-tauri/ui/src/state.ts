@@ -127,6 +127,8 @@ export function makePdrag(): PDrag {
 // Set by the module that owns the implementation, called by consumers.
 export const callbacks = {
   renderFormFor: (_idx: number) => {},
+  /** Form designer: the fields of a page were read again or redrawn. */
+  renderFormDesignFor: (_idx: number) => {},
   renderNotesFor: (_idx: number) => {},
   renderRedactsFor: (_idx: number) => {},
   renderTextEditFor: (_idx: number) => {},

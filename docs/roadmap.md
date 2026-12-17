@@ -357,7 +357,8 @@ Reihenfolge nach Nutzerbedarf sortieren, nicht streng umsetzen.
 - [ ] Report-Export des Vergleichs
 
 ### Formular-Erstellung
-- [ ] Formular-Designer (Textfelder, Checkboxen platzieren) [U][X: lopdf]
+- [x] Formular-Designer, Teil 1 (#74): Bearbeitungsmodus; Textfeld, Kontrollkästchen, Optionsgruppe, Dropdown, Listenfeld, Schaltfläche, Signaturfeld anlegen, auswählen, verschieben, Größe ändern, duplizieren, löschen; Eigenschaften (Name, QuickInfo, Wert, Standardwert, Sperren, Pflicht, Sichtbarkeit, Optionen, Schrift, Farben, Rahmen, Position); Feldliste; eigene Appearance Streams [U][X: lopdf, `pdf_mutate::form_design`]
+- [ ] Formular-Designer, weitere Teile (#74): Ausrichten/Raster/Hilfslinien, Tab-Reihenfolge mit Ausnahmen, Formate/Prüfen/Berechnungen (Skript-Engine), Regeln zum Ein-/Ausblenden, Aktionen, Felder automatisch erkennen [U][X]
 - [ ] XFA-Support read-only (seltener, aber vorhanden) [X]
 
 ### Erweiterte PDF-Features

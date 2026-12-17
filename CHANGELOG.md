@@ -11,6 +11,64 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.13.0] — 2026-12-17
+
+Form designer, part 1: create and edit form fields (#74).
+
+For users, in short:
+- **Build forms yourself (#74)**: "Edit form" on the Fill & Sign tab. Choose
+  a field type and drag it onto the page (or click for the usual size):
+  text field, check box, radio button, drop-down, list box, button,
+  signature field. Click a field to move it, resize it with the handles,
+  and change it in the panel on the right: name, tooltip, value and default
+  value, locked, required, visible or hidden, entries of a list, font,
+  colors, border, exact position. Del deletes, Ctrl+D duplicates, the arrow
+  keys nudge, everything can be undone.
+- **Forms with dots in field names can be filled in** (e.g.
+  `customer.name`); such fields were shown but did not take a value.
+
+### Added
+- **Form designer, part 1 (#74).** A design mode replaces the fill-in
+  overlays with one box per field (name, markers for locked, required and
+  hidden). New fields are drawn or placed by click; a selection (Shift adds)
+  is moved by dragging or with the arrow keys, a single field is resized
+  with eight handles, always inside the page and at every view rotation.
+  The side panel lists all fields and edits the selected one: general
+  (name with dots for groups, tooltip, visibility: visible / hidden /
+  visible, not printed / hidden, but printed; locked; required), value and
+  options per type (default value, several lines, password, maximum length,
+  one box per character; entries with value=label, typed values, several
+  entries, sorting; value when on, on by default, mark: check, cross, dot,
+  square, diamond, star; button label), appearance (font, size or fit,
+  bold, italic, alignment, text, border and fill color, border width and
+  style) and position and size in millimetres. Several selected fields can
+  be locked, made required or hidden together.
+- **Backend `pdf_mutate::form_design`.** Fields are written complete:
+  entry in /AcroForm /Fields (parent fields for names with dots, one field
+  with kids for a radio group), widget on the page, flags, /DA with its
+  font in /DR, and an appearance stream for every type (text, choice and
+  button captions through the existing text layout; check boxes, radio
+  buttons and empty signature fields drawn as vector shapes, the mark also
+  recorded in /MK /CA as other programs do), so no /NeedAppearances is
+  needed. Changing a field keeps what the designer does not know about it;
+  renaming moves it in the field tree; deleting removes widget, field,
+  emptied parents and its entry in the calculation order. Tauri commands
+  `add_form_field`, `update_form_fields`, `delete_form_fields`, each one
+  undo step; `list_form_fields` reports the full description of every
+  field.
+
+### Fixed
+- **A field whose name has dots takes a value.** The fill-in code took a
+  parent field for the field itself when its kids were fields and widgets
+  at once (the usual layout), and reported "field not found".
+- **Hidden form fields are not offered for filling in** and are skipped by
+  "next field".
+
+Not yet part of the designer (planned in #74): alignment tools and grid,
+tab order with exceptions, formats, validation and calculations (script
+engine), show/hide rules, actions, automatic field detection. Not compared
+with Adobe Acrobat yet.
+
 ## [1.12.0] — 2026-12-16
 
 Every PRC model with a triangle mesh opens interactively (part of #23).

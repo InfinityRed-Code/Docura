@@ -89,6 +89,14 @@ const RULES: Rule[] = [
   { re: /^Printer setup failed\. Details: ([\s\S]+)$/, key: "err.printerSetup", params: (m) => ({ detail: m[1] }) },
 
   { re: /^user cancelled$/, key: "err.cancelled" },
+
+  // Form designer
+  { re: /^(?:parse: )?FIELD_NAME_IN_USE$/, key: "err.fieldNameInUse" },
+  { re: /^(?:parse: )?FIELD_NAME_INVALID$/, key: "err.fieldNameInvalid" },
+  { re: /^(?:parse: )?FIELD_TOO_SMALL$/, key: "err.fieldTooSmall" },
+  { re: /^(?:parse: )?FIELD_KIND_FIXED$/, key: "err.fieldKindFixed" },
+  { re: /^(?:parse: )?FIELD_NOT_FOUND$/, key: "err.fieldNotFound" },
+  { re: /^(?:parse: )?FIELD_KIND_UNSUPPORTED$/, key: "err.fieldKindUnsupported" },
 ];
 
 /** `raw` in the UI language when it is a known backend message, else
