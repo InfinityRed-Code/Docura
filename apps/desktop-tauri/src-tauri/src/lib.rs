@@ -2688,6 +2688,104 @@ struct FormFieldRef {
     annot_index: u32,
 }
 
+/// Documents whose form scripts may run: the user said so (setting "Form
+/// scripts", or the question asked once per document), or made the
+/// scripts in the form designer.
+static FORM_SCRIPTS_ALLOWED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<DocumentId>>> = std::sync::LazyLock::new(Default::default);
+
+fn form_scripts_allowed(document: DocumentId) -> bool {
+    FORM_SCRIPTS_ALLOWED.lock().is_ok_and(|set| set.contains(&document))
+}
+
+/// Records whether the scripts of `document` may run.
+#[tauri::command]
+fn set_form_scripts_allowed(document: DocumentId, allowed: bool) {
+    if let Ok(mut set) = FORM_SCRIPTS_ALLOWED.lock() {
+        if allowed {
+            set.insert(document);
+        } else {
+            set.remove(&document);
+        }
+    }
+}
+
+/// Runs the scripts of the form on `mdoc` (formats, validation,
+/// calculations; sandboxed, see `pdf_formjs`) and writes what they did.
+///
+/// `changed` is a field with the value the user gave it: its scripts may
+/// refuse the value (`Err("FORM_REJECTED: …")`, nothing is written) or
+/// adjust it; then the calculations run and every changed field with a
+/// format is drawn formatted. Without `changed` every calculation and
+/// format runs (after a reset or a change in the designer).
+///
+/// `Ok(false)`: the form has no scripts and nothing was done; the caller
+/// writes the value itself.
+fn run_form_scripts(mdoc: &mut pdf_mutate::MutableDoc, changed: Option<(&str, &str)>) -> Result<bool, String> {
+    use pdf_types::FormFieldKind as K;
+    let (fields, order) = mdoc.form_script_fields();
+    let form = pdf_formjs::Form {
+        order,
+        fields: fields
+            .into_iter()
+            .map(|f| {
+                let kind = match f.kind {
+                    K::Text => "text",
+                    K::Checkbox => "checkbox",
+                    K::Radio => "radio",
+                    K::ComboBox => "combobox",
+                    K::ListBox => "listbox",
+                    K::PushButton => "pushbutton",
+                    K::Signature => "signature",
+                    K::Unknown => "unknown",
+                };
+                let field = pdf_formjs::Field {
+                    value: f.value,
+                    kind: kind.into(),
+                    default_value: f.default_value,
+                    readonly: f.readonly,
+                    required: f.required,
+                    display: f.display,
+                    options: f.options.iter().map(|o| o.label.clone()).collect(),
+                    exports: f.options.iter().map(|o| o.export.clone()).collect(),
+                    scripts: pdf_formjs::Scripts { keystroke: f.keystroke, validate: f.validate, calculate: f.calculate, format: f.format },
+                };
+                (f.name, field)
+            })
+            .collect(),
+    };
+    if !form.has_scripts() {
+        return Ok(false);
+    }
+    let t = std::time::Instant::now();
+    let out = pdf_formjs::commit(&form, changed).map_err(|e| e.to_string())?;
+    for line in &out.log {
+        tracing::warn!("form script: {line}");
+    }
+    if out.rejected {
+        return Err(format!("FORM_REJECTED: {}", out.message));
+    }
+    // The changed field first, also when its scripts left the value alone.
+    if let Some((name, value)) = changed {
+        let value = out.values.get(name).map_or(value, String::as_str);
+        mdoc.set_form_field(name, value).map_err(|e| e.to_string())?;
+    }
+    for (name, value) in &out.values {
+        if changed.is_some_and(|c| c.0 == name) {
+            continue;
+        }
+        if let Err(e) = mdoc.set_form_field(name, value) {
+            tracing::warn!("form script: value of {name} not written: {e}");
+        }
+    }
+    for (name, shown) in &out.display {
+        if form.fields.get(name).is_some_and(|f| f.kind == "text" || f.kind == "combobox") {
+            let _ = mdoc.show_in_form_field(name, shown);
+        }
+    }
+    tracing::info!("form scripts: {} values, {} formats in {:?}", out.values.len(), out.display.len(), t.elapsed());
+    Ok(true)
+}
+
 /// Runs a change of the form designer on the document and commits it as
 /// one undo step.
 async fn design_form(
@@ -2702,6 +2800,12 @@ async fn design_form(
         let bytes = engine.document_bytes(document).map_err(|e| e.to_string())?;
         let mut mdoc = pdf_mutate::MutableDoc::from_bytes(&bytes).map_err(|e| e.to_string())?;
         change(&mut mdoc).map_err(|e| e.to_string())?;
+        // What the form shows and calculates follows the change at once.
+        if form_scripts_allowed(document) {
+            if let Err(e) = run_form_scripts(&mut mdoc, None) {
+                tracing::warn!("{what}: form scripts: {e}");
+            }
+        }
         let out = mdoc.to_bytes().map_err(|e| e.to_string())?;
         tracing::info!("{what}: {:?}", t.elapsed());
         Ok((bytes, out))
@@ -2709,6 +2813,16 @@ async fn design_form(
     .await
     .map_err(|e| e.to_string())??;
     commit_mutation(state, document, pre_bytes, new_bytes).await
+}
+
+/// Sets the order in which the calculated fields are calculated.
+#[tauri::command]
+async fn set_form_calc_order(
+    state: tauri::State<'_, AppState>,
+    document: DocumentId,
+    names: Vec<String>,
+) -> Result<DocSnapshot, String> {
+    design_form(state, document, "set_form_calc_order", move |mdoc| mdoc.set_form_calc_order(&names)).await
 }
 
 /// A field to create: where and what.
@@ -2849,10 +2963,15 @@ async fn set_form_field(
 ) -> Result<Option<FormFieldInfo>, String> {
     let engine = state.engine.clone();
     let name_for_mutate = name.clone();
+    let scripts = form_scripts_allowed(document);
     let (pre_bytes, new_bytes, styles) = tokio::task::spawn_blocking(move || {
         let bytes = engine.document_bytes(document).map_err(|e| e.to_string())?;
         let mut mdoc = pdf_mutate::MutableDoc::from_bytes(&bytes).map_err(|e| e.to_string())?;
-        mdoc.set_form_field(&name_for_mutate, &value).map_err(|e| e.to_string())?;
+        // With scripts: validation may refuse the value, calculations and
+        // formats follow it.
+        if !(scripts && run_form_scripts(&mut mdoc, Some((&name_for_mutate, &value)))?) {
+            mdoc.set_form_field(&name_for_mutate, &value).map_err(|e| e.to_string())?;
+        }
         // The appearance just written, while the document is still parsed.
         let styles = mdoc.form_text_styles();
         let out = mdoc.to_bytes().map_err(|e| e.to_string())?;
@@ -2894,6 +3013,11 @@ async fn reset_form(
             let mut mdoc =
                 pdf_mutate::MutableDoc::from_bytes(&bytes).map_err(|e| e.to_string())?;
             mdoc.reset_form().map_err(|e| e.to_string())?;
+            if form_scripts_allowed(document) {
+                if let Err(e) = run_form_scripts(&mut mdoc, None) {
+                    tracing::warn!("reset_form: form scripts: {e}");
+                }
+            }
             let out = mdoc.to_bytes().map_err(|e| e.to_string())?;
             Ok((bytes, out))
         })
@@ -4265,6 +4389,8 @@ pub fn run() {
             delete_form_fields,
             add_form_fields,
             set_form_tab_order,
+            set_form_calc_order,
+            set_form_scripts_allowed,
             set_form_field,
             reset_form,
             list_annotations,

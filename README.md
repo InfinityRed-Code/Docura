@@ -9,7 +9,7 @@ traits so the same binary plan applies once the Linux PDFium binary is in place.
 > The application is branded **Docura PDF** (`com.docura.pdf`). The repository,
 > crates, and internal keys stay named `rustpdf` for historical reasons.
 
-Current status: **v1.14.0** — milestones v0.1 through v1.0 (Reader, Navigation,
+Current status: **v1.15.0** — milestones v0.1 through v1.0 (Reader, Navigation,
 Organise, Export & Virtual printer, Annotation, Forms, Fill & Sign, Security &
 Redaction, Export & Conversion, OCR) are shipped; v1.1 "Performance & Polish"
 is largely done (simplified UI, render pool, caches, tray, accessibility —
@@ -46,7 +46,9 @@ full inventory lives in [`docs/roadmap.md`](docs/roadmap.md).
   annotation.
 - **Forms.** AcroForm field detection and inline rendering. Text, checkbox,
   radio, combobox, listbox fill. Required-field validation. Form reset. Save
-  filled. (Field JS calculations are still open.)
+  filled. Formats, validation and calculations of a form run (its
+  JavaScript, in a sandbox without access to files, network or the app;
+  asked once per document, setting "Form scripts").
 - **Form design.** The "Form design" tab turns the page into a designer: draw text
   fields, check boxes, radio groups, drop-downs, list boxes, buttons and
   signature fields; select, move, resize, duplicate and delete them; set
@@ -56,8 +58,11 @@ full inventory lives in [`docs/roadmap.md`](docs/roadmap.md).
   viewers. Arrange them: select with a frame, align, same size, equal gaps,
   guide lines and an optional grid while moving, copy and paste, copies on
   every page. Tab order per page: by rows, by columns, or set by hand
-  (arrows, or click the fields in turn). Calculations and show/hide rules
-  are planned (#74).
+  (arrows, or click the fields in turn). Format (number, currency, percent,
+  date, time, mask), validation (range) and calculation (sum, product,
+  average, minimum, maximum, a formula with field names, or a script of
+  your own) per field, with the order of calculations. Show/hide rules and
+  actions are planned (#74).
 - **Fill & Sign.** Draw / type / import a signature, place date / check / cross
   stamps and free text by click. Cryptographic digital signatures (PKCS#7/CMS,
   PAdES-B-B) from a PKCS#12 file or the Windows keystore (CNG), RFC 3161
@@ -115,7 +120,7 @@ full inventory lives in [`docs/roadmap.md`](docs/roadmap.md).
   cache keyed by zoom, lazy thumbnails, eviction of far-from-viewport slots.
 
 See `docs/roadmap.md` for the full feature inventory and what's still open
-(form-field JS calculations, PDF → PowerPoint, and the v1.1 performance/polish
+(PDF → PowerPoint, and the v1.1 performance/polish
 items).
 
 ## Layout

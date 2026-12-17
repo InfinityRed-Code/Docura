@@ -532,6 +532,14 @@ export function buildHtml(): string {
                 <option value="actual">${t("fit.actual")}</option>
               </select>
             </label>
+            <label>${t("set.formScripts")}
+              <select id="formScriptsSelect">
+                <option value="ask">${t("set.formScripts.ask")}</option>
+                <option value="always">${t("set.formScripts.always")}</option>
+                <option value="never">${t("set.formScripts.never")}</option>
+              </select>
+            </label>
+            <div style="font-size:0.78rem;color:var(--text-3);">${t("set.formScriptsHint")}</div>
             <div style="font-size:0.78rem;color:var(--text-3);">${t("set.themeHint")}</div>
           </section>
           <section id="secPerformance" class="wmPanel settingsSection">
@@ -1545,6 +1553,9 @@ export const CSS = `
   .fdOption button { width:1.6rem; flex:none; background:var(--bg); color:var(--text); border:1px solid var(--border-2); border-radius:4px; cursor:pointer; font:inherit; padding:0; }
   .fdOption button:hover:not(:disabled) { background:var(--hover); }
   .fdOption button:disabled { opacity:0.4; cursor:default; }
+  .fdCode { width:100%; box-sizing:border-box; font: 12px/1.35 ui-monospace, Consolas, monospace; background:var(--bg); color:var(--text); border:1px solid var(--border-2); border-radius:4px; padding:0.2rem 0.3rem; resize:vertical; }
+  .fdStack input[type=text] { width:100%; box-sizing:border-box; background:var(--bg); color:var(--text); border:1px solid var(--border-2); border-radius:4px; padding:0.15rem 0.3rem; font:inherit; }
+  .fdPick { max-height:9rem; overflow:auto; border:1px solid var(--border-2); border-radius:4px; padding:0.1rem 0.4rem; background:var(--bg); }
   .fdCheck { display:flex; gap:0.4rem; align-items:center; margin:0.22rem 0; }
   .fdColor { display:flex; gap:0.4rem; align-items:center; }
   .fdColor input[type=color] { width:2.4rem; height:1.5rem; padding:0; border:1px solid var(--border-2); background:none; }

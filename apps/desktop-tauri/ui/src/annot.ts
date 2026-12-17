@@ -5,8 +5,10 @@ import type {
   RectPt, ShapeKindUi, Slot,
 } from "./types";
 import { fieldTabOrder } from "./formdesign-geom";
+import { decideScripts, formHasCalc } from "./formscripts";
+import { message } from "@tauri-apps/plugin-dialog";
 import { state, callbacks } from "./state";
-import { t } from "./i18n";
+import { t, errText } from "./i18n";
 import { dom, setStatus } from "./dom";
 import { refreshIcons } from "./icons";
 import { applyDocSnapshot, refreshUndoUi } from "./doc";
@@ -975,6 +977,7 @@ async function runResetForm() {
   state.invalidFieldIds.clear();
   setStatus(t("form.resetting"));
   try {
+    await decideScripts();
     const snap = await invoke<DocSnapshot>("reset_form", { document: state.currentDoc });
     applyDocSnapshot(snap);
     setStatus(t("form.reset"));
@@ -1365,6 +1368,8 @@ async function writeFormField(name: string, value: string, reloadAll = false) {
   if (!state.currentDoc) return;
   setStatus(t("form.setting", { name }));
   try {
+    // A form with scripts: run them? (asked once per document)
+    await decideScripts();
     const updated = await invoke<FormFieldInfo | null>("set_form_field", {
       document: state.currentDoc,
       name,
@@ -1385,7 +1390,8 @@ async function writeFormField(name: string, value: string, reloadAll = false) {
       renderFormFor(updated.page);
     }
     // A radio choice flips its siblings too — reload every widget state.
-    if (reloadAll) await refreshFormFields();
+    // A calculation may have changed other fields as well.
+    if (reloadAll || formHasCalc()) await refreshFormFields();
     // The page draws the field: render it again with the new value.
     refreshPageBitmaps();
     // Saved/unsaved follows the document revision (doc-revision event).
@@ -1396,6 +1402,10 @@ async function writeFormField(name: string, value: string, reloadAll = false) {
     for (const w of fieldWraps(name)) clearStale(w);
     renderAllForms();
     setStatus(t("form.error", { e: String(e) }));
+    // The form itself refused the value (range, date, format): say why.
+    if (String(e).includes("FORM_REJECTED")) {
+      void message(errText(e), { title: t("form.rejectedTitle", { name }), kind: "warning" }).catch(() => {});
+    }
   }
 }
 

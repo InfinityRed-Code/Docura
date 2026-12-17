@@ -111,7 +111,7 @@ Abdeckung aller AcroForm-basierten Behörden-/Unternehmensformulare.
 
 - [x] AcroForm-Felder erkennen und rendern [E]
 - [x] Textfeld-, Checkbox-, Radio-, Dropdown-Eingabe [E][U]
-- [ ] Feld-Berechnungen (JS-Formeln für Summen/Format) [X: boa / quickjs-Bindung]
+- [x] Feld-Berechnungen (JS-Formeln für Summen/Format) [X: boa] — `pdf_formjs` (#74 Teil 3): Format, Prüfen, Berechnen fremder und eigener Formulare, abgeschottet
 - [x] Formular speichern (ausgefüllt) [X: lopdf]
 - [x] Formular zurücksetzen
 - [x] Validierung + Required-Feld-Hinweise [U]
@@ -359,13 +359,14 @@ Reihenfolge nach Nutzerbedarf sortieren, nicht streng umsetzen.
 ### Formular-Erstellung
 - [x] Formular-Designer, Teil 1 (#74): eigene Registerkarte „Formular gestalten“ als Bearbeitungsmodus; Textfeld, Kontrollkästchen, Optionsgruppe, Dropdown, Listenfeld, Schaltfläche, Signaturfeld anlegen, auswählen, verschieben, Größe ändern, duplizieren, löschen; Eigenschaften (Name, QuickInfo, Wert, Standardwert, Sperren, Pflicht, Sichtbarkeit, Optionen, Schrift, Farben, Rahmen, Position); Feldliste; eigene Appearance Streams [U][X: lopdf, `pdf_mutate::form_design`]
 - [x] Formular-Designer, Teil 2 (#74): Auswahlrahmen, Strg+A, Kopieren/Einfügen, „Auf alle Seiten“; Ausrichten, gleiche Größe, gleiche Abstände; Hilfslinien und Raster beim Verschieben; Tab-Reihenfolge je Seite (zeilenweise, spaltenweise, von Hand per Pfeil oder Anklicken), Ausfüllen folgt ihr [U][X: `set_form_tab_order`, /Tabs + Reihenfolge der /Annots]
-- [ ] Formular-Designer, weitere Teile (#74): Lineale, Tab-Ausnahmen und Sprünge, Formate/Prüfen/Berechnungen (Skript-Engine), Regeln zum Ein-/Ausblenden, Aktionen, Felder automatisch erkennen [U][X]
+- [x] Formular-Designer, Teil 3 (#74): Skript-Engine `pdf_formjs` (boa, ohne Zugriff nach außen, Schleifen-/Rekursionsgrenze) mit der Acrobat-Formular-API (`getField`, `event`, `util`, `AF…`); Format (Zahl, Währung, Prozent, Datum, Uhrzeit, Maske), Prüfen (Bereich), Berechnen (Summe, Produkt, Mittelwert, Min, Max, Formel, eigenes Skript), Berechnungsreihenfolge (/CO); Einstellung „Formular-Skripte“ (nachfragen/immer/nie) [U][X]
+- [ ] Formular-Designer, weitere Teile (#74): Lineale, Tab-Ausnahmen und Sprünge, Regeln zum Ein-/Ausblenden, Aktionen, Felder automatisch erkennen [U][X]
 - [ ] XFA-Support read-only (seltener, aber vorhanden) [X]
 
 ### Erweiterte PDF-Features
 - [ ] Dateigrößenoptimierung (Bilder rekomprimieren, Metadaten strippen) [X: lopdf + image]
 - [ ] Optional Content Groups (Layer ein/aus) [E][U]
-- [ ] JavaScript-Actions in Formularen sicher ausführen [X: sandboxed JS]
+- [ ] JavaScript-Actions in Formularen sicher ausführen [X: sandboxed JS] — Feldskripte (Format/Prüfen/Berechnen) laufen seit 1.15.0 in `pdf_formjs`; Dokument- und Schaltflächen-Aktionen offen
 - [x] 3D-Annotationen: U3D anzeigen (interaktive Ansicht in der Seite: Orbit/Zoom, Ansichten, Render-Modi, Beleuchtung, Modellbaum, Schnitt, Vollbild; Vorschau für Dateien ohne Poster) und 3D-Modell einfügen (glTF/GLB, OBJ, STL, PLY, 3MF → U3D mit Standardansichten und Poster) [X: `pdf_3d`, three.js] (#1)
 - [x] 3D: PRC interaktiv anzeigen: Produktstruktur, normale und hochkomprimierte Tessellierung mit gespeicherten Normalen (seit 1.12 bitgenau nach ISO 14739-1 mit den Errata der PDF Association: alle 34 859 komprimierten Netze des Beispielkorpus, 593 von 640 Modellen), sonst Poster + Hinweis mit Grund + Rohdaten-Export [X: `pdf_3d`, `vendor/prc`] (#1, #23)
 - [ ] 3D: PRC-Rest: Modelle nur mit exakter CAD-Geometrie (B-Rep ohne Dreiecksnetz), PRC-interne Ansichten, Drahtgeometrie, PMI, Texturen [X] (#23)

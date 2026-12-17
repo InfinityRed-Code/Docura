@@ -652,11 +652,20 @@ fn form_matrix(turns: u8, rect_w: f32, rect_h: f32) -> [f32; 6] {
 /// (Re)writes the normal appearance of the text or choice widget `id` from
 /// the field's current value.
 pub(crate) fn write_appearance(doc: &mut Document, id: ObjectId) -> MutateResult<()> {
-    let w = doc
+    write_appearance_showing(doc, id, None)
+}
+
+/// As [`write_appearance`], drawing `shown` instead of the value: what a
+/// field with a format (a number with its currency, a date) displays.
+pub(crate) fn write_appearance_showing(doc: &mut Document, id: ObjectId, shown: Option<&str>) -> MutateResult<()> {
+    let mut w = doc
         .get_dictionary(id)
         .ok()
         .and_then(|d| read_widget(doc, d))
         .ok_or_else(|| MutateError::Parse("widget has no usable text appearance".into()))?;
+    if let Some(text) = shown.filter(|_| !w.list()) {
+        w.value = text.to_string();
+    }
     let shown = if w.list() { w.options.join("") } else { w.value.clone() };
     let font = field_font(doc, &w.da.font, &shown);
     let lay = layout(&w, &font);

@@ -90,6 +90,16 @@ const RULES: Rule[] = [
 
   { re: /^user cancelled$/, key: "err.cancelled" },
 
+  // Form scripts: a value the form refused, with what its script said.
+  { re: /^FORM_REJECTED:\s*$/, key: "err.formRejected" },
+  { re: /^FORM_REJECTED: ([\s\S]+)$/, key: "err.formRejectedWhy", params: inner(1) },
+  { re: /^Invalid value: must be greater than or equal to (\S+) and less than or equal to (\S+)\.$/, key: "err.rangeBoth", params: (m) => ({ min: m[1], max: m[2] }) },
+  { re: /^Invalid value: must be greater than or equal to (\S+)\.$/, key: "err.rangeMin", params: (m) => ({ min: m[1] }) },
+  { re: /^Invalid value: must be less than or equal to (\S+)\.$/, key: "err.rangeMax", params: (m) => ({ max: m[1] }) },
+  { re: /^Invalid date\/time: .* Field \[ (.+) \] should match format (.+)$/, key: "err.dateInvalid", params: (m) => ({ format: m[2] }) },
+  { re: /^The value entered does not match the format of the field \[ .+? \] \( (.+) \)$/, key: "err.maskMismatch", params: (m) => ({ mask: m[1] }) },
+  { re: /^The value entered does not match the format of the field \[ .+? \]$/, key: "err.formatMismatch" },
+
   // Form designer
   { re: /^(?:parse: )?FIELD_NAME_IN_USE$/, key: "err.fieldNameInUse" },
   { re: /^(?:parse: )?FIELD_NAME_INVALID$/, key: "err.fieldNameInvalid" },

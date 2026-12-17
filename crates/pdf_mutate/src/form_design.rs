@@ -398,6 +398,179 @@ fn apply_widget(doc: &mut Document, widget: ObjectId, d: &FieldDesign, rect: Opt
     Ok(())
 }
 
+/// The JavaScript of an action dictionary: /JS as a string or a stream.
+fn script_of(doc: &Document, action: &Object) -> String {
+    let Object::Dictionary(a) = deref(doc, action) else { return String::new() };
+    match get(doc, a, b"JS") {
+        Some(Object::Stream(s)) => {
+            let bytes = s.decompressed_content().unwrap_or_else(|_| s.content.clone());
+            crate::read::decode_pdf_string(&bytes)
+        }
+        Some(o) => text(o).unwrap_or_default(),
+        None => String::new(),
+    }
+}
+
+/// The additional actions of a field, resolved.
+fn field_actions(doc: &Document, field: ObjectId) -> Option<&Dictionary> {
+    match get(doc, doc.get_dictionary(field).ok()?, b"AA")? {
+        Object::Dictionary(d) => Some(d),
+        _ => None,
+    }
+}
+
+/// The form's order of calculations (/AcroForm /CO).
+fn calc_fields(doc: &Document) -> Vec<ObjectId> {
+    let Some(af) = acroform(doc).and_then(|id| doc.get_dictionary(id).ok()) else { return Vec::new() };
+    match get(doc, af, b"CO") {
+        Some(Object::Array(a)) => a.iter().filter_map(|o| o.as_reference().ok()).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Writes the scripts of `d` into the field's /AA (other actions stay) and
+/// keeps /CO in step: a field with a calculation is in it, one without is
+/// not.
+fn apply_scripts(doc: &mut Document, field: ObjectId, d: &FieldDesign) -> MutateResult<()> {
+    let mut aa = field_actions(doc, field).cloned().unwrap_or_default();
+    for (key, script) in [("K", &d.keystroke_script), ("F", &d.format_script), ("V", &d.validate_script), ("C", &d.calculate_script)] {
+        // Unchanged scripts keep their action as it is (a stream stays one).
+        if aa.get(key.as_bytes()).is_ok_and(|a| script_of(doc, a) == *script) && !script.is_empty() {
+            continue;
+        }
+        if script.trim().is_empty() {
+            aa.remove(key.as_bytes());
+        } else {
+            aa.set(key, dictionary! { "S" => "JavaScript", "JS" => text_obj(script) });
+        }
+    }
+    let f = doc.get_dictionary_mut(field).map_err(|e| bad(e.to_string()))?;
+    if aa.is_empty() {
+        f.remove(b"AA");
+    } else {
+        f.set("AA", aa);
+    }
+    let calculated = !d.calculate_script.trim().is_empty();
+    let mut order = calc_fields(doc);
+    let listed = order.contains(&field);
+    if calculated != listed {
+        if calculated {
+            order.push(field);
+        } else {
+            order.retain(|f| *f != field);
+        }
+        let af = ensure_acroform(doc)?;
+        let afd = doc.get_dictionary_mut(af).map_err(|e| bad(e.to_string()))?;
+        if order.is_empty() {
+            afd.remove(b"CO");
+        } else {
+            afd.set("CO", order.into_iter().map(Object::Reference).collect::<Vec<_>>());
+        }
+    }
+    Ok(())
+}
+
+/// A field as form scripts see it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ScriptField {
+    pub name: String,
+    pub kind: FormFieldKind,
+    /// Text, the export value of the ticked box, or "Off".
+    pub value: String,
+    pub default_value: String,
+    pub readonly: bool,
+    pub required: bool,
+    /// 0 visible, 1 hidden, 2 not printed, 3 printed only.
+    pub display: u8,
+    pub options: Vec<FieldOption>,
+    pub format: String,
+    pub keystroke: String,
+    pub validate: String,
+    pub calculate: String,
+}
+
+/// Every field of the form for the script engine, and the names of the
+/// calculated fields in their order.
+pub fn script_form(doc: &Document) -> (Vec<ScriptField>, Vec<String>) {
+    let mut keys: Vec<(u32, u32)> = Vec::new();
+    let all = designs(doc);
+    keys.extend(all.keys().copied());
+    keys.sort_unstable();
+    let mut fields: Vec<ScriptField> = Vec::new();
+    for key in keys {
+        let d = &all[&key];
+        let boxed = matches!(d.kind, FormFieldKind::Checkbox | FormFieldKind::Radio);
+        let on = |checked: bool| if checked { d.export_value.clone() } else { "Off".to_string() };
+        if let Some(f) = fields.iter_mut().find(|f| f.name == d.name) {
+            // Another widget of the field: a ticked one gives the value.
+            if boxed && d.checked {
+                f.value = d.export_value.clone();
+            }
+            if boxed && d.default_checked {
+                f.default_value = d.export_value.clone();
+            }
+            continue;
+        }
+        fields.push(ScriptField {
+            name: d.name.clone(),
+            kind: d.kind,
+            value: if boxed { on(d.checked) } else { d.value.clone() },
+            default_value: if boxed { on(d.default_checked) } else { d.default_value.clone() },
+            readonly: d.readonly,
+            required: d.required,
+            display: match d.visibility {
+                FieldVisibility::Visible => 0,
+                FieldVisibility::Hidden => 1,
+                FieldVisibility::NoPrint => 2,
+                FieldVisibility::PrintOnly => 3,
+            },
+            options: d.options.clone(),
+            format: d.format_script.clone(),
+            keystroke: d.keystroke_script.clone(),
+            validate: d.validate_script.clone(),
+            calculate: d.calculate_script.clone(),
+        });
+    }
+    let order = calc_fields(doc).into_iter().map(|f| full_name(doc, f)).collect();
+    (fields, order)
+}
+
+/// Sets the order of calculations: the calculated fields named in `names`
+/// first, in that order; calculated fields not named keep their order
+/// behind them.
+pub fn set_calc_order(doc: &mut Document, names: &[String]) -> MutateResult<()> {
+    let old = calc_fields(doc);
+    let mut order: Vec<ObjectId> = Vec::new();
+    for n in names {
+        let id = find_field(doc, n).ok_or_else(|| bad("FIELD_NOT_FOUND"))?;
+        if old.contains(&id) && !order.contains(&id) {
+            order.push(id);
+        }
+    }
+    for id in old {
+        if !order.contains(&id) {
+            order.push(id);
+        }
+    }
+    if order.is_empty() {
+        return Ok(());
+    }
+    let af = ensure_acroform(doc)?;
+    doc.get_dictionary_mut(af).map_err(|e| bad(e.to_string()))?.set("CO", order.into_iter().map(Object::Reference).collect::<Vec<_>>());
+    Ok(())
+}
+
+/// Draws `shown` in the text field `name` without touching its value: the
+/// formatted form of the value (a currency amount, a date).
+pub fn show_in_field(doc: &mut Document, name: &str, shown: &str) -> MutateResult<()> {
+    let field = find_field(doc, name).ok_or_else(|| bad("FIELD_NOT_FOUND"))?;
+    for w in widgets_of(doc, field) {
+        // A widget that cannot be drawn keeps what it has.
+        let _ = crate::form_ap::write_appearance_showing(doc, w, Some(shown));
+    }
+    Ok(())
+}
+
 /// What the field carries: name part, type, flags, values, options.
 fn apply_field(doc: &mut Document, field: ObjectId, d: &FieldDesign, t: &str) -> MutateResult<()> {
     let f = doc.get_dictionary_mut(field).map_err(|e| bad(e.to_string()))?;
@@ -705,6 +878,7 @@ pub fn add_field(doc: &mut Document, page: u32, rect: &RectPt, design: &FieldDes
                 }
                 let g = doc.add_object(gd);
                 apply_field(doc, g, d, &last)?;
+                apply_scripts(doc, g, d)?;
                 let mut kids = children(doc, parent);
                 kids.push(g);
                 set_children(doc, parent, kids)?;
@@ -737,6 +911,7 @@ pub fn add_field(doc: &mut Document, page: u32, rect: &RectPt, design: &FieldDes
         let (parent, last) = parent_chain(doc, &d.name)?;
         apply_widget(doc, widget, d, Some(native))?;
         apply_field(doc, widget, d, &last)?;
+        apply_scripts(doc, widget, d)?;
         if let Some(p) = parent {
             doc.get_dictionary_mut(widget).map_err(|e| bad(e.to_string()))?.set("Parent", Object::Reference(p));
         }
@@ -806,6 +981,7 @@ pub fn update_field(doc: &mut Document, page: u32, annot_index: u32, rect: Optio
 
     apply_widget(doc, widget, d, native)?;
     apply_field(doc, field, d, &last)?;
+    apply_scripts(doc, field, d)?;
     match d.kind {
         FormFieldKind::Radio => {
             let was_on = doc.get_dictionary(widget).ok().and_then(|w| get(doc, w, b"AS")).and_then(name_of).is_some_and(|s| s != "Off");
@@ -1004,6 +1180,8 @@ pub fn designs(doc: &Document) -> HashMap<(u32, u32), FieldDesign> {
 
 fn read_design(doc: &Document, widget: ObjectId, w: &Dictionary) -> FieldDesign {
     let field = field_of(doc, widget);
+    let actions = field_actions(doc, field);
+    let script = |key: &[u8]| actions.and_then(|a| a.get(key).ok()).map(|a| script_of(doc, a)).unwrap_or_default();
     let kind = kind_of(doc, field);
     let flags = inherited(doc, field, b"Ff").and_then(number).unwrap_or(0.0) as u32;
     let has = |bit: u32| flags & bit != 0;
@@ -1096,6 +1274,11 @@ fn read_design(doc: &Document, widget: ObjectId, w: &Dictionary) -> FieldDesign 
         border_color,
         fill_color: mk.and_then(|m| read_color(doc, get(doc, m, b"BG"))),
         turns: mk.and_then(|m| get(doc, m, b"R")).and_then(number).map_or(0, |r| ((r as i64).rem_euclid(360) / 90) as u8),
+        format_script: script(b"F"),
+        keystroke_script: script(b"K"),
+        validate_script: script(b"V"),
+        calculate_script: script(b"C"),
+        calc_index: calc_fields(doc).iter().position(|f| *f == field).map(|i| i as u32),
     }
 }
 
@@ -1360,5 +1543,51 @@ mod tests {
         assert!(set_tab_order(&mut doc, 0, &[1, 0], None).is_err());
         assert!(set_tab_order(&mut doc, 0, &[0, 0], None).is_err());
         assert!(set_tab_order(&mut doc, 0, &[], Some("X")).is_err());
+    }
+
+    #[test]
+    fn scripts_and_the_order_of_calculations_come_back() {
+        let mut doc = blank();
+        let at = |i: usize| RectPt { x0: 72.0, y0: 72.0 + 30.0 * i as f32, x1: 200.0, y1: 92.0 + 30.0 * i as f32 };
+        let named = |name: &str| FieldDesign { name: name.into(), ..FieldDesign::default() };
+        add_field(&mut doc, 0, &at(0), &named("menge")).unwrap();
+        let sum = FieldDesign {
+            calculate_script: "AFSimple_Calculate(\"SUM\", new Array(\"menge\"));".into(),
+            format_script: "AFNumber_Format(2, 2, 0, 0, \" €\", false);".into(),
+            keystroke_script: "AFNumber_Keystroke(2, 2, 0, 0, \" €\", false);".into(),
+            validate_script: "AFRange_Validate(true, 0, false, 0);".into(),
+            ..named("summe")
+        };
+        add_field(&mut doc, 0, &at(1), &sum).unwrap();
+        add_field(&mut doc, 0, &at(2), &FieldDesign { calculate_script: "event.value = 1;".into(), ..named("eins") }).unwrap();
+
+        let d = designs(&doc);
+        assert_eq!(d[&(0, 1)], FieldDesign { calc_index: Some(0), ..sum.clone() });
+        assert_eq!(d[&(0, 0)].calc_index, None);
+        let (fields, order) = script_form(&doc);
+        assert_eq!(order, ["summe", "eins"]);
+        assert_eq!(fields.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["menge", "summe", "eins"]);
+        assert_eq!(fields[1].format, sum.format_script);
+
+        set_calc_order(&mut doc, &["eins".into(), "menge".into()]).unwrap();
+        assert_eq!(script_form(&doc).1, ["eins", "summe"]);
+
+        // Without a calculation the field leaves the order; other scripts stay.
+        update_field(&mut doc, 0, 1, None, &FieldDesign { calculate_script: String::new(), ..sum.clone() }).unwrap();
+        let d = designs(&doc);
+        assert_eq!((d[&(0, 1)].calc_index, d[&(0, 1)].format_script.as_str()), (None, sum.format_script.as_str()));
+        assert_eq!(script_form(&doc).1, ["eins"]);
+        update_field(&mut doc, 0, 2, None, &named("eins")).unwrap();
+        assert!(script_form(&doc).1.is_empty());
+        assert!(!doc.get_dictionary(widget_at(&doc, 2)).unwrap().has(b"AA"));
+
+        // What a field shows can differ from its value.
+        update_field(&mut doc, 0, 0, None, &FieldDesign { value: "1234.5".into(), ..named("menge") }).unwrap();
+        show_in_field(&mut doc, "menge", "1.234,50").unwrap();
+        let w = doc.get_dictionary(widget_at(&doc, 0)).unwrap();
+        assert_eq!(text(w.get(b"V").unwrap()).as_deref(), Some("1234.5"));
+        let ap = w.get(b"AP").unwrap().as_dict().unwrap().get(b"N").unwrap().as_reference().unwrap();
+        let drawn = String::from_utf8_lossy(&doc.get_object(ap).unwrap().as_stream().unwrap().content).to_string();
+        assert!(drawn.contains("1.234,50"), "{drawn}");
     }
 }
