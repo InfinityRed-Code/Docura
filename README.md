@@ -9,7 +9,7 @@ traits so the same binary plan applies once the Linux PDFium binary is in place.
 > The application is branded **Docura PDF** (`com.docura.pdf`). The repository,
 > crates, and internal keys stay named `rustpdf` for historical reasons.
 
-Current status: **v1.15.0** — milestones v0.1 through v1.0 (Reader, Navigation,
+Current status: **v1.15.1** — milestones v0.1 through v1.0 (Reader, Navigation,
 Organise, Export & Virtual printer, Annotation, Forms, Fill & Sign, Security &
 Redaction, Export & Conversion, OCR) are shipped; v1.1 "Performance & Polish"
 is largely done (simplified UI, render pool, caches, tray, accessibility —
@@ -49,7 +49,7 @@ full inventory lives in [`docs/roadmap.md`](docs/roadmap.md).
   filled. Formats, validation and calculations of a form run (its
   JavaScript, in a sandbox without access to files, network or the app;
   asked once per document, setting "Form scripts").
-- **Form design.** The "Form design" tab turns the page into a designer: draw text
+- **Form design (beta).** The "Form design" tab, marked "Beta", turns the page into a designer: draw text
   fields, check boxes, radio groups, drop-downs, list boxes, buttons and
   signature fields; select, move, resize, duplicate and delete them; set
   name, tooltip, default and current value, lock (read-only), required,
