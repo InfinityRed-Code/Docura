@@ -1490,8 +1490,14 @@ export const CSS = `
   .fdBox.hiddenField { opacity:0.55; background: repeating-linear-gradient(45deg, rgba(120,120,120,0.25) 0 4px, transparent 4px 8px); }
   .fdBox.fdNew { border:1.5px dashed #1a5fd0; background: rgba(74,140,255,0.18); pointer-events:none; }
   body.formDesignTool .fdBox { cursor: crosshair; }
-  .fdName { position:absolute; left:2px; top:1px; right:2px; font: 10px/1.1 system-ui, sans-serif; color:#0b3a8a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; }
-  .fd-checkbox .fdName, .fd-radio .fdName { left:calc(100% + 3px); right:auto; top:50%; transform:translateY(-50%); overflow:visible; }
+  /* The name sits on top of the frame, not in the field: what the field shows stays readable. */
+  .fdName { position:absolute; left:-1px; bottom:100%; max-width:max(100%, 9rem); font: 9px/1.25 system-ui, sans-serif; color:#fff; background: rgba(26,95,208,0.6);
+    padding:0 3px; border-radius:2px 2px 0 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; }
+  .fdBox:hover .fdName, .fdBox.selected .fdName { background:#1a5fd0; }
+  .fdBox.selected .fdName { left:7px; bottom:calc(100% + 1px); }
+  .fdBox.lifted { background-color:#fff; background-size:100% 100%; background-repeat:no-repeat; box-shadow:0 2px 8px rgba(0,0,0,0.3); }
+  .fdPatch { position:absolute; background:#fff; pointer-events:none; outline:1px dashed rgba(26,95,208,0.45); outline-offset:-1px; }
+  .fd-checkbox .fdName, .fd-radio .fdName { left:calc(100% + 3px); bottom:auto; top:50%; transform:translateY(-50%); max-width:none; border-radius:2px; }
   .fd-radio { border-radius:50%; }
   .fdHandle { position:absolute; width:9px; height:9px; margin:-5px 0 0 -5px; background:#fff; border:1.5px solid #1a5fd0; border-radius:2px; }
   .fd-h-nw { left:0; top:0; cursor:nwse-resize; } .fd-h-n { left:50%; top:0; cursor:ns-resize; } .fd-h-ne { left:100%; top:0; cursor:nesw-resize; }

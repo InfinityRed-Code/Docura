@@ -172,6 +172,43 @@ function syncToolbar() {
   document.body.classList.toggle("formDesignTool", fd.on && fd.tool !== null);
 }
 
+/** While a field is dragged, the page image still shows it where it was.
+ * The box takes a picture of the field along, and a patch in the colour of
+ * the page next to the field covers the old place, so the field is seen
+ * moving and not only its frame. */
+function liftField(slot: Slot, el: HTMLElement, b: Box, shown: { w: number; h: number }, withPicture: boolean) {
+  if (el.classList.contains("lifted")) return;
+  el.classList.add("lifted");
+  const img = slot.img;
+  const layer = layerOf(slot, true)!;
+  const patch = document.createElement("div");
+  patch.className = "fdPatch";
+  placeBox(patch, b, shown);
+  layer.prepend(patch);
+  if (!img.naturalWidth || !img.naturalHeight) return;
+  try {
+    const sx = img.naturalWidth / shown.w, sy = img.naturalHeight / shown.h;
+    const w = Math.max(Math.round(b.w * sx), 1), h = Math.max(Math.round(b.h * sy), 1);
+    const c = document.createElement("canvas");
+    c.width = w + 4;
+    c.height = h + 4;
+    const ctx = c.getContext("2d", { willReadFrequently: true })!;
+    // Two pixels of the page around the field, for the colour of the patch.
+    ctx.drawImage(img, Math.round(b.x * sx) - 2, Math.round(b.y * sy) - 2, w + 4, h + 4, 0, 0, w + 4, h + 4);
+    const px = ctx.getImageData(0, 0, 1, 1).data;
+    if (px[3] > 0) patch.style.background = `rgb(${px[0]}, ${px[1]}, ${px[2]})`;
+    if (withPicture) {
+      const pic = document.createElement("canvas");
+      pic.width = w;
+      pic.height = h;
+      pic.getContext("2d")!.drawImage(c, 2, 2, w, h, 0, 0, w, h);
+      el.style.backgroundImage = `url(${pic.toDataURL()})`;
+    }
+  } catch {
+    // No picture: the frame alone moves, as before.
+  }
+}
+
 // ---------- Backend ----------
 
 /** Runs one change of the designer and shows the document it gives back. */
@@ -336,14 +373,19 @@ function onPointerMove(ev: PointerEvent) {
   } else if (drag.mode === "resize") {
     drag.now = resizeBox(drag.box, drag.handle, dx, dy, p.shown);
     const el = layer.querySelector<HTMLElement>(`.fdBox[data-key="${drag.key}"]`);
-    if (el) placeBox(el, drag.now, p.shown);
+    if (el) {
+      liftField(slot, el, drag.box, p.shown, false);
+      placeBox(el, drag.now, p.shown);
+    }
   } else {
     if (!drag.moved && Math.hypot(ev.clientX - drag.px.x, ev.clientY - drag.px.y) < DRAG_SLOP) return;
     drag.moved = true;
     drag.now = moveBoxes(drag.boxes, dx, dy, p.shown);
     drag.keys.forEach((key, i) => {
       const el = layer.querySelector<HTMLElement>(`.fdBox[data-key="${key}"]`);
-      if (el) placeBox(el, drag.now[i], p.shown);
+      if (!el) return;
+      liftField(slot, el, drag.boxes[i], p.shown, true);
+      placeBox(el, drag.now[i], p.shown);
     });
   }
 }

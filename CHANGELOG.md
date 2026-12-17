@@ -34,6 +34,8 @@ For users, in short:
   hidden). New fields are drawn or placed by click; a selection (Shift adds)
   is moved by dragging or with the arrow keys, a single field is resized
   with eight handles, always inside the page and at every view rotation.
+  While a field is dragged, its picture moves along and the old place is
+  covered; the name sits on top of the frame, not over the field's content.
   The side panel lists all fields and edits the selected one: general
   (name with dots for groups, tooltip, visibility: visible / hidden /
   visible, not printed / hidden, but printed; locked; required), value and
