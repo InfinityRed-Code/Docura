@@ -16,7 +16,7 @@ scope each tag landed.
 Form designer, part 1: create and edit form fields (#74).
 
 For users, in short:
-- **Build forms yourself (#74)**: "Edit form" on the Fill & Sign tab. Choose
+- **Build forms yourself (#74)**: the new "Form design" tab. Choose
   a field type and drag it onto the page (or click for the usual size):
   text field, check box, radio button, drop-down, list box, button,
   signature field. Click a field to move it, resize it with the handles,
@@ -28,7 +28,8 @@ For users, in short:
   `customer.name`); such fields were shown but did not take a value.
 
 ### Added
-- **Form designer, part 1 (#74).** A design mode replaces the fill-in
+- **Form designer, part 1 (#74).** A ribbon tab of its own, "Form design",
+  is the design mode (on while the tab is open): it replaces the fill-in
   overlays with one box per field (name, markers for locked, required and
   hidden). New fields are drawn or placed by click; a selection (Shift adds)
   is moved by dragging or with the arrow keys, a single field is resized

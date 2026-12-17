@@ -47,7 +47,7 @@ full inventory lives in [`docs/roadmap.md`](docs/roadmap.md).
 - **Forms.** AcroForm field detection and inline rendering. Text, checkbox,
   radio, combobox, listbox fill. Required-field validation. Form reset. Save
   filled. (Field JS calculations are still open.)
-- **Form design.** "Edit form" turns the page into a designer: draw text
+- **Form design.** The "Form design" tab turns the page into a designer: draw text
   fields, check boxes, radio groups, drop-downs, list boxes, buttons and
   signature fields; select, move, resize, duplicate and delete them; set
   name, tooltip, default and current value, lock (read-only), required,

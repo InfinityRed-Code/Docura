@@ -129,6 +129,8 @@ export const callbacks = {
   renderFormFor: (_idx: number) => {},
   /** Form designer: the fields of a page were read again or redrawn. */
   renderFormDesignFor: (_idx: number) => {},
+  /** Form designer: the ribbon tab changed (the "forms" tab is the designer). */
+  ribbonTabChanged: () => {},
   renderNotesFor: (_idx: number) => {},
   renderRedactsFor: (_idx: number) => {},
   renderTextEditFor: (_idx: number) => {},

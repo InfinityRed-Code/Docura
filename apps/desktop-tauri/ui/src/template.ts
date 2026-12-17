@@ -53,6 +53,7 @@ export function buildHtml(): string {
       <button class="ribbonTab" role="tab" data-ribbon-tab="organize">${t("tab.organize")}</button>
       <button class="ribbonTab" role="tab" data-ribbon-tab="edit">${t("tab.edit")}</button>
       <button class="ribbonTab" role="tab" data-ribbon-tab="sign">${t("tab.sign")}</button>
+      <button class="ribbonTab" role="tab" data-ribbon-tab="forms">${t("tab.forms")}</button>
       <button class="ribbonTab" role="tab" data-ribbon-tab="convert">${t("tab.convert")}</button>
       <button class="ribbonTab" role="tab" data-ribbon-tab="protect">${t("tab.protect")}</button>
       <button id="ribbonPinBtn" class="ribbonPin" type="button"><i data-lucide="chevron-down"></i></button>
@@ -198,9 +199,8 @@ export function buildHtml(): string {
         </div>
         <div class="groupLabel">${t("grp.form")}</div>
       </div>
-      <div data-ribbon="sign" class="ribbonGroup">
+      <div data-ribbon="forms" class="ribbonGroup">
         <div class="groupBody">
-          <button class="cmd" id="fdToggleBtn" data-doc title="${t("tip.fdToggle")}"><i data-lucide="pencil-ruler"></i><span>${t("lbl.fdToggle")}</span></button>
           <button class="cmd fdTool" data-kind="text" title="${t("tip.fdText")}"><i data-lucide="text-cursor-input"></i><span>${t("lbl.fdText")}</span></button>
           <button class="cmd fdTool" data-kind="checkbox" title="${t("tip.fdCheckbox")}"><i data-lucide="square-check"></i><span>${t("lbl.fdCheckbox")}</span></button>
           <button class="cmd fdTool" data-kind="radio" title="${t("tip.fdRadio")}"><i data-lucide="circle-dot"></i><span>${t("lbl.fdRadio")}</span></button>
@@ -208,9 +208,17 @@ export function buildHtml(): string {
           <button class="cmd fdTool" data-kind="listbox" title="${t("tip.fdList")}"><i data-lucide="list"></i><span>${t("lbl.fdList")}</span></button>
           <button class="cmd fdTool" data-kind="pushbutton" title="${t("tip.fdButton")}"><i data-lucide="rectangle-horizontal"></i><span>${t("lbl.fdButton")}</span></button>
           <button class="cmd fdTool" data-kind="signature" title="${t("tip.fdSignature")}"><i data-lucide="signature"></i><span>${t("lbl.fdSignature")}</span></button>
+        </div>
+        <div class="groupLabel">${t("grp.fdNew")}</div>
+      </div>
+      <div data-ribbon="forms" class="ribbonGroup">
+        <div class="groupBody">
           <button class="cmd" id="fdDeleteBtn" title="${t("tip.fdDelete")}"><i data-lucide="trash-2"></i><span>${t("lbl.fdDelete")}</span></button>
         </div>
-        <div class="groupLabel">${t("grp.formDesign")}</div>
+        <div class="groupLabel">${t("grp.fdSelection")}</div>
+      </div>
+      <div data-ribbon="forms" class="ribbonGroup ribbonHint">
+        <div class="groupBody"><span class="fdHint">${t("fd.hint")}</span></div>
       </div>
       <div data-ribbon="sign" class="ribbonGroup">
         <div class="groupBody">
@@ -1505,6 +1513,7 @@ export const CSS = `
   .fdListItem { text-align:left; background:none; color:var(--text); border:0; border-radius:4px; padding:0.2rem 0.35rem; cursor:pointer; font: inherit; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .fdListItem:hover { background:var(--hover); }
   .fdListItem.selected { background: rgba(74,140,255,0.25); }
+  .fdHint { max-width: 22rem; font-size:0.8rem; color:var(--text-2); align-self:center; padding:0 0.6rem; }
   .fdEmpty { opacity:0.7; margin:0.4rem 0; }
   /* A field shows the page's own rendering of it; the overlay tints it
      (multiply keeps the text below black) and holds an editor that is

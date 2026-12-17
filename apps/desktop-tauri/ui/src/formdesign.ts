@@ -162,7 +162,6 @@ function renderAll() {
 }
 
 function syncToolbar() {
-  document.getElementById("fdToggleBtn")?.classList.toggle("active", fd.on);
   document.querySelectorAll<HTMLButtonElement>(".fdTool").forEach((b) => {
     b.classList.toggle("active", fd.on && b.dataset.kind === fd.tool);
     b.disabled = !fd.on || !state.currentDoc;
@@ -422,6 +421,10 @@ export function setFormDesign(on: boolean) {
   }
   document.getElementById("formDesignPanel")?.classList.toggle("hidden", !on);
   renderAll();
+}
+
+function syncWithTab() {
+  setFormDesign(state.ribbonTab === "forms" && !!state.currentDoc);
 }
 
 // ---------- Properties panel ----------
@@ -717,15 +720,19 @@ function onFieldsRendered(pageIdx: number) {
 
 export function initFormDesign() {
   callbacks.renderFormDesignFor = onFieldsRendered;
-  document.getElementById("fdToggleBtn")?.addEventListener("click", () => setFormDesign(!fd.on));
-  document.getElementById("formDesignCloseBtn")?.addEventListener("click", () => setFormDesign(false));
+  // The "forms" ribbon tab is the designer: on while it is open.
+  callbacks.ribbonTabChanged = syncWithTab;
+  document.getElementById("formDesignCloseBtn")?.addEventListener("click", () => document.querySelector<HTMLElement>('.ribbonTab[data-ribbon-tab="sign"]')?.click());
   document.getElementById("fdDeleteBtn")?.addEventListener("click", () => void deleteSelected());
   document.querySelectorAll<HTMLButtonElement>(".fdTool").forEach((b) =>
     b.addEventListener("click", () => setTool(b.dataset.kind as FormFieldKind)));
   // Before the page tools, which listen on the document.
   document.getElementById("viewer")?.addEventListener("pointerdown", onPointerDown);
   document.addEventListener("keydown", onKeyDown, true);
-  // A new document starts in fill-in mode.
-  document.addEventListener("rustpdf:doc-changed", () => setFormDesign(false));
+  // Another document: start over (selection and tool belong to the old one).
+  document.addEventListener("rustpdf:doc-changed", () => {
+    setFormDesign(false);
+    syncWithTab();
+  });
   syncToolbar();
 }

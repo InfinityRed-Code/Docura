@@ -15,7 +15,7 @@ type Dict = Record<string, string>;
 const en: Dict = {
   // Ribbon tabs
   "tab.reader": "Home", "tab.comment": "Comment", "tab.view": "View",
-  "tab.edit": "Edit", "tab.forms": "Forms",
+  "tab.edit": "Edit", "tab.forms": "Form design",
   "tab.sign": "Fill & sign", "tab.convert": "Convert", "tab.organize": "Pages",
   // Ribbon command captions (shown under each button)
   "lbl.zoomOut": "Zoom out", "lbl.zoomIn": "Zoom in", "lbl.zoom": "Zoom", "lbl.fit": "Fit",
@@ -518,9 +518,9 @@ const en: Dict = {
   "save.why.missing": "The folder no longer exists.",
   "save.why.other": "The file could not be written.",
   // Form designer (formdesign.ts, #74)
-  "grp.formDesign": "Form design",
-  "lbl.fdToggle": "Edit form",
-  "tip.fdToggle": "Create, move and change form fields (toggle)",
+  "grp.fdNew": "New field",
+  "grp.fdSelection": "Selection",
+  "fd.hint": "Choose a field type, then drag on the page or click. Click a field to move or change it.",
   "lbl.fdText": "Text field",
   "tip.fdText": "Text field: drag a box on the page, or click",
   "lbl.fdCheckbox": "Check box",
@@ -537,9 +537,9 @@ const en: Dict = {
   "tip.fdSignature": "Empty signature field: drag a box on the page, or click",
   "lbl.fdDelete": "Delete field",
   "tip.fdDelete": "Delete the selected fields (Del)",
-  "tip.fdLeave": "Leave form editing",
+  "tip.fdLeave": "Leave form design (back to filling in)",
   "fd.title": "Form fields",
-  "fd.on": "Form editing: choose a field type and drag on the page; click a field to change it",
+  "fd.on": "Form design: choose a field type and drag on the page; click a field to change it",
   "fd.drawHint": "{kind}: drag a box on the page, or click for the default size",
   "fd.added": "Field {name} created",
   "fd.deleted": "{n} field(s) deleted",
@@ -877,7 +877,7 @@ const en: Dict = {
 // German — primary.
 const de: Dict = {
   "tab.reader": "Start", "tab.comment": "Kommentieren", "tab.view": "Ansicht",
-  "tab.edit": "Bearbeiten", "tab.forms": "Formulare",
+  "tab.edit": "Bearbeiten", "tab.forms": "Formular gestalten",
   "tab.sign": "Ausfüllen & Signieren", "tab.convert": "Konvertieren", "tab.organize": "Seiten",
   // Ribbon-Beschriftungen (unter jedem Button)
   "lbl.zoomOut": "Verkleinern", "lbl.zoomIn": "Vergrößern", "lbl.zoom": "Zoom", "lbl.fit": "Anpassen",
@@ -1363,9 +1363,9 @@ const de: Dict = {
   "save.why.missing": "Der Ordner existiert nicht (mehr).",
   "save.why.other": "Die Datei konnte nicht geschrieben werden.",
   // Form designer (formdesign.ts, #74)
-  "grp.formDesign": "Formular gestalten",
-  "lbl.fdToggle": "Formular bearbeiten",
-  "tip.fdToggle": "Formularfelder anlegen, verschieben und ändern (umschalten)",
+  "grp.fdNew": "Neues Feld",
+  "grp.fdSelection": "Auswahl",
+  "fd.hint": "Feldart wählen, dann auf der Seite aufziehen oder klicken. Feld anklicken, um es zu verschieben oder zu ändern.",
   "lbl.fdText": "Textfeld",
   "tip.fdText": "Textfeld: Rahmen auf der Seite aufziehen oder klicken",
   "lbl.fdCheckbox": "Kontrollkästchen",
@@ -1382,9 +1382,9 @@ const de: Dict = {
   "tip.fdSignature": "Leeres Unterschriftsfeld: Rahmen auf der Seite aufziehen oder klicken",
   "lbl.fdDelete": "Feld löschen",
   "tip.fdDelete": "Ausgewählte Felder löschen (Entf)",
-  "tip.fdLeave": "Formularbearbeitung beenden",
+  "tip.fdLeave": "Formular gestalten beenden (zurück zum Ausfüllen)",
   "fd.title": "Formularfelder",
-  "fd.on": "Formular bearbeiten: Feldart wählen und auf der Seite aufziehen; Feld anklicken, um es zu ändern",
+  "fd.on": "Formular gestalten: Feldart wählen und auf der Seite aufziehen; Feld anklicken, um es zu ändern",
   "fd.drawHint": "{kind}: Rahmen auf der Seite aufziehen oder für die Standardgröße klicken",
   "fd.added": "Feld {name} angelegt",
   "fd.deleted": "{n} Feld(er) gelöscht",
