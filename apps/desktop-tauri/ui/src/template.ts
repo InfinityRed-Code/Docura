@@ -53,7 +53,7 @@ export function buildHtml(): string {
       <button class="ribbonTab" role="tab" data-ribbon-tab="organize">${t("tab.organize")}</button>
       <button class="ribbonTab" role="tab" data-ribbon-tab="edit">${t("tab.edit")}</button>
       <button class="ribbonTab" role="tab" data-ribbon-tab="sign">${t("tab.sign")}</button>
-      <button class="ribbonTab" role="tab" data-ribbon-tab="forms">${t("tab.forms")}</button>
+      <button class="ribbonTab" role="tab" data-ribbon-tab="forms" data-tag="Beta" title="${t("tab.formsBeta")}">${t("tab.forms")}</button>
       <button class="ribbonTab" role="tab" data-ribbon-tab="convert">${t("tab.convert")}</button>
       <button class="ribbonTab" role="tab" data-ribbon-tab="protect">${t("tab.protect")}</button>
       <button id="ribbonPinBtn" class="ribbonPin" type="button"><i data-lucide="chevron-down"></i></button>
@@ -963,6 +963,14 @@ export const CSS = `
   .ribbonTab:hover { background:transparent; color:var(--text); }
   .ribbonTab.active { background:transparent; color:var(--accent); font-weight:600;
                       border-bottom:2px solid var(--accent); }
+  /* Tag behind a tab label ("Beta"): drawn from data-tag in a second grid
+     column, so the label cell keeps its reserved semibold width (#48). The
+     tab's title carries the meaning for screen readers. */
+  .ribbonTab[data-tag] { column-gap:0.35rem; }
+  .ribbonTab[data-tag]::before { content:attr(data-tag) / ""; grid-area:1 / 2; align-self:center;
+               font-size:0.6rem; font-weight:600; letter-spacing:0.04em; text-transform:uppercase;
+               line-height:1.3; padding:0.05rem 0.35rem; border-radius:999px;
+               background:var(--accent-tint); color:var(--accent); }
   /* Ribbon display toggle at the right end of the tab strip: chevron down =
      ribbon always shown, chevron up = auto-hide (body shows on tab hover). */
   .ribbonPin { margin-left:auto; align-self:center; width:28px; height:24px; padding:0; border:none;

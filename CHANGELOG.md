@@ -11,6 +11,12 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.15.1] — 2026-12-17
+
+### Changed
+- The "Form design" tab carries a "Beta" tag: the form designer is still
+  being built (#74, parts 4 and 5 are open).
+
 ## [1.15.0] — 2026-12-17
 
 Form designer, part 3: formats, validation and calculations (#74).

@@ -15,7 +15,7 @@ type Dict = Record<string, string>;
 const en: Dict = {
   // Ribbon tabs
   "tab.reader": "Home", "tab.comment": "Comment", "tab.view": "View",
-  "tab.edit": "Edit", "tab.forms": "Form design",
+  "tab.edit": "Edit", "tab.forms": "Form design", "tab.formsBeta": "Beta: the form designer is still being built",
   "tab.sign": "Fill & sign", "tab.convert": "Convert", "tab.organize": "Pages",
   // Ribbon command captions (shown under each button)
   "lbl.zoomOut": "Zoom out", "lbl.zoomIn": "Zoom in", "lbl.zoom": "Zoom", "lbl.fit": "Fit",
@@ -974,7 +974,7 @@ const en: Dict = {
 // German — primary.
 const de: Dict = {
   "tab.reader": "Start", "tab.comment": "Kommentieren", "tab.view": "Ansicht",
-  "tab.edit": "Bearbeiten", "tab.forms": "Formular gestalten",
+  "tab.edit": "Bearbeiten", "tab.forms": "Formular gestalten", "tab.formsBeta": "Beta: Der Formular-Designer ist noch im Aufbau",
   "tab.sign": "Ausfüllen & Signieren", "tab.convert": "Konvertieren", "tab.organize": "Seiten",
   // Ribbon-Beschriftungen (unter jedem Button)
   "lbl.zoomOut": "Verkleinern", "lbl.zoomIn": "Vergrößern", "lbl.zoom": "Zoom", "lbl.fit": "Anpassen",
