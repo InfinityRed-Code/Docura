@@ -4,7 +4,7 @@ import { open, save, confirm as confirmDialog } from "@tauri-apps/plugin-dialog"
 import type {
   DocSnapshot, InsertWhere, MergeFile, OpenedDocument, RibbonTab,
 } from "./types";
-import { state, makeMdrag, makePdrag } from "./state";
+import { state, callbacks, makeMdrag, makePdrag } from "./state";
 import { t } from "./i18n";
 import { dom, setStatus } from "./dom";
 import { reflow } from "./viewer";
@@ -125,6 +125,7 @@ export function setRibbonTab(tab: RibbonTab) {
   // A tool armed on one tab must never keep acting on another (e.g. the
   // eraser deleting annotations while the user is on "Start").
   if (changed) disarmAllTools();
+  if (changed) callbacks.ribbonTabChanged();
   if (state.mergeMode && tab !== "organize") exitMergeMode();
   if (tab !== "convert" && document.body.classList.contains("convert")) exitConvertMode();
   const wasOrganize = document.body.classList.contains("organize");

@@ -541,7 +541,7 @@ function toolNoun(tool: string | null): string {
  * that must receive their own clicks instead of the active page tool. */
 export function isOverlayControl(target: EventTarget | null): boolean {
   return !!(target as Element | null)?.closest?.(
-    "textarea, input, select, button, .stickyNote, .formField, .redactMark, .noteHotspot, .textEd, .textEdBar, .threeDBox.active",
+    "textarea, input, select, button, .stickyNote, .formField, .fdBox, .redactMark, .noteHotspot, .textEd, .textEdBar, .threeDBox.active",
   );
 }
 
@@ -1011,7 +1011,7 @@ async function refreshFormFields() {
 // Fields in fill order: by page, then top-to-bottom, then left-to-right.
 function orderedFillableFields(): FormFieldInfo[] {
   return state.formFields
-    .filter((f) => !f.readonly && f.kind !== "signature")
+    .filter((f) => !f.readonly && f.kind !== "signature" && !fieldHidden(f))
     .sort((a, b) =>
       a.page - b.page ||
       a.rect_pt.y0 - b.rect_pt.y0 ||
@@ -1157,6 +1157,7 @@ function renderFormFor(pageIdx: number) {
   // no bitmap); a re-render in progress keeps them.
   if (!sz || !slot.img.getAttribute("src")) {
     slot.formLayer.innerHTML = "";
+    callbacks.renderFormDesignFor(pageIdx);
     return;
   }
   const current = slotIsCurrent(slot);
@@ -1169,11 +1170,19 @@ function renderFormFor(pageIdx: number) {
   const seen = new Set<string>();
   const rot = effectiveRotation(pageIdx);
   for (const f of list) {
+    // A hidden field is not on the page: nothing to fill in.
+    if (fieldHidden(f)) continue;
     const shown = shownRect(f.rect_pt, rot, sz);
     if (shown.w <= 0 || shown.h <= 0) continue;
     const key = fieldKey(f);
     seen.add(key);
     let wrap = existing.get(key);
+    // The form designer changed what the control is made of (entries of a
+    // list, one line or several): build it again.
+    if (wrap && wrap.dataset.shape !== fieldShape(f) && !wrap.contains(document.activeElement)) {
+      wrap.remove();
+      wrap = undefined;
+    }
     if (!wrap) {
       wrap = buildFormFieldWrap(f);
       slot.formLayer.appendChild(wrap);
@@ -1186,6 +1195,17 @@ function renderFormFor(pageIdx: number) {
   for (const [key, w] of existing) {
     if (!seen.has(key)) w.remove();
   }
+  callbacks.renderFormDesignFor(pageIdx);
+}
+
+/** What decides which control a field gets and what it offers. */
+function fieldShape(f: FormFieldInfo): string {
+  return JSON.stringify([f.kind, f.multiline ?? false, f.design?.password ?? false, f.options ?? []]);
+}
+
+/** Hidden on screen (form designer: "hidden" or "print only"). */
+function fieldHidden(f: FormFieldInfo): boolean {
+  return f.design?.visibility === "hidden" || f.design?.visibility === "print_only";
 }
 
 /** Position and text setting of a field. Positions are shares of the slot
@@ -1220,6 +1240,7 @@ function buildFormFieldWrap(f: FormFieldInfo): HTMLElement {
   wrap.className = "formField";
   wrap.dataset.fieldId = f.id;
   wrap.dataset.fieldKey = fieldKey(f);
+  wrap.dataset.shape = fieldShape(f);
   wrap.dataset.kind = f.kind;
   if (f.readonly) wrap.classList.add("readonly");
   if (f.required) wrap.classList.add("required");

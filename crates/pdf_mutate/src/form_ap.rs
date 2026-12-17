@@ -30,6 +30,7 @@ const CAP_HEIGHT: f32 = 0.718;
 
 const FF_MULTILINE: u32 = 1 << 12;
 const FF_PASSWORD: u32 = 1 << 13;
+const FF_PUSHBUTTON: u32 = 1 << 16;
 const FF_COMBO: u32 = 1 << 17;
 const FF_COMB: u32 = 1 << 24;
 
@@ -352,9 +353,13 @@ pub fn text_padding(border: f32) -> f32 {
 
 fn read_widget(doc: &Document, w: &Dictionary) -> Option<Widget> {
     let ft = inherited(doc, w, b"FT")?.as_name().ok()?;
+    let field_flags = inherited(doc, w, b"Ff").and_then(number).unwrap_or(0.0) as u32;
+    // A push button shows its caption like a centred text field.
+    let push = ft == b"Btn" && field_flags & FF_PUSHBUTTON != 0;
     let choice = match ft {
         b"Tx" => false,
         b"Ch" => true,
+        _ if push => false,
         _ => return None,
     };
     let r = numbers(doc, w.get(b"Rect").ok()?);
@@ -401,7 +406,11 @@ fn read_widget(doc: &Document, w: &Dictionary) -> Option<Widget> {
         None => Vec::new(),
     };
     let display = |v: &String| options.iter().find(|(e, _)| e == v).map_or(v.clone(), |(_, d)| d.clone());
-    let value = values.iter().map(display).collect::<Vec<_>>().join(", ");
+    let value = if push {
+        dict(doc, w, b"MK").and_then(|m| get(doc, m, b"CA")).and_then(string).unwrap_or_default()
+    } else {
+        values.iter().map(display).collect::<Vec<_>>().join(", ")
+    };
     let selected = options
         .iter()
         .enumerate()
@@ -430,7 +439,7 @@ fn read_widget(doc: &Document, w: &Dictionary) -> Option<Widget> {
         flags,
         choice,
         da,
-        q: q.clamp(0, 2) as u8,
+        q: if push { 1 } else { q.clamp(0, 2) as u8 },
         value,
         options: options.into_iter().map(|(_, d)| d).collect(),
         selected,

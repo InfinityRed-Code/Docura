@@ -46,7 +46,7 @@ export type DocPermissions = {
 
 export type FitMode = "custom" | "width" | "page" | "actual";
 export type ViewMode = "single" | "continuous" | "double";
-export type RibbonTab = "reader" | "comment" | "organize" | "edit" | "sign" | "convert" | "protect";
+export type RibbonTab = "reader" | "comment" | "organize" | "edit" | "sign" | "forms" | "convert" | "protect";
 export type InsertWhere = "before" | "after" | "end";
 export type MergeFile = { path: string; name: string };
 export type MarkupKind = "highlight" | "underline" | "strikeout" | "squiggly";
@@ -252,6 +252,58 @@ export interface FormFieldInfo {
   annot_index?: number;
   /** How the field's appearance sets its text (text and choice fields). */
   text_style?: FieldTextStyle | null;
+  /** Everything the form designer shows and changes. */
+  design?: FieldDesign | null;
+}
+
+export type FieldVisibility = "visible" | "hidden" | "no_print" | "print_only";
+export type CheckStyle = "check" | "cross" | "circle" | "square" | "diamond" | "star";
+export type FieldBorderStyle = "solid" | "dashed" | "beveled" | "inset" | "underline";
+export interface FieldOption { export: string; label: string }
+
+/** See pdf_types::FieldDesign: a form field as the designer describes it. */
+export interface FieldDesign {
+  kind: FormFieldKind;
+  /** Fully qualified name, parts separated by dots. */
+  name: string;
+  tooltip: string;
+  value: string;
+  default_value: string;
+  checked: boolean;
+  default_checked: boolean;
+  readonly: boolean;
+  required: boolean;
+  no_export: boolean;
+  visibility: FieldVisibility;
+  multiline: boolean;
+  password: boolean;
+  comb: boolean;
+  no_scroll: boolean;
+  /** 0 = no limit. */
+  max_len: number;
+  options: FieldOption[];
+  editable: boolean;
+  sorted: boolean;
+  multi_select: boolean;
+  commit_on_change: boolean;
+  export_value: string;
+  check_style: CheckStyle;
+  caption: string;
+  /** "Helv" | "Times" | "Cour" */
+  font_family: string;
+  bold: boolean;
+  italic: boolean;
+  /** 0 = fitted to the field. */
+  font_size: number;
+  text_color: [number, number, number];
+  /** 0 = left, 1 = centred, 2 = right */
+  align: number;
+  border_color: [number, number, number] | null;
+  fill_color: [number, number, number] | null;
+  border_width: number;
+  border_style: FieldBorderStyle;
+  /** Content turned counter-clockwise, quarter turns. */
+  turns: number;
 }
 
 /** See pdf_types::FieldTextStyle. Sizes are in page points, like `rect_pt`. */

@@ -16,6 +16,7 @@ mod annotations;
 mod encryption;
 mod form;
 mod form_ap;
+mod form_design;
 mod images;
 mod inspect;
 mod ocr;
@@ -774,6 +775,29 @@ impl MutableDoc {
     /// and position in the page's /Annots (see `form_ap`).
     pub fn form_text_styles(&self) -> std::collections::HashMap<(u32, u32), pdf_types::FieldTextStyle> {
         form_ap::text_styles(&self.inner)
+    }
+
+    /// Creates a form field (see `form_design`).
+    pub fn add_form_field(&mut self, page: u32, rect: &pdf_types::RectPt, design: &pdf_types::FieldDesign) -> MutateResult<()> {
+        form_design::add_field(&mut self.inner, page, rect, design)
+    }
+
+    /// Changes the field of the widget at `annot_index` of `page`, and
+    /// its place when `rect` is given.
+    pub fn update_form_field(&mut self, page: u32, annot_index: u32, rect: Option<&pdf_types::RectPt>, design: &pdf_types::FieldDesign) -> MutateResult<()> {
+        form_design::update_field(&mut self.inner, page, annot_index, rect, design)
+    }
+
+    /// Removes the widget at `annot_index` of `page`, with its field when
+    /// it was the last one.
+    pub fn delete_form_field(&mut self, page: u32, annot_index: u32) -> MutateResult<()> {
+        form_design::delete_field(&mut self.inner, page, annot_index)
+    }
+
+    /// Every form field as the designer shows it, keyed by page index and
+    /// position in the page's /Annots.
+    pub fn form_designs(&self) -> std::collections::HashMap<(u32, u32), pdf_types::FieldDesign> {
+        form_design::designs(&self.inner)
     }
 
     /// Reset every AcroForm field to its /DV (default value) or remove /V.

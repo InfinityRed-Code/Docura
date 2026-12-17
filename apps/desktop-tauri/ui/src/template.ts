@@ -53,6 +53,7 @@ export function buildHtml(): string {
       <button class="ribbonTab" role="tab" data-ribbon-tab="organize">${t("tab.organize")}</button>
       <button class="ribbonTab" role="tab" data-ribbon-tab="edit">${t("tab.edit")}</button>
       <button class="ribbonTab" role="tab" data-ribbon-tab="sign">${t("tab.sign")}</button>
+      <button class="ribbonTab" role="tab" data-ribbon-tab="forms">${t("tab.forms")}</button>
       <button class="ribbonTab" role="tab" data-ribbon-tab="convert">${t("tab.convert")}</button>
       <button class="ribbonTab" role="tab" data-ribbon-tab="protect">${t("tab.protect")}</button>
       <button id="ribbonPinBtn" class="ribbonPin" type="button"><i data-lucide="chevron-down"></i></button>
@@ -197,6 +198,27 @@ export function buildHtml(): string {
           <button class="cmd active" id="formHighlightBtn" title="${t("tip.formHighlight")}"><i data-lucide="eye"></i><span>${t("lbl.fieldHl")}</span></button>
         </div>
         <div class="groupLabel">${t("grp.form")}</div>
+      </div>
+      <div data-ribbon="forms" class="ribbonGroup">
+        <div class="groupBody">
+          <button class="cmd fdTool" data-kind="text" title="${t("tip.fdText")}"><i data-lucide="text-cursor-input"></i><span>${t("lbl.fdText")}</span></button>
+          <button class="cmd fdTool" data-kind="checkbox" title="${t("tip.fdCheckbox")}"><i data-lucide="square-check"></i><span>${t("lbl.fdCheckbox")}</span></button>
+          <button class="cmd fdTool" data-kind="radio" title="${t("tip.fdRadio")}"><i data-lucide="circle-dot"></i><span>${t("lbl.fdRadio")}</span></button>
+          <button class="cmd fdTool" data-kind="combobox" title="${t("tip.fdCombo")}"><i data-lucide="chevrons-up-down"></i><span>${t("lbl.fdCombo")}</span></button>
+          <button class="cmd fdTool" data-kind="listbox" title="${t("tip.fdList")}"><i data-lucide="list"></i><span>${t("lbl.fdList")}</span></button>
+          <button class="cmd fdTool" data-kind="pushbutton" title="${t("tip.fdButton")}"><i data-lucide="rectangle-horizontal"></i><span>${t("lbl.fdButton")}</span></button>
+          <button class="cmd fdTool" data-kind="signature" title="${t("tip.fdSignature")}"><i data-lucide="signature"></i><span>${t("lbl.fdSignature")}</span></button>
+        </div>
+        <div class="groupLabel">${t("grp.fdNew")}</div>
+      </div>
+      <div data-ribbon="forms" class="ribbonGroup">
+        <div class="groupBody">
+          <button class="cmd" id="fdDeleteBtn" title="${t("tip.fdDelete")}"><i data-lucide="trash-2"></i><span>${t("lbl.fdDelete")}</span></button>
+        </div>
+        <div class="groupLabel">${t("grp.fdSelection")}</div>
+      </div>
+      <div data-ribbon="forms" class="ribbonGroup ribbonHint">
+        <div class="groupBody"><span class="fdHint">${t("fd.hint")}</span></div>
       </div>
       <div data-ribbon="sign" class="ribbonGroup">
         <div class="groupBody">
@@ -356,6 +378,13 @@ export function buildHtml(): string {
         <label class="commentChk"><input type="checkbox" id="commentHasContent" /> ${t("lbl.withComment")}</label>
       </div>
       <div id="commentList" class="commentList"></div>
+    </aside>
+    <aside id="formDesignPanel" class="commentPanel formDesignPanel hidden">
+      <div class="commentHeader">
+        <strong>${t("fd.title")}</strong>
+        <button id="formDesignCloseBtn" class="propsClose" title="${t("tip.fdLeave")}">✕</button>
+      </div>
+      <div id="formDesignBody" class="fdBody"></div>
     </aside>
     <div id="mergePane" class="mergePane hidden">
       <div class="mergeHeader">
@@ -1448,6 +1477,61 @@ export const CSS = `
   .threeDImportOpts { display:flex; gap:1.2rem; }
   .threeDImportOpts label { flex-direction:row !important; align-items:center; gap:0.4rem !important; }
   .formLayer { position:absolute; inset:0; pointer-events:none; }
+  /* Form designer (#74): boxes instead of the fill-in overlays. */
+  body.formDesign .formLayer { display:none; }
+  .fdLayer { position:absolute; inset:0; pointer-events:none; z-index:6; }
+  body.formDesignTool .pageSlot { cursor: crosshair; }
+  .fdBox { position:absolute; box-sizing:border-box; pointer-events:auto; cursor:move; border:1px solid rgba(74,140,255,0.9);
+    background: rgba(74,140,255,0.14); overflow:visible; }
+  .fdBox:hover { background: rgba(74,140,255,0.24); }
+  .fdBox.selected { border:1.5px solid #1a5fd0; background: rgba(74,140,255,0.3); }
+  .fdBox.locked { border-style:dashed; }
+  .fdBox.required { box-shadow: inset 0 0 0 1px #d23b3b; }
+  .fdBox.hiddenField { opacity:0.55; background: repeating-linear-gradient(45deg, rgba(120,120,120,0.25) 0 4px, transparent 4px 8px); }
+  .fdBox.fdNew { border:1.5px dashed #1a5fd0; background: rgba(74,140,255,0.18); pointer-events:none; }
+  body.formDesignTool .fdBox { cursor: crosshair; }
+  /* The name sits on top of the frame, not in the field: what the field shows stays readable. */
+  .fdName { position:absolute; left:-1px; bottom:100%; max-width:max(100%, 9rem); font: 9px/1.25 system-ui, sans-serif; color:#fff; background: rgba(26,95,208,0.6);
+    padding:0 3px; border-radius:2px 2px 0 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; pointer-events:none; }
+  .fdBox:hover .fdName, .fdBox.selected .fdName { background:#1a5fd0; }
+  .fdBox.selected .fdName { left:7px; bottom:calc(100% + 1px); }
+  .fdBox.lifted { background-color:#fff; background-size:100% 100%; background-repeat:no-repeat; box-shadow:0 2px 8px rgba(0,0,0,0.3); }
+  .fdEdit { position:absolute; inset:0; width:100%; height:100%; box-sizing:border-box; margin:0; padding:0 2px; border:0; outline:2px solid #1a5fd0;
+    background:#fff; color:#000; resize:none; cursor:text; line-height:1.15; }
+  .fdBox.typing .fdHandle { display:none; }
+  .fdPatch { position:absolute; background:#fff; pointer-events:none; outline:1px dashed rgba(26,95,208,0.45); outline-offset:-1px; }
+  .fd-checkbox .fdName, .fd-radio .fdName { left:calc(100% + 3px); bottom:auto; top:50%; transform:translateY(-50%); max-width:none; border-radius:2px; }
+  .fd-radio { border-radius:50%; }
+  .fdHandle { position:absolute; width:9px; height:9px; margin:-5px 0 0 -5px; background:#fff; border:1.5px solid #1a5fd0; border-radius:2px; }
+  .fd-h-nw { left:0; top:0; cursor:nwse-resize; } .fd-h-n { left:50%; top:0; cursor:ns-resize; } .fd-h-ne { left:100%; top:0; cursor:nesw-resize; }
+  .fd-h-e { left:100%; top:50%; cursor:ew-resize; } .fd-h-se { left:100%; top:100%; cursor:nwse-resize; } .fd-h-s { left:50%; top:100%; cursor:ns-resize; }
+  .fd-h-sw { left:0; top:100%; cursor:nesw-resize; } .fd-h-w { left:0; top:50%; cursor:ew-resize; }
+  .formDesignPanel { width: 290px; }
+  .fdBody { flex:1; overflow:auto; padding:0.4rem 0.6rem 1rem; font-size:0.85rem; }
+  .fdBody h4 { margin:0.7rem 0 0.3rem; font-size:0.78rem; text-transform:none; color:var(--text-2, var(--text)); opacity:0.8; border-bottom:1px solid var(--border); padding-bottom:0.15rem; }
+  .fdBody section:first-child h4 { margin-top:0.2rem; }
+  .fdRow { display:grid; grid-template-columns: 6.2rem 1fr; gap:0.4rem; align-items:center; margin:0.22rem 0; }
+  .fdRow > span { overflow:hidden; text-overflow:ellipsis; }
+  .fdRow input[type=text], .fdRow input[type=number], .fdRow select, .fdRow textarea { width:100%; box-sizing:border-box; background:var(--bg); color:var(--text);
+    border:1px solid var(--border-2); border-radius:4px; padding:0.15rem 0.3rem; font: inherit; }
+  .fdRow textarea { resize:vertical; }
+  .fdStack { margin:0.3rem 0; }
+  .fdStack > span { display:block; margin-bottom:0.2rem; }
+  .fdOptions { display:flex; flex-direction:column; gap:0.2rem; }
+  .fdOption { display:flex; gap:0.2rem; }
+  .fdOption input { flex:1; min-width:0; background:var(--bg); color:var(--text); border:1px solid var(--border-2); border-radius:4px; padding:0.15rem 0.3rem; font:inherit; }
+  .fdOption button { width:1.6rem; flex:none; background:var(--bg); color:var(--text); border:1px solid var(--border-2); border-radius:4px; cursor:pointer; font:inherit; padding:0; }
+  .fdOption button:hover:not(:disabled) { background:var(--hover); }
+  .fdOption button:disabled { opacity:0.4; cursor:default; }
+  .fdCheck { display:flex; gap:0.4rem; align-items:center; margin:0.22rem 0; }
+  .fdColor { display:flex; gap:0.4rem; align-items:center; }
+  .fdColor input[type=color] { width:2.4rem; height:1.5rem; padding:0; border:1px solid var(--border-2); background:none; }
+  .fdList { display:flex; flex-direction:column; gap:1px; }
+  .fdListItem { text-align:left; background:none; color:var(--text); border:0; border-radius:4px; padding:0.2rem 0.35rem; cursor:pointer; font: inherit; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .fdListItem:hover { background:var(--hover); }
+  .fdListItem.selected { background: rgba(74,140,255,0.25); }
+  .fdHint { max-width: 22rem; font-size:0.8rem; color:var(--text-2); align-self:center; padding:0 0.6rem; }
+  .fdEmpty { opacity:0.7; margin:0.4rem 0; }
   /* A field shows the page's own rendering of it; the overlay tints it
      (multiply keeps the text below black) and holds an editor that is
      invisible until focused. Lengths are page points times --pt (CSS pixels

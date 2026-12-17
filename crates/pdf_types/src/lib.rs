@@ -279,9 +279,10 @@ pub struct TextReplace {
     pub cover: Option<[f32; 3]>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FormFieldKind {
+    #[default]
     Text,
     Checkbox,
     Radio,
@@ -318,6 +319,157 @@ pub struct FormFieldInfo {
     /// editor on top of the page has to match.
     #[serde(default)]
     pub text_style: Option<FieldTextStyle>,
+    /// Everything the form designer shows and changes (read with lopdf).
+    #[serde(default)]
+    pub design: Option<FieldDesign>,
+}
+
+/// When a form field is shown.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FieldVisibility {
+    #[default]
+    Visible,
+    Hidden,
+    /// On screen, not on paper.
+    NoPrint,
+    /// On paper, not on screen.
+    PrintOnly,
+}
+
+/// The mark of a check box or radio button that is on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CheckStyle {
+    #[default]
+    Check,
+    Cross,
+    Circle,
+    Square,
+    Diamond,
+    Star,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FieldBorderStyle {
+    #[default]
+    Solid,
+    Dashed,
+    Beveled,
+    Inset,
+    Underline,
+}
+
+/// An entry of a drop-down or list box.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FieldOption {
+    /// What the field's value becomes.
+    pub export: String,
+    /// What the user sees.
+    pub label: String,
+}
+
+/// A form field as the designer describes it: what kind it is, how it
+/// behaves and how it looks. Used to create a field, to change one, and
+/// to report an existing one. Entries that a kind has no use for are
+/// ignored.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FieldDesign {
+    pub kind: FormFieldKind,
+    /// Fully qualified name; parts are separated by dots. Radio buttons
+    /// with the same name form a group.
+    pub name: String,
+    pub tooltip: String,
+    /// Text of a text field, export value of the chosen entry of a choice
+    /// field.
+    pub value: String,
+    /// What "reset form" puts back.
+    pub default_value: String,
+    /// Check box or radio button: on now, and on after "reset form".
+    pub checked: bool,
+    pub default_checked: bool,
+    pub readonly: bool,
+    pub required: bool,
+    pub no_export: bool,
+    pub visibility: FieldVisibility,
+    pub multiline: bool,
+    pub password: bool,
+    /// One box per character; needs `max_len`.
+    pub comb: bool,
+    pub no_scroll: bool,
+    /// Largest number of characters; 0 = no limit.
+    pub max_len: u32,
+    pub options: Vec<FieldOption>,
+    /// Drop-down: the user may type a value of their own.
+    pub editable: bool,
+    pub sorted: bool,
+    pub multi_select: bool,
+    pub commit_on_change: bool,
+    /// Check box, radio button: the value when it is on.
+    pub export_value: String,
+    pub check_style: CheckStyle,
+    /// Label of a push button.
+    pub caption: String,
+    /// "Helv" | "Times" | "Cour".
+    pub font_family: String,
+    pub bold: bool,
+    pub italic: bool,
+    /// 0 = fitted to the field.
+    pub font_size: f32,
+    pub text_color: [f32; 3],
+    /// 0 = left, 1 = centred, 2 = right.
+    pub align: u8,
+    pub border_color: Option<[f32; 3]>,
+    pub fill_color: Option<[f32; 3]>,
+    pub border_width: f32,
+    pub border_style: FieldBorderStyle,
+    /// The field's content turned counter-clockwise in quarter turns.
+    pub turns: u8,
+}
+
+impl Default for FieldDesign {
+    fn default() -> Self {
+        Self {
+            kind: FormFieldKind::Text,
+            name: String::new(),
+            tooltip: String::new(),
+            value: String::new(),
+            default_value: String::new(),
+            checked: false,
+            default_checked: false,
+            readonly: false,
+            required: false,
+            no_export: false,
+            visibility: FieldVisibility::Visible,
+            multiline: false,
+            password: false,
+            comb: false,
+            no_scroll: false,
+            max_len: 0,
+            options: Vec::new(),
+            editable: false,
+            sorted: false,
+            multi_select: false,
+            commit_on_change: false,
+            export_value: String::new(),
+            check_style: CheckStyle::Check,
+            caption: String::new(),
+            font_family: "Helv".into(),
+            bold: false,
+            italic: false,
+            font_size: 0.0,
+            text_color: [0.0; 3],
+            align: 0,
+            border_color: Some([0.0; 3]),
+            fill_color: None,
+            border_width: 1.0,
+            border_style: FieldBorderStyle::Solid,
+            turns: 0,
+        }
+    }
 }
 
 /// The text of a form field as its appearance draws it. Sizes are in the

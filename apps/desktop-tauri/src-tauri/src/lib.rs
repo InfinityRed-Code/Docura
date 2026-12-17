@@ -2669,6 +2669,101 @@ async fn add_text_note(
     snapshot_doc(state, document).await
 }
 
+/// One change of the form designer to an existing field.
+#[derive(Debug, serde::Deserialize)]
+struct FormFieldEdit {
+    page: u32,
+    /// Position of the widget in its page's /Annots (`FormFieldInfo::annot_index`).
+    annot_index: u32,
+    /// New place; unchanged when absent.
+    #[serde(default)]
+    rect: Option<pdf_types::RectPt>,
+    design: pdf_types::FieldDesign,
+}
+
+/// A widget of the form designer: page and position in its /Annots.
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+struct FormFieldRef {
+    page: u32,
+    annot_index: u32,
+}
+
+/// Runs a change of the form designer on the document and commits it as
+/// one undo step.
+async fn design_form(
+    state: tauri::State<'_, AppState>,
+    document: DocumentId,
+    what: &'static str,
+    change: impl FnOnce(&mut pdf_mutate::MutableDoc) -> Result<(), pdf_mutate::MutateError> + Send + 'static,
+) -> Result<DocSnapshot, String> {
+    let engine = state.engine.clone();
+    let (pre_bytes, new_bytes) = tokio::task::spawn_blocking(move || -> Result<(Vec<u8>, Vec<u8>), String> {
+        let t = std::time::Instant::now();
+        let bytes = engine.document_bytes(document).map_err(|e| e.to_string())?;
+        let mut mdoc = pdf_mutate::MutableDoc::from_bytes(&bytes).map_err(|e| e.to_string())?;
+        change(&mut mdoc).map_err(|e| e.to_string())?;
+        let out = mdoc.to_bytes().map_err(|e| e.to_string())?;
+        tracing::info!("{what}: {:?}", t.elapsed());
+        Ok((bytes, out))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    commit_mutation(state, document, pre_bytes, new_bytes).await
+}
+
+/// Creates a form field on `page` in `rect` (form designer, #74).
+#[tauri::command]
+async fn add_form_field(
+    state: tauri::State<'_, AppState>,
+    document: DocumentId,
+    page: u32,
+    rect: pdf_types::RectPt,
+    design: pdf_types::FieldDesign,
+) -> Result<DocSnapshot, String> {
+    design_form(state, document, "add_form_field", move |mdoc| mdoc.add_form_field(page, &rect, &design)).await
+}
+
+/// Changes one or several form fields (properties, place) in one undo step.
+#[tauri::command]
+async fn update_form_fields(
+    state: tauri::State<'_, AppState>,
+    document: DocumentId,
+    edits: Vec<FormFieldEdit>,
+) -> Result<DocSnapshot, String> {
+    if edits.is_empty() {
+        return Err("update_form_fields: no fields".into());
+    }
+    design_form(state, document, "update_form_fields", move |mdoc| {
+        for e in &edits {
+            mdoc.update_form_field(e.page, e.annot_index, e.rect.as_ref(), &e.design)?;
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// Removes one or several form fields in one undo step.
+#[tauri::command]
+async fn delete_form_fields(
+    state: tauri::State<'_, AppState>,
+    document: DocumentId,
+    mut fields: Vec<FormFieldRef>,
+) -> Result<DocSnapshot, String> {
+    if fields.is_empty() {
+        return Err("delete_form_fields: no fields".into());
+    }
+    // From the back: removing a widget moves the ones after it up.
+    fields.sort_by(|a, b| (b.page, b.annot_index).cmp(&(a.page, a.annot_index)));
+    fields.dedup_by_key(|f| (f.page, f.annot_index));
+    design_form(state, document, "delete_form_fields", move |mdoc| {
+        for f in &fields {
+            mdoc.delete_form_field(f.page, f.annot_index)?;
+        }
+        Ok(())
+    })
+    .await
+}
+
 #[tauri::command]
 async fn list_form_fields(
     state: tauri::State<'_, AppState>,
@@ -2696,8 +2791,10 @@ fn styled_form_fields(
     // Fields without styling fall back to the editor's defaults.
     if let Ok(mdoc) = pdf_mutate::MutableDoc::from_bytes(&bytes) {
         let styles = mdoc.form_text_styles();
+        let mut designs = mdoc.form_designs();
         for f in &mut fields {
             f.text_style = styles.get(&(f.page, f.annot_index)).cloned();
+            f.design = designs.remove(&(f.page, f.annot_index));
         }
     }
     Ok(fields)
@@ -4123,6 +4220,9 @@ pub fn run() {
             list_windows_certificates,
             sign_pdf_windows_cert,
             list_form_fields,
+            add_form_field,
+            update_form_fields,
+            delete_form_fields,
             set_form_field,
             reset_form,
             list_annotations,
