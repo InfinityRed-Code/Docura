@@ -94,27 +94,10 @@ fn collect_terminal_fields(
         _ => None,
     });
     if let Some(kids) = kids {
-        // Are kids fields (have /T or no /Subtype) or widget annotations only?
-        let mut has_field_kids = false;
-        let kid_ids: Vec<ObjectId> = kids
-            .iter()
-            .filter_map(|o| o.as_reference().ok())
-            .collect();
-        for &kid in &kid_ids {
-            if let Ok(kd) = doc.get_dictionary(kid) {
-                let is_widget = kd
-                    .get(b"Subtype")
-                    .ok()
-                    .and_then(|s| s.as_name().ok())
-                    .map(|n| n == b"Widget")
-                    .unwrap_or(false);
-                let has_t = kd.get(b"T").is_ok();
-                if !is_widget && has_t {
-                    has_field_kids = true;
-                    break;
-                }
-            }
-        }
+        // A kid with a name of its own is a field (it may be its own
+        // widget as well); kids without one are the widgets of this field.
+        let kid_ids: Vec<ObjectId> = kids.iter().filter_map(|o| o.as_reference().ok()).collect();
+        let has_field_kids = kid_ids.iter().any(|kid| doc.get_dictionary(*kid).is_ok_and(|kd| kd.has(b"T")));
         if has_field_kids {
             for &kid in &kid_ids {
                 collect_terminal_fields(doc, kid, &full, out, visited);
