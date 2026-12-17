@@ -306,12 +306,77 @@ async function nudge(dx: number, dy: number) {
   await commit("update_form_fields", { edits });
 }
 
+// ---------- Typing into a field ----------
+
+/** Fields whose content is text that can be typed on the page. */
+function canType(f: FormFieldInfo): boolean {
+  return f.kind === "text" || f.kind === "pushbutton" || (f.kind === "combobox" && designOf(f).editable);
+}
+
+/** Opens an editor in the box of `f`: the value of a text field (or an
+ * editable drop-down), the label of a button. `typed` is the character
+ * that started it and replaces the content; without it the content is kept
+ * and the caret goes to its end. Enter or leaving the editor commits (in a
+ * field with several lines Enter is a line break, Ctrl+Enter commits),
+ * Escape gives up. */
+function startTyping(f: FormFieldInfo, typed: string | null) {
+  const slot = state.slots[f.page];
+  const p = pageOf(f.page);
+  const box = slot && layerOf(slot, false)?.querySelector<HTMLElement>(`.fdBox[data-key="${keyOf(f)}"]`);
+  if (!slot || !p || !box || box.querySelector(".fdEdit")) return;
+  const d = designOf(f);
+  const caption = f.kind === "pushbutton";
+  const before = caption ? d.caption : d.value;
+  const ed = document.createElement(d.multiline && !caption ? "textarea" : "input");
+  ed.className = "fdEdit";
+  if (ed instanceof HTMLInputElement) ed.type = d.password ? "password" : "text";
+  if (d.max_len > 0 && !caption) ed.maxLength = d.max_len;
+  ed.value = typed ?? before;
+  ed.spellcheck = false;
+  // As large as the field writes it (0 = fitted to the height of the box).
+  const scale = slot.wrap.getBoundingClientRect().width / p.shown.w;
+  const h = boxOf(f)?.h ?? 12;
+  const pt = d.font_size > 0 ? d.font_size : d.multiline ? 12 : Math.min(Math.max(h * 0.65, 4), 12);
+  ed.style.fontSize = `${Math.max(pt * scale, 8)}px`;
+  ed.style.textAlign = caption ? "center" : (["left", "center", "right"][d.align] ?? "left");
+  ed.style.fontFamily = d.font_family === "Times" ? "Times New Roman, serif" : d.font_family === "Cour" ? "Courier New, monospace" : "Arial, Helvetica, sans-serif";
+  ed.style.fontWeight = d.bold ? "700" : "400";
+  ed.style.fontStyle = d.italic ? "italic" : "normal";
+  let done = false;
+  const finish = (keep: boolean) => {
+    if (done) return;
+    done = true;
+    const value = ed.value;
+    ed.remove();
+    box.classList.remove("typing");
+    if (!keep || value === before) return;
+    const next = structuredClone(d);
+    if (caption) next.caption = value;
+    else next.value = value;
+    void commit("update_form_fields", { edits: [edit(f, next)] });
+  };
+  (ed as HTMLElement).addEventListener("keydown", (ev: KeyboardEvent) => {
+    ev.stopPropagation();
+    if (ev.key === "Escape") finish(false);
+    else if (ev.key === "Enter" && (ed instanceof HTMLInputElement || ev.ctrlKey || ev.metaKey)) finish(true);
+    else return;
+    ev.preventDefault();
+  });
+  ed.addEventListener("blur", () => finish(true));
+  box.classList.add("typing");
+  box.appendChild(ed);
+  ed.focus();
+  ed.setSelectionRange(ed.value.length, ed.value.length);
+}
+
 // ---------- Pointer ----------
+
+let lastPress = { key: "", at: 0 };
 
 function onPointerDown(ev: PointerEvent) {
   if (!fd.on || ev.button !== 0 || fd.busy) return;
   const target = ev.target as HTMLElement;
-  if (target.closest(".formDesignPanel")) return;
+  if (target.closest(".formDesignPanel, .fdEdit")) return;
   const hit = findSlotFromTarget(target);
   if (!hit) return;
   const pt = pointerPt(hit.slot, hit.idx, ev);
@@ -337,6 +402,14 @@ function onPointerDown(ev: PointerEvent) {
       fd.selected = new Set([key]);
     }
     renderAll();
+    // A second press on the same field: type into it.
+    const again = lastPress.key === key && ev.timeStamp - lastPress.at < 450;
+    lastPress = { key, at: ev.timeStamp };
+    const only = fieldByKey(key);
+    if (again && only && fd.selected.size === 1 && canType(only)) {
+      startTyping(only, null);
+      return;
+    }
     const fields = selectedFields().filter((f) => f.page === hit.idx);
     if (fd.selected.has(key) && fields.length) {
       const boxes = fields.map((f) => boxOf(f)!);
@@ -422,6 +495,7 @@ function onKeyDown(ev: KeyboardEvent) {
   const el = ev.target as HTMLElement | null;
   if (el?.closest("input, textarea, select, [contenteditable]")) return;
   const step = ev.shiftKey ? 10 : 1;
+  const one = fd.selected.size === 1 ? selectedFields()[0] : undefined;
   const arrows: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
   if (ev.key === "Escape") {
     if (fd.tool) setTool(null);
@@ -435,6 +509,13 @@ function onKeyDown(ev: KeyboardEvent) {
     void nudge(...arrows[ev.key]);
   } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "d" && fd.selected.size === 1) {
     void duplicateSelected();
+  } else if (one && ev.key === " " && (one.kind === "checkbox" || one.kind === "radio")) {
+    // Space sets the box as it does when filling in.
+    void updateDesign((x) => { x.checked = one.kind === "radio" ? true : !x.checked; });
+  } else if (one && canType(one) && (ev.key === "Enter" || ev.key === "F2")) {
+    startTyping(one, null);
+  } else if (one && canType(one) && ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+    startTyping(one, ev.key);
   } else {
     return;
   }

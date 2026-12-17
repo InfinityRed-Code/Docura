@@ -1496,6 +1496,9 @@ export const CSS = `
   .fdBox:hover .fdName, .fdBox.selected .fdName { background:#1a5fd0; }
   .fdBox.selected .fdName { left:7px; bottom:calc(100% + 1px); }
   .fdBox.lifted { background-color:#fff; background-size:100% 100%; background-repeat:no-repeat; box-shadow:0 2px 8px rgba(0,0,0,0.3); }
+  .fdEdit { position:absolute; inset:0; width:100%; height:100%; box-sizing:border-box; margin:0; padding:0 2px; border:0; outline:2px solid #1a5fd0;
+    background:#fff; color:#000; resize:none; cursor:text; line-height:1.15; }
+  .fdBox.typing .fdHandle { display:none; }
   .fdPatch { position:absolute; background:#fff; pointer-events:none; outline:1px dashed rgba(26,95,208,0.45); outline-offset:-1px; }
   .fd-checkbox .fdName, .fd-radio .fdName { left:calc(100% + 3px); bottom:auto; top:50%; transform:translateY(-50%); max-width:none; border-radius:2px; }
   .fd-radio { border-radius:50%; }

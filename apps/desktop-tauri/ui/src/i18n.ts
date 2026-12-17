@@ -520,7 +520,7 @@ const en: Dict = {
   // Form designer (formdesign.ts, #74)
   "grp.fdNew": "New field",
   "grp.fdSelection": "Selection",
-  "fd.hint": "Choose a field type, then drag on the page or click. Click a field to move or change it.",
+  "fd.hint": "Choose a field type, then drag on the page or click. Click a field to move or change it; just type to fill it in.",
   "lbl.fdText": "Text field",
   "tip.fdText": "Text field: drag a box on the page, or click",
   "lbl.fdCheckbox": "Check box",
@@ -1365,7 +1365,7 @@ const de: Dict = {
   // Form designer (formdesign.ts, #74)
   "grp.fdNew": "Neues Feld",
   "grp.fdSelection": "Auswahl",
-  "fd.hint": "Feldart wählen, dann auf der Seite aufziehen oder klicken. Feld anklicken, um es zu verschieben oder zu ändern.",
+  "fd.hint": "Feldart wählen, dann auf der Seite aufziehen oder klicken. Feld anklicken, um es zu verschieben oder zu ändern; einfach lostippen füllt es aus.",
   "lbl.fdText": "Textfeld",
   "tip.fdText": "Textfeld: Rahmen auf der Seite aufziehen oder klicken",
   "lbl.fdCheckbox": "Kontrollkästchen",

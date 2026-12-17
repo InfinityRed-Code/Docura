@@ -23,7 +23,8 @@ For users, in short:
   and change it in the panel on the right: name, tooltip, value and default
   value, locked, required, visible or hidden, entries of a list, font,
   colors, border, exact position. Del deletes, Ctrl+D duplicates, the arrow
-  keys nudge, everything can be undone.
+  keys nudge, everything can be undone. Select a field and just type to
+  fill it in.
 - **Forms with dots in field names can be filled in** (e.g.
   `customer.name`); such fields were shown but did not take a value.
 
@@ -36,6 +37,10 @@ For users, in short:
   with eight handles, always inside the page and at every view rotation.
   While a field is dragged, its picture moves along and the old place is
   covered; the name sits on top of the frame, not over the field's content.
+  Typing with one field selected fills it in on the page (text field,
+  editable drop-down; the label of a button): the first character replaces
+  the content, a second click, Enter or F2 keeps it; Enter commits, Escape
+  gives up. Space sets a selected check box or radio button.
   The side panel lists all fields and edits the selected one: general
   (name with dots for groups, tooltip, visibility: visible / hidden /
   visible, not printed / hidden, but printed; locked; required), value and
