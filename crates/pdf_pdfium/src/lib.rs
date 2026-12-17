@@ -946,6 +946,7 @@ impl PdfEngine for PdfiumEngine {
                     max_len: None,
                     annot_index: annot_index as u32,
                     text_style: None,
+                    page_tabs: None,
                     design: None,
                 });
             }

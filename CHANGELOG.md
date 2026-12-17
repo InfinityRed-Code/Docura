@@ -11,6 +11,51 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.14.0] — 2026-12-17
+
+Form designer, part 2: arranging fields and the tab order (#74).
+
+For users, in short:
+- **Arrange fields (#74)**: drag a frame over fields to select them (Ctrl+A
+  takes all), then align them, give them the same width or height, or make
+  the gaps equal. While a field is moved it catches on the edges and
+  middles of other fields and of the page (a line shows where) and, if
+  switched on, on a 2.5 mm grid; Alt moves freely. Ctrl+C / Ctrl+V copies
+  fields, also to another page or document; "On all pages" puts a copy on
+  every other page.
+- **Tab order (#74)**: "Tab order" numbers the fields on the page. Let the
+  page order them by rows or by columns, move a field with the arrows, or
+  click the fields in the order you want.
+- **Tab and "Next field" follow the order stored in the form.** Until now
+  Docura always went top to bottom; it now goes as the form says (rows,
+  columns, or the order the fields are stored in), as other PDF programs do.
+
+### Added
+- **Arranging in the form designer (#74).** Rubber-band selection (Shift or
+  Ctrl adds), Ctrl+A; six alignments, same width, same height, equal gaps
+  horizontally and vertically (per page, in one undo step); guide lines to
+  the edges and middles of the other fields and the page and an optional
+  grid while moving; copy and paste with names of their own (a radio
+  button stays in its group), "On all pages".
+- **Tab order view (#74).** Numbered marks on the fields and a list per
+  page with the order mode: row by row (`/Tabs /R`), column by column
+  (`/Tabs /C`), or as arranged (no `/Tabs`, the order of `/Annots`),
+  changed with arrows or by clicking the fields in turn. The widgets are
+  reordered in `/Annots` in every mode, so a program that ignores `/Tabs`
+  walks the same way; other annotations keep their positions. Commands
+  `set_form_tab_order` and `add_form_fields`.
+
+### Changed
+- **Filling in walks the fields in the form's tab order** (`/Tabs` rows or
+  columns, else the order of the page's annotations) instead of always top
+  to bottom.
+
+Not yet part of the designer (planned in #74): rulers, grid and guides
+while resizing or drawing, the same field on several pages under one name,
+fields skipped by Tab and jumps, formats, validation and calculations,
+show/hide rules, actions, automatic field detection. Not compared with
+Adobe Acrobat yet.
+
 ## [1.13.0] — 2026-12-17
 
 Form designer, part 1: create and edit form fields (#74).
