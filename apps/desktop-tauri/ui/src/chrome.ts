@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { PDFA_LEVELS, isBuiltin, pdfaErrorText, pdfaLang, pdfaNotesText, syncLevelSelect, type PdfaSaved } from "./pdfa";
 import { listen } from "@tauri-apps/api/event";
 import { ask, message, save } from "@tauri-apps/plugin-dialog";
+import { SCRIPT_MODE_KEY, scriptMode } from "./formscripts";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { enable as enableAutostart, disable as disableAutostart, isEnabled } from "@tauri-apps/plugin-autostart";
 import type {
@@ -521,6 +522,10 @@ export function initChrome() {
   defaultZoomSelect.value = savedZoom;
   applyDefaultZoom(savedZoom);
 
+  // Scripts of forms: always, ask per document, never.
+  const formScriptsSelect = document.getElementById("formScriptsSelect") as HTMLSelectElement;
+  formScriptsSelect.value = scriptMode();
+
   // Render-cache budget (MB) — the effective value from the backend; saving
   // pushes it back (clamped + persisted server-side).
   const cacheMbInput = document.getElementById("cacheMbInput") as HTMLInputElement;
@@ -554,6 +559,8 @@ export function initChrome() {
       apply: async (v: FieldValue) => { localStorage.setItem("rustpdf-theme", String(v)); } },
     { id: "defaultZoomSelect", ...select(defaultZoomSelect),
       apply: async (v: FieldValue) => { localStorage.setItem("docura-default-zoom", String(v)); applyDefaultZoom(String(v)); } },
+    { id: "formScriptsSelect", ...select(formScriptsSelect),
+      apply: async (v: FieldValue) => { localStorage.setItem(SCRIPT_MODE_KEY, String(v)); } },
     { id: "cacheMbInput", read: () => cacheMbInput.value, write: (v: FieldValue) => { cacheMbInput.value = String(v); },
       apply: async (v: FieldValue) => {
         let mb = parseInt(String(v), 10);

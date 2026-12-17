@@ -306,6 +306,13 @@ export interface FieldDesign {
   border_style: FieldBorderStyle;
   /** Content turned counter-clockwise, quarter turns. */
   turns: number;
+  /** JavaScript of the field: shown text, typing, validation, calculation. */
+  format_script: string;
+  keystroke_script: string;
+  validate_script: string;
+  calculate_script: string;
+  /** Place in the form's order of calculations; read only. */
+  calc_index?: number | null;
 }
 
 /** See pdf_types::FieldTextStyle. Sizes are in page points, like `rect_pt`. */

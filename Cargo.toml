@@ -14,13 +14,14 @@ members = [
     "crates/pdf_pdfa",
     "crates/pdf_ps",
     "crates/pdf_xps",
+    "crates/pdf_formjs",
     "apps/desktop-tauri/src-tauri",
 ]
 # Third-party copy with its own lints and tests (see vendor/prc/VENDORED.md).
 exclude = ["vendor/prc"]
 
 [workspace.package]
-version = "1.14.0"
+version = "1.15.0"
 edition = "2021"
 license = "LicenseRef-Apache-2.0-with-Commons-Clause"  # see LICENSE
 publish = false
@@ -47,6 +48,7 @@ pdf_ps = { path = "crates/pdf_ps" }
 pdf_xps = { path = "crates/pdf_xps" }
 pdf_cache = { path = "crates/pdf_cache" }
 pdf_mutate = { path = "crates/pdf_mutate" }
+pdf_formjs = { path = "crates/pdf_formjs" }
 pdf_sign = { path = "crates/pdf_sign" }
 pdf_export = { path = "crates/pdf_export" }
 pdf_fonts = { path = "crates/pdf_fonts" }

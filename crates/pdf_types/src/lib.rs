@@ -433,6 +433,16 @@ pub struct FieldDesign {
     pub border_style: FieldBorderStyle,
     /// The field's content turned counter-clockwise in quarter turns.
     pub turns: u8,
+    /// JavaScript of the field (`/AA`): what it shows (`/F`), what may be
+    /// typed (`/K`), whether a value is accepted (`/V`) and how the value
+    /// is calculated (`/C`). Empty: none.
+    pub format_script: String,
+    pub keystroke_script: String,
+    pub validate_script: String,
+    pub calculate_script: String,
+    /// Place of the field in the form's order of calculations (`/CO`).
+    /// Read only; the order is set for the form as a whole.
+    pub calc_index: Option<u32>,
 }
 
 impl Default for FieldDesign {
@@ -473,6 +483,11 @@ impl Default for FieldDesign {
             border_width: 1.0,
             border_style: FieldBorderStyle::Solid,
             turns: 0,
+            format_script: String::new(),
+            keystroke_script: String::new(),
+            validate_script: String::new(),
+            calculate_script: String::new(),
+            calc_index: None,
         }
     }
 }

@@ -16,7 +16,7 @@ mod annotations;
 mod encryption;
 mod form;
 mod form_ap;
-mod form_design;
+pub mod form_design;
 mod images;
 mod inspect;
 mod ocr;
@@ -799,6 +799,22 @@ impl MutableDoc {
     /// page's /Tabs ("R", "C", "S") or `None` for the order of /Annots.
     pub fn set_form_tab_order(&mut self, page: u32, order: &[u32], tabs: Option<&str>) -> MutateResult<()> {
         form_design::set_tab_order(&mut self.inner, page, order, tabs)
+    }
+
+    /// Every field for the script engine and the names of the calculated
+    /// fields in their order (/AcroForm /CO).
+    pub fn form_script_fields(&self) -> (Vec<form_design::ScriptField>, Vec<String>) {
+        form_design::script_form(&self.inner)
+    }
+
+    /// Sets the order of calculations (see [`form_design::set_calc_order`]).
+    pub fn set_form_calc_order(&mut self, names: &[String]) -> MutateResult<()> {
+        form_design::set_calc_order(&mut self.inner, names)
+    }
+
+    /// Draws `shown` in the text field `name`, leaving its value alone.
+    pub fn show_in_form_field(&mut self, name: &str, shown: &str) -> MutateResult<()> {
+        form_design::show_in_field(&mut self.inner, name, shown)
     }
 
     /// The /Tabs entry of the pages that have one, keyed by page index.

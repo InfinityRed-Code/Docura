@@ -24,6 +24,11 @@ import {
   type Box, type Handle,
 } from "./formdesign-geom";
 import { disarmAllTools, findSlotFromTarget } from "./annot";
+import { allowScripts } from "./formscripts";
+import {
+  buildCalc, buildFormat, buildValidate, calcOrder, formulaScript, parseCalc, parseFormat, parseValidate, renameInCalc,
+  type CalcFunction, type CalcSpec, type FormatSpec, type ValidateSpec,
+} from "./formdesign-scripts";
 
 /** A pointer movement below this many CSS pixels is a click, not a drag. */
 const DRAG_SLOP = 3;
@@ -1077,6 +1082,240 @@ function fieldList(): HTMLElement {
   return list;
 }
 
+// ---------- Format, validation, calculation ----------
+
+/** A type chosen in a section before it has what it needs to be written
+ * (a sum without fields, an empty script), by field and section. */
+const drafts = new Map<string, string>();
+
+/** Scripts made here are the user's own: they run from now on. */
+async function setScripts(change: (x: FieldDesign) => void) {
+  await allowScripts(true);
+  await updateDesign(change);
+}
+
+/** A field got a new name: the calculations that read it follow. */
+async function renameField(f: FormFieldInfo, d: FieldDesign, name: string) {
+  if (name === f.id) return;
+  const edits = [edit(f, { ...structuredClone(d), name })];
+  for (const o of state.formFields) {
+    const script = o.design?.calculate_script;
+    if (o === f || !o.design || !script) continue;
+    const next = renameInCalc(script, f.id, name);
+    if (next !== script) edits.push(edit(o, { ...structuredClone(o.design), calculate_script: next }));
+  }
+  await commit("update_form_fields", { edits });
+}
+
+function codeArea(value: string, apply: (v: string) => void): HTMLTextAreaElement {
+  const a = document.createElement("textarea");
+  a.className = "fdCode";
+  a.rows = 4;
+  a.spellcheck = false;
+  a.value = value;
+  a.addEventListener("change", () => {
+    a.defaultValue = a.value;
+    apply(a.value);
+  });
+  return a;
+}
+
+const SEPARATORS: [number, string][] = [[2, "1.234,56"], [0, "1,234.56"], [3, "1234,56"], [1, "1234.56"]];
+const DATE_PATTERNS = ["dd.mm.yyyy", "d.m.yyyy", "dd.mm.yy", "yyyy-mm-dd", "mm/dd/yyyy", "d. mmmm yyyy", "mmm d, yyyy"];
+const TIME_PATTERNS = ["HH:MM", "HH:MM:ss", "h:MM tt", "h:MM:ss tt"];
+
+function scriptSections(f: FormFieldInfo, d: FieldDesign): HTMLElement[] {
+  const key = keyOf(f);
+  const out: HTMLElement[] = [];
+  const draft = (sec: string, type: string, apply: (() => void) | null) => {
+    if (apply) {
+      drafts.delete(`${key}:${sec}`);
+      apply();
+    } else {
+      drafts.set(`${key}:${sec}`, type);
+      renderPanel();
+    }
+  };
+
+  // What the field shows.
+  const parsedFormat = parseFormat(d.format_script, d.keystroke_script);
+  const formatType = (drafts.get(`${key}:f`) ?? parsedFormat.type) as FormatSpec["type"];
+  const writeFormat = (spec: FormatSpec) => draft("f", spec.type, () => {
+    const s = buildFormat(spec);
+    void setScripts((x) => { x.format_script = s.format; x.keystroke_script = s.keystroke; });
+  });
+  const startFormat: Record<string, FormatSpec> = {
+    none: { type: "none" },
+    number: { type: "number", dec: 2, sep: 2, neg: 0, currency: "", prepend: false },
+    percent: { type: "percent", dec: 0, sep: 2 },
+    date: { type: "date", pattern: "dd.mm.yyyy" },
+    time: { type: "time", pattern: "HH:MM" },
+    mask: { type: "mask", mask: "99999" },
+  };
+  const formatRows: (Row | null | false)[] = [
+    row(t("fd.fmt.type"), select<string>(formatType, [
+      ["none", t("fd.fmt.none")], ["number", t("fd.fmt.number")], ["percent", t("fd.fmt.percent")], ["date", t("fd.fmt.date")],
+      ["time", t("fd.fmt.time")], ["mask", t("fd.fmt.mask")], ["custom", t("fd.script.custom")],
+    ], (v) => (v === "custom" ? draft("f", "custom", null) : writeFormat(startFormat[v])))),
+  ];
+  const fmt = parsedFormat;
+  if (formatType === "number" && fmt.type === "number") {
+    formatRows.push(
+      row(t("fd.fmt.decimals"), numberInput(fmt.dec, (v) => writeFormat({ ...fmt, dec: Math.min(Math.round(v), 10) }))),
+      row(t("fd.fmt.separators"), select(fmt.sep, SEPARATORS, (v) => writeFormat({ ...fmt, sep: v }))),
+      row(t("fd.fmt.currency"), textInput(fmt.currency, (v) => writeFormat({ ...fmt, currency: v }))),
+      check(t("fd.fmt.currencyFirst"), fmt.prepend, (v) => writeFormat({ ...fmt, prepend: v })),
+      row(t("fd.fmt.negative"), select(fmt.neg === 2 || fmt.neg === 3 ? 2 : 0, [[0, "-1.234"], [2, "(1.234)"]], (v) => writeFormat({ ...fmt, neg: v }))),
+    );
+  } else if (formatType === "percent" && fmt.type === "percent") {
+    formatRows.push(
+      row(t("fd.fmt.decimals"), numberInput(fmt.dec, (v) => writeFormat({ ...fmt, dec: Math.min(Math.round(v), 10) }))),
+      row(t("fd.fmt.separators"), select(fmt.sep, SEPARATORS, (v) => writeFormat({ ...fmt, sep: v }))),
+    );
+  } else if ((formatType === "date" && fmt.type === "date") || (formatType === "time" && fmt.type === "time")) {
+    const patterns = fmt.type === "date" ? DATE_PATTERNS : TIME_PATTERNS;
+    const items = (patterns.includes(fmt.pattern) ? patterns : [fmt.pattern, ...patterns]).map((p) => [p, p] as [string, string]);
+    formatRows.push(row(t("fd.fmt.pattern"), select(fmt.pattern, items, (v) => writeFormat({ ...fmt, pattern: v }))));
+  } else if (formatType === "mask" && fmt.type === "mask") {
+    formatRows.push(row(t("fd.fmt.maskText"), textInput(fmt.mask, (v) => writeFormat(v.trim() ? { type: "mask", mask: v.trim() } : { type: "none" }))));
+    const note = document.createElement("p");
+    note.className = "fdNote";
+    note.textContent = t("fd.fmt.maskHint");
+    formatRows.push(note);
+  } else if (formatType === "custom") {
+    formatRows.push(
+      stack(t("fd.script.format"), codeArea(d.format_script, (v) => draft("f", "custom", () => void setScripts((x) => { x.format_script = v; })))),
+      stack(t("fd.script.keystroke"), codeArea(d.keystroke_script, (v) => draft("f", "custom", () => void setScripts((x) => { x.keystroke_script = v; })))),
+    );
+  }
+  out.push(section(t("fd.sec.format"), formatRows));
+
+  // Which values it takes.
+  const parsedCheck = parseValidate(d.validate_script);
+  const checkType = (drafts.get(`${key}:v`) ?? parsedCheck.type) as ValidateSpec["type"];
+  const writeCheck = (spec: ValidateSpec) => {
+    const script = buildValidate(spec);
+    // A range without bounds is nothing yet: keep the rows open.
+    if (spec.type === "range" && !script) draft("v", "range", null);
+    else draft("v", spec.type, () => void setScripts((x) => { x.validate_script = script; }));
+  };
+  const bound = (v: string): number | null => {
+    const n = Number(v.trim().replace(",", "."));
+    return v.trim() === "" || !Number.isFinite(n) ? null : n;
+  };
+  const range = parsedCheck.type === "range" ? parsedCheck : { type: "range" as const, min: null, max: null };
+  const checkRows: (Row | null | false)[] = [
+    row(t("fd.check.type"), select<string>(checkType, [["none", t("fd.check.none")], ["range", t("fd.check.range")], ["custom", t("fd.script.custom")]],
+      (v) => (v === "none" ? writeCheck({ type: "none" }) : draft("v", v, null)))),
+  ];
+  if (checkType === "range") {
+    checkRows.push(
+      row(t("fd.check.min"), textInput(range.min === null ? "" : String(range.min), (v) => writeCheck({ ...range, min: bound(v) }))),
+      row(t("fd.check.max"), textInput(range.max === null ? "" : String(range.max), (v) => writeCheck({ ...range, max: bound(v) }))),
+    );
+  } else if (checkType === "custom") {
+    checkRows.push(stack(t("fd.script.validate"), codeArea(d.validate_script, (v) => draft("v", "custom", () => void setScripts((x) => { x.validate_script = v; })))));
+  }
+  out.push(section(t("fd.sec.check"), checkRows));
+
+  // Where its value comes from.
+  const names = [...new Set(state.formFields.map((x) => x.id))].filter((n) => n !== f.id);
+  const parsedCalc = parseCalc(d.calculate_script);
+  const calcType = (drafts.get(`${key}:c`) ?? parsedCalc.type) as CalcSpec["type"];
+  const writeCalc = (spec: CalcSpec) => {
+    const script = buildCalc(spec, names);
+    if (spec.type !== "none" && !script) {
+      draft("c", spec.type, null);
+      return;
+    }
+    draft("c", spec.type, () => void setScripts((x) => {
+      // A calculated field is not typed into, unless the user says so.
+      if (!x.calculate_script && script) x.readonly = true;
+      x.calculate_script = script;
+    }));
+  };
+  const simple = ["sum", "product", "average", "min", "max"] as CalcFunction[];
+  const chosen = "fields" in parsedCalc ? parsedCalc.fields : [];
+  const calcRows: (Row | null | false)[] = [
+    row(t("fd.calc.type"), select<string>(calcType, [
+      ["none", t("fd.calc.none")], ...simple.map((k) => [k, t(`fd.calc.${k}`)] as [string, string]), ["formula", t("fd.calc.formula")], ["custom", t("fd.script.custom")],
+    ], (v) => {
+      if (v === "none") writeCalc({ type: "none" });
+      else if ((simple as string[]).includes(v)) writeCalc({ type: v as CalcFunction, fields: chosen });
+      else draft("c", v, null);
+    })),
+  ];
+  if ((simple as string[]).includes(calcType)) {
+    const pick = document.createElement("div");
+    pick.className = "fdPick";
+    for (const n of names) {
+      pick.appendChild(check(n, chosen.includes(n), (on) => writeCalc({ type: calcType as CalcFunction, fields: on ? [...chosen, n] : chosen.filter((c) => c !== n) })));
+    }
+    if (!names.length) pick.textContent = t("fd.calc.noFields");
+    calcRows.push(stack(t("fd.calc.fields"), pick));
+  } else if (calcType === "formula") {
+    calcRows.push(stack(t("fd.calc.formulaText"), textInput(parsedCalc.type === "formula" ? parsedCalc.formula : "", (v) => {
+      const r = formulaScript(v, names);
+      if ("error" in r && r.error !== "empty") {
+        setStatus(r.error === "unknown" ? t("fd.calc.unknown", { name: r.name ?? "" }) : t("fd.calc.syntax"));
+        return;
+      }
+      writeCalc("error" in r ? { type: "none" } : { type: "formula", formula: v });
+    })));
+    const note = document.createElement("p");
+    note.className = "fdNote";
+    note.textContent = t("fd.calc.formulaHint");
+    calcRows.push(note);
+  } else if (calcType === "custom") {
+    calcRows.push(stack(t("fd.script.calculate"), codeArea(d.calculate_script, (v) => draft("c", "custom", () => void setScripts((x) => {
+      if (!x.calculate_script && v.trim()) x.readonly = true;
+      x.calculate_script = v;
+    })))));
+  }
+  out.push(section(t("fd.sec.calc"), calcRows));
+
+  // The order of all calculations of the form.
+  const calculated = [...new Map(state.formFields.filter((x) => x.design?.calculate_script).map((x) => [x.id, x])).values()]
+    .sort((a, b) => (a.design?.calc_index ?? 1e9) - (b.design?.calc_index ?? 1e9));
+  if (calculated.length > 1) {
+    const order = calculated.map((x) => x.id);
+    const write = (next: string[]) => void commit("set_form_calc_order", { names: next });
+    const rows: Row[] = calculated.map((x, i) => {
+      const r = document.createElement("div");
+      r.className = "fdTabRow";
+      r.classList.toggle("selected", x.id === f.id);
+      const name = document.createElement("span");
+      name.textContent = `${i + 1}. ${x.id}`;
+      const btn = (text: string, tip: string, to: number, off: boolean) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = text;
+        b.title = tip;
+        b.disabled = off;
+        b.addEventListener("click", () => {
+          const next = order.filter((n) => n !== x.id);
+          next.splice(to, 0, x.id);
+          write(next);
+        });
+        return b;
+      };
+      r.append(name, btn("↑", t("fd.tab.up"), i - 1, i === 0), btn("↓", t("fd.tab.down"), i + 1, i === order.length - 1));
+      return r;
+    });
+    const auto = document.createElement("button");
+    auto.type = "button";
+    auto.className = "fdWide";
+    auto.textContent = t("fd.calc.autoOrder");
+    auto.addEventListener("click", () => {
+      const r = calcOrder(calculated.map((x) => ({ name: x.id, script: x.design?.calculate_script ?? "" })));
+      if (r.cycle) setStatus(t("fd.calc.cycle", { name: r.cycle }));
+      if (r.order.join("\n") !== order.join("\n")) write(r.order);
+    });
+    out.push(section(t("fd.sec.calcOrder"), [...rows, auto]));
+  }
+  return out;
+}
+
 function properties(f: FormFieldInfo): HTMLElement[] {
   const d = designOf(f);
   const set = (change: (x: FieldDesign) => void) => void updateDesign(change);
@@ -1096,7 +1335,7 @@ function properties(f: FormFieldInfo): HTMLElement[] {
         renderPanel();
         return;
       }
-      set((x) => { x.name = v.trim(); });
+      void renameField(f, d, v.trim());
     })),
     row(t("fd.tooltip"), textInput(d.tooltip, (v) => set((x) => { x.tooltip = v; }))),
     row(t("fd.visibility"), select(d.visibility, [
@@ -1136,6 +1375,8 @@ function properties(f: FormFieldInfo): HTMLElement[] {
   } else if (kind === "pushbutton") {
     out.push(section(t("fd.sec.value"), [row(t("fd.caption"), textInput(d.caption, (v) => set((x) => { x.caption = v; })))]));
   }
+
+  if (isText) out.push(...scriptSections(f, d));
 
   out.push(section(t("fd.sec.look"), [
     hasText && row(t("fd.font"), select(d.font_family, [["Helv", "Helvetica"], ["Times", "Times"], ["Cour", "Courier"]], (v) => set((x) => { x.font_family = v; }))),

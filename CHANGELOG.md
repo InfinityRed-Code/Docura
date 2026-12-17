@@ -11,6 +11,65 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.15.0] — 2026-12-17
+
+Form designer, part 3: formats, validation and calculations (#74).
+
+For users, in short:
+- **Forms calculate (#74)**: fill in a form with sums, formulas, number or
+  date formats and value checks, and Docura does what the form says: totals
+  update, an amount shows as "79,96 €", a value outside its range is
+  refused with a message. This works for forms from other programs as well.
+  Until now such forms were shown as they were saved.
+- **Build that yourself (#74)**: in "Form design", a text field has three
+  new sections. *Format*: number (decimals, separators, currency), percent,
+  date, time, or a mask such as 99999. *Validation*: a number between two
+  bounds. *Calculation*: the sum, product, average, smallest or largest of
+  fields you tick, or a formula with field names such as
+  `menge * preis * (1 + mwst / 100)`. Calculated fields are locked, the
+  order of the calculations can be set or worked out from what reads what.
+  A script of your own is possible in each section.
+- **You decide whether scripts run**: a form's scripts run shut off from
+  your files, the network and the app. Docura asks once per document;
+  Settings → "Form scripts" changes that to always or never. Forms you
+  build yourself run without asking.
+
+### Added
+- **Script engine `pdf_formjs` (#74).** The JavaScript of form fields runs
+  in an embedded interpreter (`boa`) with no host functions: no file
+  system, no network, no process. Loops and recursion are bounded, so a
+  script that never ends is stopped. Provided is the part of the Acrobat
+  forms API that forms use: `this.getField()` and the field object
+  (`value`, `valueAsString`, `readonly`, `required`, `display`,
+  `getArray()`, items of a choice), `event` (`value`, `rc`, `target`,
+  `willCommit`), `util.printd/printf/scand`, `app.alert`,
+  `console.println`, and the `AF…` functions: `AFNumber_Format/Keystroke`,
+  `AFPercent_Format/Keystroke`, `AFDate_Format(Ex)/Keystroke(Ex)`,
+  `AFTime_Format(Ex)/Keystroke(Ex)`, `AFSpecial_Format/Keystroke(Ex)`,
+  `AFRange_Validate`, `AFSimple_Calculate`, `AFMakeNumber`.
+- **Filling in runs the form's scripts.** A committed value goes through
+  the field's keystroke and validate scripts (either may refuse it), then
+  every calculation runs in the form's order (`/AcroForm /CO`), then the
+  changed fields with a format are drawn formatted (the value itself stays
+  plain). "Reset" recalculates. Messages of the standard checks are shown
+  in the language of the interface.
+- **Format, validation and calculation in the form designer (#74)**,
+  written as the calls Acrobat writes (`AFNumber_Format`,
+  `AFDate_FormatEx`, `AFRange_Validate`, `AFSimple_Calculate`, the
+  simplified field notation of a formula) and read back from them; other
+  scripts show as "own script" and can be edited as text. Renaming a field
+  updates the calculations that read it. `FieldDesign` carries the four
+  scripts and the field's place in the order of calculations; command
+  `set_form_calc_order`.
+- **Setting "Form scripts"**: ask for each document (default), always,
+  never.
+
+Not yet part of this (planned in #74): scripts of buttons and of the
+document (actions), show/hide rules (a script that hides a field is run,
+but the change is not applied), a custom message for a range check, a
+script console. The engine has no memory limit. Month and day names in
+dates are English. Not compared with Adobe Acrobat yet.
+
 ## [1.14.0] — 2026-12-17
 
 Form designer, part 2: arranging fields and the tab order (#74).

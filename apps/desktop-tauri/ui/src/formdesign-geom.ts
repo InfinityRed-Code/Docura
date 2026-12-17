@@ -131,6 +131,7 @@ export function defaultDesign(kind: FormFieldKind, name: string): FieldDesign {
     text_color: [0, 0, 0], align: 0,
     border_color: [0, 0, 0], fill_color: kind === "pushbutton" ? [0.9, 0.9, 0.9] : box ? [1, 1, 1] : null,
     border_width: 1, border_style: "solid", turns: 0,
+    format_script: "", keystroke_script: "", validate_script: "", calculate_script: "",
   };
 }
 
