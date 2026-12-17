@@ -41,6 +41,9 @@ For users, in short:
   editable drop-down; the label of a button): the first character replaces
   the content, a second click, Enter or F2 keeps it; Enter commits, Escape
   gives up. Space sets a selected check box or radio button.
+  The entries of a drop-down or list are edited as a list: one line per
+  entry with the text shown, "+" or Enter adds one, each can be renamed,
+  moved up or removed; the value stored in the PDF is made from the text.
   The side panel lists all fields and edits the selected one: general
   (name with dots for groups, tooltip, visibility: visible / hidden /
   visible, not printed / hidden, but printed; locked; required), value and
@@ -69,6 +72,8 @@ For users, in short:
 - **A field whose name has dots takes a value.** The fill-in code took a
   parent field for the field itself when its kids were fields and widgets
   at once (the usual layout), and reported "field not found".
+- **A drop-down or list whose entries changed offers the new entries** when
+  filling in; the control on the page kept the entries it was built with.
 - **Hidden form fields are not offered for filling in** and are skipped by
   "next field".
 

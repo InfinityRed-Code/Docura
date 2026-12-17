@@ -11,7 +11,7 @@
 // Geometry and naming live in formdesign-geom.ts (no DOM, unit-tested).
 
 import { invoke } from "@tauri-apps/api/core";
-import type { DocSnapshot, FieldDesign, FieldOption, FormFieldInfo, FormFieldKind, Slot } from "./types";
+import type { DocSnapshot, FieldDesign, FormFieldInfo, FormFieldKind, Slot } from "./types";
 import { state, callbacks } from "./state";
 import { t } from "./i18n";
 import { setStatus } from "./dom";
@@ -555,16 +555,86 @@ function syncWithTab() {
 const hex = (c: [number, number, number]) => "#" + c.map((v) => Math.round(Math.min(Math.max(v, 0), 1) * 255).toString(16).padStart(2, "0")).join("");
 const rgb = (h: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255) as [number, number, number];
 
-/** Options as text: one entry per line, `value=label` where they differ. */
-function optionsText(o: FieldOption[]): string {
-  return o.map((x) => (x.export && x.export !== x.label ? `${x.export}=${x.label}` : x.label)).join("\n");
-}
-
-function parseOptions(text: string): FieldOption[] {
-  return text.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
-    const i = l.indexOf("=");
-    return i > 0 ? { export: l.slice(0, i).trim(), label: l.slice(i + 1).trim() } : { export: l, label: l };
+/** The entries of a drop-down or list as a list to edit: one line per
+ * entry with what the user sees, "+" adds one. The value stored in the PDF
+ * is made here: the same as the shown text, and for an entry that came with
+ * a value of its own, that value is kept. */
+function optionsEditor(d: FieldDesign, apply: (change: (x: FieldDesign) => void) => Promise<void>): HTMLElement {
+  const box = document.createElement("div");
+  box.className = "fdOptions";
+  const taken = (label: string, except = -1) => d.options.some((o, i) => i !== except && (o.label === label || o.export === label));
+  d.options.forEach((o, i) => {
+    const line = document.createElement("div");
+    line.className = "fdOption";
+    const input = textInput(o.label, (v) => {
+      const label = v.trim();
+      if (label === o.label) return;
+      if (label && taken(label, i)) {
+        setStatus(t("fd.optionDup"));
+        renderPanel();
+        return;
+      }
+      void apply((x) => {
+        const old = x.options[i];
+        if (!old) return;
+        if (!label) x.options.splice(i, 1);
+        else x.options[i] = { export: old.export === old.label ? label : old.export, label };
+        const now = label ? x.options[i].export : "";
+        if (x.value === old.export) x.value = now;
+        if (x.default_value === old.export) x.default_value = now;
+      });
+    });
+    const up = document.createElement("button");
+    up.type = "button";
+    up.textContent = "↑";
+    up.title = t("fd.optionUp");
+    up.disabled = i === 0;
+    up.addEventListener("click", () => void apply((x) => { [x.options[i - 1], x.options[i]] = [x.options[i], x.options[i - 1]]; }));
+    const del = document.createElement("button");
+    del.type = "button";
+    del.textContent = "✕";
+    del.title = t("fd.optionRemove");
+    del.addEventListener("click", () => void apply((x) => {
+      const [gone] = x.options.splice(i, 1);
+      if (x.value === gone?.export) x.value = "";
+      if (x.default_value === gone?.export) x.default_value = "";
+    }));
+    line.append(input, up, del);
+    box.appendChild(line);
   });
+  const line = document.createElement("div");
+  line.className = "fdOption";
+  const input = document.createElement("input");
+  input.type = "text";
+  input.id = "fdNewOption";
+  input.placeholder = t("fd.optionNew");
+  const add = document.createElement("button");
+  add.type = "button";
+  add.textContent = "+";
+  add.title = t("fd.optionAdd");
+  const addNow = () => {
+    const label = input.value.trim();
+    if (!label) {
+      input.focus();
+      return;
+    }
+    if (taken(label)) {
+      setStatus(t("fd.optionDup"));
+      return;
+    }
+    input.value = "";
+    // Ready for the next entry once the list has been drawn again.
+    void apply((x) => { x.options.push({ export: label, label }); }).then(() => document.getElementById("fdNewOption")?.focus());
+  };
+  add.addEventListener("click", addNow);
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Enter") return;
+    ev.preventDefault();
+    addNow();
+  });
+  line.append(input, add);
+  box.appendChild(line);
+  return box;
 }
 
 type Row = HTMLElement;
@@ -578,11 +648,25 @@ function row(label: string, control: HTMLElement): Row {
   return r;
 }
 
+/** A row whose control is a block of its own (not inside a label). */
+function stack(label: string, control: HTMLElement): Row {
+  const r = document.createElement("div");
+  r.className = "fdStack";
+  const s = document.createElement("span");
+  s.textContent = label;
+  r.append(s, control);
+  return r;
+}
+
 function textInput(value: string, apply: (v: string) => void, type = "text"): HTMLInputElement {
   const i = document.createElement("input");
   i.type = type;
   i.value = value;
-  i.addEventListener("change", () => apply(i.value));
+  i.addEventListener("change", () => {
+    // Taken over: no longer something the user is still typing.
+    i.defaultValue = i.value;
+    apply(i.value);
+  });
   return i;
 }
 
@@ -732,18 +816,9 @@ function properties(f: FormFieldInfo): HTMLElement[] {
       check(t("fd.comb"), d.comb, (v) => set((x) => { x.comb = v; })),
     ]));
   } else if (isChoice) {
-    const area = document.createElement("textarea");
-    area.rows = 5;
-    area.value = optionsText(d.options);
-    area.placeholder = t("fd.optionsHint");
-    area.addEventListener("change", () => set((x) => {
-      x.options = parseOptions(area.value);
-      if (!x.options.some((o) => o.export === x.value)) x.value = "";
-      if (!x.options.some((o) => o.export === x.default_value)) x.default_value = "";
-    }));
     const entries: [string, string][] = [["", t("fd.none")], ...d.options.map((o) => [o.export, o.label] as [string, string])];
     out.push(section(t("fd.sec.value"), [
-      row(t("fd.options"), area),
+      stack(t("fd.options"), optionsEditor(d, updateDesign)),
       row(t("fd.value"), select(d.value, entries, (v) => set((x) => { x.value = v; }))),
       row(t("fd.default"), select(d.default_value, entries, (v) => set((x) => { x.default_value = v; }))),
       kind === "combobox" && check(t("fd.editable"), d.editable, (v) => set((x) => { x.editable = v; })),
@@ -798,7 +873,11 @@ function renderPanel() {
   const body = document.getElementById("formDesignBody");
   if (!body || !fd.on) return;
   // Keep what the user is typing when a refresh comes in between.
-  if (body.contains(document.activeElement) && document.activeElement?.matches("input[type=text], textarea")) return;
+  const typing = document.activeElement as HTMLInputElement | null;
+  if (typing && body.contains(typing) && typing.matches("input[type=text], input[type=number], textarea") && typing.value !== typing.defaultValue) return;
+  // The line for a new entry keeps the caret, so entries can be typed one
+  // after the other.
+  const adding = typing?.id === "fdNewOption";
   const scroll = body.scrollTop;
   body.replaceChildren();
   const fields = selectedFields();
@@ -819,6 +898,7 @@ function renderPanel() {
   listTitle.textContent = t("fd.fields", { n: state.formFields.length });
   body.append(listTitle, fieldList());
   body.scrollTop = scroll;
+  if (adding) document.getElementById("fdNewOption")?.focus();
 }
 
 // ---------- Wiring ----------

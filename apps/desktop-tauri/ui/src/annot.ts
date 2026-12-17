@@ -1177,6 +1177,12 @@ function renderFormFor(pageIdx: number) {
     const key = fieldKey(f);
     seen.add(key);
     let wrap = existing.get(key);
+    // The form designer changed what the control is made of (entries of a
+    // list, one line or several): build it again.
+    if (wrap && wrap.dataset.shape !== fieldShape(f) && !wrap.contains(document.activeElement)) {
+      wrap.remove();
+      wrap = undefined;
+    }
     if (!wrap) {
       wrap = buildFormFieldWrap(f);
       slot.formLayer.appendChild(wrap);
@@ -1190,6 +1196,11 @@ function renderFormFor(pageIdx: number) {
     if (!seen.has(key)) w.remove();
   }
   callbacks.renderFormDesignFor(pageIdx);
+}
+
+/** What decides which control a field gets and what it offers. */
+function fieldShape(f: FormFieldInfo): string {
+  return JSON.stringify([f.kind, f.multiline ?? false, f.design?.password ?? false, f.options ?? []]);
 }
 
 /** Hidden on screen (form designer: "hidden" or "print only"). */
@@ -1229,6 +1240,7 @@ function buildFormFieldWrap(f: FormFieldInfo): HTMLElement {
   wrap.className = "formField";
   wrap.dataset.fieldId = f.id;
   wrap.dataset.fieldKey = fieldKey(f);
+  wrap.dataset.shape = fieldShape(f);
   wrap.dataset.kind = f.kind;
   if (f.readonly) wrap.classList.add("readonly");
   if (f.required) wrap.classList.add("required");

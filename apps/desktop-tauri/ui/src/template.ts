@@ -1515,6 +1515,14 @@ export const CSS = `
   .fdRow input[type=text], .fdRow input[type=number], .fdRow select, .fdRow textarea { width:100%; box-sizing:border-box; background:var(--bg); color:var(--text);
     border:1px solid var(--border-2); border-radius:4px; padding:0.15rem 0.3rem; font: inherit; }
   .fdRow textarea { resize:vertical; }
+  .fdStack { margin:0.3rem 0; }
+  .fdStack > span { display:block; margin-bottom:0.2rem; }
+  .fdOptions { display:flex; flex-direction:column; gap:0.2rem; }
+  .fdOption { display:flex; gap:0.2rem; }
+  .fdOption input { flex:1; min-width:0; background:var(--bg); color:var(--text); border:1px solid var(--border-2); border-radius:4px; padding:0.15rem 0.3rem; font:inherit; }
+  .fdOption button { width:1.6rem; flex:none; background:var(--bg); color:var(--text); border:1px solid var(--border-2); border-radius:4px; cursor:pointer; font:inherit; padding:0; }
+  .fdOption button:hover:not(:disabled) { background:var(--hover); }
+  .fdOption button:disabled { opacity:0.4; cursor:default; }
   .fdCheck { display:flex; gap:0.4rem; align-items:center; margin:0.22rem 0; }
   .fdColor { display:flex; gap:0.4rem; align-items:center; }
   .fdColor input[type=color] { width:2.4rem; height:1.5rem; padding:0; border:1px solid var(--border-2); background:none; }
