@@ -133,3 +133,124 @@ export function defaultDesign(kind: FormFieldKind, name: string): FieldDesign {
     border_width: 1, border_style: "solid", turns: 0,
   };
 }
+
+// ---------- Arranging (part 2 of #74) ----------
+
+export type Align = "left" | "hcenter" | "right" | "top" | "vcenter" | "bottom";
+
+/** The smallest box around `boxes`. */
+export function unionBox(boxes: Box[]): Box {
+  const x = Math.min(...boxes.map((b) => b.x)), y = Math.min(...boxes.map((b) => b.y));
+  return { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y };
+}
+
+/** Lines the boxes up on an edge or the middle of the box around them. */
+export function alignBoxes(boxes: Box[], how: Align): Box[] {
+  if (boxes.length < 2) return boxes.map((b) => ({ ...b }));
+  const u = unionBox(boxes);
+  return boxes.map((b) => {
+    switch (how) {
+      case "left": return { ...b, x: u.x };
+      case "hcenter": return { ...b, x: u.x + (u.w - b.w) / 2 };
+      case "right": return { ...b, x: u.x + u.w - b.w };
+      case "top": return { ...b, y: u.y };
+      case "vcenter": return { ...b, y: u.y + (u.h - b.h) / 2 };
+      case "bottom": return { ...b, y: u.y + u.h - b.h };
+    }
+  });
+}
+
+/** Gives every box the width or height of the largest. */
+export function sameSize(boxes: Box[], side: "width" | "height", page: { w: number; h: number }): Box[] {
+  if (boxes.length < 2) return boxes.map((b) => ({ ...b }));
+  const k = side === "width" ? "w" : "h";
+  const most = Math.max(...boxes.map((b) => b[k]));
+  return boxes.map((b) => clampBox({ ...b, [k]: most }, page));
+}
+
+/** Equal gaps between the boxes along an axis; the outer two stay. */
+export function distributeBoxes(boxes: Box[], axis: "h" | "v"): Box[] {
+  if (boxes.length < 3) return boxes.map((b) => ({ ...b }));
+  const pos = axis === "h" ? "x" : "y", len = axis === "h" ? "w" : "h";
+  const order = boxes.map((_, i) => i).sort((a, b) => boxes[a][pos] - boxes[b][pos] || a - b);
+  const first = boxes[order[0]], last = boxes[order[order.length - 1]];
+  const free = last[pos] + last[len] - first[pos] - boxes.reduce((s, b) => s + b[len], 0);
+  const gap = free / (boxes.length - 1);
+  const out = boxes.map((b) => ({ ...b }));
+  let at = first[pos];
+  for (const i of order) {
+    out[i][pos] = at;
+    at += boxes[i][len] + gap;
+  }
+  return out;
+}
+
+/** Boxes that `area` touches (rubber-band selection). */
+export function boxesIn(area: Box, boxes: Box[]): number[] {
+  return boxes.flatMap((b, i) => (b.x < area.x + area.w && b.x + b.w > area.x && b.y < area.y + area.h && b.y + b.h > area.y ? [i] : []));
+}
+
+export type Snap = { dx: number; dy: number; guideX: number | null; guideY: number | null };
+
+/** A move of `boxes` by (dx, dy) that catches on what is near: an edge or
+ * the middle of another field or of the page (a guide line shows where),
+ * else the grid when `grid` > 0. `tol` is how near, in points. */
+export function snapMove(boxes: Box[], others: Box[], dx: number, dy: number, page: { w: number; h: number }, grid: number, tol: number): Snap {
+  const u = unionBox(boxes);
+  const axis = (pos: "x" | "y", len: "w" | "h", d: number, size: number): { d: number; guide: number | null } => {
+    const lines = [0, size / 2, size, ...others.flatMap((o) => [o[pos], o[pos] + o[len] / 2, o[pos] + o[len]])];
+    let best: { d: number; guide: number | null } = { d, guide: null };
+    let nearest = tol;
+    for (const part of [0, u[len] / 2, u[len]]) {
+      const at = u[pos] + d + part;
+      for (const line of lines) {
+        const off = Math.abs(line - at);
+        if (off < nearest) {
+          nearest = off;
+          best = { d: line - part - u[pos], guide: line };
+        }
+      }
+    }
+    if (best.guide === null && grid > 0) best = { d: Math.round((u[pos] + d) / grid) * grid - u[pos], guide: null };
+    return best;
+  };
+  const x = axis("x", "w", dx, page.w), y = axis("y", "h", dy, page.h);
+  return { dx: x.d, dy: y.d, guideX: x.guide, guideY: y.guide };
+}
+
+/** The order in which Tab walks through boxes: row by row (left to right,
+ * then down) or column by column (top to bottom, then right). Boxes whose
+ * middle lies within the first box of a row (column) belong to it. */
+export function tabSort(boxes: Box[], mode: "rows" | "columns"): number[] {
+  const main = mode === "rows" ? "y" : "x", mainLen = mode === "rows" ? "h" : "w", cross = mode === "rows" ? "x" : "y";
+  const left = boxes.map((_, i) => i).sort((a, b) => boxes[a][main] - boxes[b][main] || boxes[a][cross] - boxes[b][cross] || a - b);
+  const out: number[] = [];
+  while (left.length) {
+    const head = boxes[left[0]];
+    const line = left.filter((i) => {
+      const mid = boxes[i][main] + boxes[i][mainLen] / 2;
+      return i === left[0] || (mid >= head[main] && mid <= head[main] + head[mainLen]);
+    });
+    line.sort((a, b) => boxes[a][cross] - boxes[b][cross] || a - b);
+    out.push(...line);
+    for (const i of line) left.splice(left.indexOf(i), 1);
+  }
+  return out;
+}
+
+/** Fields in the order Tab walks through them: page by page, and on a page
+ * as its /Tabs says, by rows ("R") or columns ("C"), else in the order of
+ * the page's annotations. */
+export function fieldTabOrder<T extends { page: number; annot_index?: number; rect_pt: RectPt; page_tabs?: string | null }>(fields: T[]): T[] {
+  const pages = new Map<number, T[]>();
+  for (const f of fields) pages.set(f.page, [...(pages.get(f.page) ?? []), f]);
+  return [...pages.keys()].sort((a, b) => a - b).flatMap((p) => {
+    const list = pages.get(p)!;
+    const mode = list[0].page_tabs;
+    if (mode === "R" || mode === "C") {
+      const boxes = list.map((f) => ({ x: f.rect_pt.x0, y: f.rect_pt.y0, w: f.rect_pt.x1 - f.rect_pt.x0, h: f.rect_pt.y1 - f.rect_pt.y0 }));
+      return tabSort(boxes, mode === "R" ? "rows" : "columns").map((i) => list[i]);
+    }
+    return [...list].sort((a, b) => (a.annot_index ?? 0) - (b.annot_index ?? 0));
+  });
+}

@@ -96,6 +96,7 @@ const RULES: Rule[] = [
   { re: /^(?:parse: )?FIELD_TOO_SMALL$/, key: "err.fieldTooSmall" },
   { re: /^(?:parse: )?FIELD_KIND_FIXED$/, key: "err.fieldKindFixed" },
   { re: /^(?:parse: )?FIELD_NOT_FOUND$/, key: "err.fieldNotFound" },
+  { re: /^(?:parse: )?TAB_ORDER_INVALID$/, key: "err.tabOrderInvalid" },
   { re: /^(?:parse: )?FIELD_KIND_UNSUPPORTED$/, key: "err.fieldKindUnsupported" },
 ];
 

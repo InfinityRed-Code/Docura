@@ -214,11 +214,33 @@ export function buildHtml(): string {
       <div data-ribbon="forms" class="ribbonGroup">
         <div class="groupBody">
           <button class="cmd" id="fdDeleteBtn" title="${t("tip.fdDelete")}"><i data-lucide="trash-2"></i><span>${t("lbl.fdDelete")}</span></button>
+          <button class="cmd" id="fdAllPagesBtn" title="${t("tip.fdAllPages")}"><i data-lucide="files"></i><span>${t("lbl.fdAllPages")}</span></button>
         </div>
         <div class="groupLabel">${t("grp.fdSelection")}</div>
       </div>
-      <div data-ribbon="forms" class="ribbonGroup ribbonHint">
-        <div class="groupBody"><span class="fdHint">${t("fd.hint")}</span></div>
+      <div data-ribbon="forms" class="ribbonGroup">
+        <div class="groupBody">
+          <div class="fdArrange">
+            <button class="fdArr" data-arr="left" title="${t("tip.fdArr.left")}"><i data-lucide="align-start-vertical"></i></button>
+            <button class="fdArr" data-arr="hcenter" title="${t("tip.fdArr.hcenter")}"><i data-lucide="align-center-vertical"></i></button>
+            <button class="fdArr" data-arr="right" title="${t("tip.fdArr.right")}"><i data-lucide="align-end-vertical"></i></button>
+            <button class="fdArr" data-arr="width" title="${t("tip.fdArr.width")}"><i data-lucide="move-horizontal"></i></button>
+            <button class="fdArr" data-arr="disth" title="${t("tip.fdArr.disth")}"><i data-lucide="align-horizontal-space-between"></i></button>
+            <button class="fdArr" data-arr="top" title="${t("tip.fdArr.top")}"><i data-lucide="align-start-horizontal"></i></button>
+            <button class="fdArr" data-arr="vcenter" title="${t("tip.fdArr.vcenter")}"><i data-lucide="align-center-horizontal"></i></button>
+            <button class="fdArr" data-arr="bottom" title="${t("tip.fdArr.bottom")}"><i data-lucide="align-end-horizontal"></i></button>
+            <button class="fdArr" data-arr="height" title="${t("tip.fdArr.height")}"><i data-lucide="move-vertical"></i></button>
+            <button class="fdArr" data-arr="distv" title="${t("tip.fdArr.distv")}"><i data-lucide="align-vertical-space-between"></i></button>
+          </div>
+          <button class="cmd" id="fdGridBtn" title="${t("tip.fdGrid")}"><i data-lucide="grid-3x3"></i><span>${t("lbl.fdGrid")}</span></button>
+        </div>
+        <div class="groupLabel">${t("grp.fdArrange")}</div>
+      </div>
+      <div data-ribbon="forms" class="ribbonGroup">
+        <div class="groupBody">
+          <button class="cmd" id="fdTabBtn" title="${t("tip.fdTab")}"><i data-lucide="list-ordered"></i><span>${t("lbl.fdTab")}</span></button>
+        </div>
+        <div class="groupLabel">${t("grp.fdOrder")}</div>
       </div>
       <div data-ribbon="sign" class="ribbonGroup">
         <div class="groupBody">
@@ -1530,7 +1552,28 @@ export const CSS = `
   .fdListItem { text-align:left; background:none; color:var(--text); border:0; border-radius:4px; padding:0.2rem 0.35rem; cursor:pointer; font: inherit; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .fdListItem:hover { background:var(--hover); }
   .fdListItem.selected { background: rgba(74,140,255,0.25); }
-  .fdHint { max-width: 22rem; font-size:0.8rem; color:var(--text-2); align-self:center; padding:0 0.6rem; }
+  .fdArrange { display:grid; grid-template-columns: repeat(5, 1.75rem); grid-auto-rows:1.6rem; gap:2px; align-self:center; margin:0 0.3rem; }
+  .fdArr { display:flex; align-items:center; justify-content:center; background:none; color:var(--text); border:1px solid transparent; border-radius:4px; padding:0; cursor:pointer; }
+  .fdArr svg { width:16px; height:16px; }
+  .fdArr:hover:not(:disabled) { background:var(--hover); border-color:var(--border-2); }
+  .fdArr:disabled { opacity:0.35; cursor:default; }
+  body.formDesignGrid .fdLayer { background-image: linear-gradient(to right, rgba(26,95,208,0.16) 1px, transparent 1px), linear-gradient(to bottom, rgba(26,95,208,0.16) 1px, transparent 1px);
+    background-size: var(--gx, 20px) var(--gy, 20px); }
+  .fdGuide { position:absolute; background:#e0338a; pointer-events:none; z-index:3; }
+  .fdGuideX { top:0; bottom:0; width:1px; }
+  .fdGuideY { left:0; right:0; height:1px; }
+  .fdBand { position:absolute; border:1px dashed #1a5fd0; background: rgba(74,140,255,0.12); pointer-events:none; }
+  .fdTabNo { position:absolute; right:-1px; top:-1px; min-width:1.1rem; padding:0 3px; font: 600 10px/1.4 system-ui, sans-serif; text-align:center; color:#fff; background:#c2410c; border-radius:0 0 0 4px; pointer-events:none; }
+  body.formDesignPick .fdBox { cursor:pointer; }
+  .fdTabRow { display:flex; gap:0.2rem; align-items:center; }
+  .fdTabRow > span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .fdTabRow.selected > span { font-weight:600; }
+  .fdTabRow button, .fdWide { background:var(--bg); color:var(--text); border:1px solid var(--border-2); border-radius:4px; cursor:pointer; font:inherit; }
+  .fdTabRow button { width:1.6rem; flex:none; padding:0; }
+  .fdTabRow button:disabled { opacity:0.4; cursor:default; }
+  .fdWide { width:100%; padding:0.25rem 0.4rem; margin:0.3rem 0; }
+  .fdWide.active { background: rgba(74,140,255,0.25); border-color:#1a5fd0; }
+  .fdNote { opacity:0.8; margin:0.3rem 0; }
   .fdEmpty { opacity:0.7; margin:0.4rem 0; }
   /* A field shows the page's own rendering of it; the overlay tints it
      (multiply keeps the text below black) and holds an editor that is

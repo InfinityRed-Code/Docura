@@ -358,7 +358,8 @@ Reihenfolge nach Nutzerbedarf sortieren, nicht streng umsetzen.
 
 ### Formular-Erstellung
 - [x] Formular-Designer, Teil 1 (#74): eigene Registerkarte „Formular gestalten“ als Bearbeitungsmodus; Textfeld, Kontrollkästchen, Optionsgruppe, Dropdown, Listenfeld, Schaltfläche, Signaturfeld anlegen, auswählen, verschieben, Größe ändern, duplizieren, löschen; Eigenschaften (Name, QuickInfo, Wert, Standardwert, Sperren, Pflicht, Sichtbarkeit, Optionen, Schrift, Farben, Rahmen, Position); Feldliste; eigene Appearance Streams [U][X: lopdf, `pdf_mutate::form_design`]
-- [ ] Formular-Designer, weitere Teile (#74): Ausrichten/Raster/Hilfslinien, Tab-Reihenfolge mit Ausnahmen, Formate/Prüfen/Berechnungen (Skript-Engine), Regeln zum Ein-/Ausblenden, Aktionen, Felder automatisch erkennen [U][X]
+- [x] Formular-Designer, Teil 2 (#74): Auswahlrahmen, Strg+A, Kopieren/Einfügen, „Auf alle Seiten“; Ausrichten, gleiche Größe, gleiche Abstände; Hilfslinien und Raster beim Verschieben; Tab-Reihenfolge je Seite (zeilenweise, spaltenweise, von Hand per Pfeil oder Anklicken), Ausfüllen folgt ihr [U][X: `set_form_tab_order`, /Tabs + Reihenfolge der /Annots]
+- [ ] Formular-Designer, weitere Teile (#74): Lineale, Tab-Ausnahmen und Sprünge, Formate/Prüfen/Berechnungen (Skript-Engine), Regeln zum Ein-/Ausblenden, Aktionen, Felder automatisch erkennen [U][X]
 - [ ] XFA-Support read-only (seltener, aber vorhanden) [X]
 
 ### Erweiterte PDF-Features

@@ -794,6 +794,18 @@ impl MutableDoc {
         form_design::delete_field(&mut self.inner, page, annot_index)
     }
 
+    /// Sets the tab order of the form fields of `page`: `order` lists the
+    /// widgets (positions in /Annots) in their new order, `tabs` is the
+    /// page's /Tabs ("R", "C", "S") or `None` for the order of /Annots.
+    pub fn set_form_tab_order(&mut self, page: u32, order: &[u32], tabs: Option<&str>) -> MutateResult<()> {
+        form_design::set_tab_order(&mut self.inner, page, order, tabs)
+    }
+
+    /// The /Tabs entry of the pages that have one, keyed by page index.
+    pub fn form_page_tabs(&self) -> std::collections::HashMap<u32, String> {
+        form_design::page_tabs(&self.inner)
+    }
+
     /// Every form field as the designer shows it, keyed by page index and
     /// position in the page's /Annots.
     pub fn form_designs(&self) -> std::collections::HashMap<(u32, u32), pdf_types::FieldDesign> {

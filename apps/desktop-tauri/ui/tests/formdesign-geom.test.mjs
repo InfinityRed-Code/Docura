@@ -78,3 +78,84 @@ test("a new field starts visible, unlocked and with a border", () => {
   assert.equal(defaultDesign("checkbox", "c").check_style, "check");
   assert.deepEqual(defaultDesign("pushbutton", "b").fill_color, [0.9, 0.9, 0.9]);
 });
+
+// ---------- Arranging ----------
+import { alignBoxes, boxesIn, distributeBoxes, sameSize, snapMove, tabSort, unionBox } from "../src/formdesign-geom.ts";
+
+const page = { w: 612, h: 792 };
+const three = [{ x: 50, y: 100, w: 100, h: 20 }, { x: 80, y: 150, w: 60, h: 30 }, { x: 200, y: 120, w: 40, h: 10 }];
+
+test("aligning keeps sizes and lines the boxes up on the box around them", () => {
+  assert.deepEqual(unionBox(three), { x: 50, y: 100, w: 190, h: 80 });
+  assert.deepEqual(alignBoxes(three, "left").map((b) => b.x), [50, 50, 50]);
+  assert.deepEqual(alignBoxes(three, "right").map((b) => b.x + b.w), [240, 240, 240]);
+  assert.deepEqual(alignBoxes(three, "hcenter").map((b) => b.x + b.w / 2), [145, 145, 145]);
+  assert.deepEqual(alignBoxes(three, "top").map((b) => b.y), [100, 100, 100]);
+  assert.deepEqual(alignBoxes(three, "bottom").map((b) => b.y + b.h), [180, 180, 180]);
+  assert.deepEqual(alignBoxes(three, "vcenter").map((b) => b.y + b.h / 2), [140, 140, 140]);
+  for (const how of ["left", "hcenter", "right", "top", "vcenter", "bottom"]) {
+    assert.deepEqual(alignBoxes(three, how).map((b) => [b.w, b.h]), three.map((b) => [b.w, b.h]));
+  }
+  // One box alone has nothing to line up with.
+  assert.deepEqual(alignBoxes([three[0]], "right"), [three[0]]);
+});
+
+test("same size takes the largest, distributing makes the gaps equal", () => {
+  assert.deepEqual(sameSize(three, "width", page).map((b) => b.w), [100, 100, 100]);
+  assert.deepEqual(sameSize(three, "height", page).map((b) => b.h), [30, 30, 30]);
+  const h = distributeBoxes(three, "h");
+  // Outer boxes stay; the gaps are (190 - 200) / 2 = -5 each (they overlap).
+  assert.deepEqual([h[0].x, h[2].x], [50, 200]);
+  assert.equal(h[1].x - (h[0].x + h[0].w), h[2].x - (h[1].x + h[1].w));
+  const v = distributeBoxes(three, "v");
+  // By position: box 0 (y 100), box 2 (y 120), box 1 (y 150).
+  assert.deepEqual([v[0].y, v[1].y], [100, 150]);
+  assert.equal(v[2].y - (v[0].y + v[0].h), v[1].y - (v[2].y + v[2].h));
+  assert.deepEqual(distributeBoxes(three.slice(0, 2), "h"), three.slice(0, 2));
+});
+
+test("the rubber band takes every box it touches", () => {
+  assert.deepEqual(boxesIn({ x: 0, y: 0, w: 60, h: 110 }, three), [0]);
+  assert.deepEqual(boxesIn({ x: 70, y: 110, w: 140, h: 50 }, three), [0, 1, 2]);
+  assert.deepEqual(boxesIn({ x: 300, y: 300, w: 10, h: 10 }, three), []);
+});
+
+test("a move catches on other fields, the page middle and the grid", () => {
+  const b = [{ x: 100, y: 300, w: 80, h: 20 }];
+  const other = [{ x: 300, y: 500, w: 100, h: 20 }];
+  // Left edge 2 pt off the other field's left edge: caught, with a guide.
+  let s = snapMove(b, other, 198, 0, page, 0, 4);
+  assert.deepEqual([s.dx, s.guideX, s.dy, s.guideY], [200, 300, 0, null]);
+  // Right edge to the other's right edge.
+  s = snapMove(b, other, 221.5, 0, page, 0, 4);
+  assert.deepEqual([s.dx, s.guideX], [220, 400]);
+  // Middle of the page (306): the box middle is at 140 + dx.
+  s = snapMove(b, [], 165, 0, page, 0, 4);
+  assert.deepEqual([s.dx, s.guideX], [166, 306]);
+  // Nothing near: free, or on the grid.
+  s = snapMove(b, [], 33.3, 41.2, page, 0, 4);
+  assert.deepEqual([s.dx, s.dy, s.guideX, s.guideY], [33.3, 41.2, null, null]);
+  s = snapMove(b, [], 33.3, 41.2, page, 10, 2);
+  assert.deepEqual([s.dx, s.dy], [30, 40]);
+});
+
+test("the tab order goes row by row or column by column", () => {
+  // Two rows of two; the right box of the first row sits a little lower.
+  const grid = [{ x: 300, y: 104, w: 100, h: 20 }, { x: 50, y: 100, w: 100, h: 20 }, { x: 50, y: 200, w: 100, h: 20 }, { x: 300, y: 200, w: 100, h: 20 }];
+  assert.deepEqual(tabSort(grid, "rows"), [1, 0, 2, 3]);
+  assert.deepEqual(tabSort(grid, "columns"), [1, 2, 0, 3]);
+  assert.deepEqual(tabSort([], "rows"), []);
+});
+
+import { fieldTabOrder } from "../src/formdesign-geom.ts";
+
+test("fields are walked as the page says: annotation order, rows or columns", () => {
+  const f = (id, page, annot_index, x, y, page_tabs) => ({ id, page, annot_index, page_tabs, rect_pt: { x0: x, y0: y, x1: x + 100, y1: y + 20 } });
+  const ids = (list) => list.map((x) => x.id).join(" ");
+  // No /Tabs: the order of the annotations, page by page.
+  assert.equal(ids(fieldTabOrder([f("b", 1, 0, 0, 0), f("z", 0, 2, 50, 50), f("a", 0, 1, 300, 300)])), "a z b");
+  const page = (tabs) => [f("br", 0, 0, 300, 200, tabs), f("tl", 0, 1, 50, 100, tabs), f("bl", 0, 2, 50, 200, tabs), f("tr", 0, 3, 300, 100, tabs)];
+  assert.equal(ids(fieldTabOrder(page("R"))), "tl tr bl br");
+  assert.equal(ids(fieldTabOrder(page("C"))), "tl bl tr br");
+  assert.equal(ids(fieldTabOrder(page("S"))), "br tl bl tr");
+});

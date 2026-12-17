@@ -253,6 +253,8 @@ export interface FormFieldInfo {
   /** How the field's appearance sets its text (text and choice fields). */
   text_style?: FieldTextStyle | null;
   /** Everything the form designer shows and changes. */
+  /** /Tabs of the field's page ("R", "C", "S"); none: order of the annotations. */
+  page_tabs?: string | null;
   design?: FieldDesign | null;
 }
 

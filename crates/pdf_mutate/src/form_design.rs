@@ -916,6 +916,73 @@ pub fn delete_field(doc: &mut Document, page: u32, annot_index: u32) -> MutateRe
     Ok(())
 }
 
+/// Sets the tab order of the form fields of `page`. `order` lists the
+/// positions in /Annots of the widgets in their new order; they trade
+/// places among themselves, so every other annotation keeps its position.
+/// `tabs` is the page's /Tabs entry: "R" (rows), "C" (columns), "S"
+/// (structure), or `None` to remove it, which leaves the order of /Annots
+/// as the tab order.
+pub fn set_tab_order(doc: &mut Document, page: u32, order: &[u32], tabs: Option<&str>) -> MutateResult<()> {
+    let page_id = page_id_for(doc, page)?;
+    if !matches!(tabs, None | Some("R" | "C" | "S")) {
+        return Err(bad("TAB_ORDER_INVALID"));
+    }
+    if !order.is_empty() {
+        let pd = doc.get_dictionary(page_id).map_err(|e| bad(e.to_string()))?;
+        let (holder, mut annots) = match pd.get(b"Annots") {
+            Ok(Object::Reference(r)) => match doc.get_object(*r) {
+                Ok(Object::Array(a)) => (Some(*r), a.clone()),
+                _ => return Err(bad("FIELD_NOT_FOUND")),
+            },
+            Ok(Object::Array(a)) => (None, a.clone()),
+            _ => return Err(bad("FIELD_NOT_FOUND")),
+        };
+        let mut slots: Vec<u32> = order.to_vec();
+        slots.sort_unstable();
+        slots.dedup();
+        if slots.len() != order.len() {
+            return Err(bad("TAB_ORDER_INVALID"));
+        }
+        let mut moved = Vec::with_capacity(order.len());
+        for i in order {
+            // Only form fields take part.
+            page_widget(doc, page, *i)?;
+            moved.push(annots[*i as usize].clone());
+        }
+        for (slot, o) in slots.iter().zip(moved) {
+            annots[*slot as usize] = o;
+        }
+        match holder {
+            Some(r) => {
+                if let Ok(o) = doc.get_object_mut(r) {
+                    *o = Object::Array(annots);
+                }
+            }
+            None => doc.get_dictionary_mut(page_id).map_err(|e| bad(e.to_string()))?.set("Annots", annots),
+        }
+    }
+    let pd = doc.get_dictionary_mut(page_id).map_err(|e| bad(e.to_string()))?;
+    match tabs {
+        Some(t) => pd.set("Tabs", Object::Name(t.as_bytes().to_vec())),
+        None => {
+            pd.remove(b"Tabs");
+        }
+    }
+    Ok(())
+}
+
+/// The /Tabs entry of every page that has one, keyed by page index.
+pub fn page_tabs(doc: &Document) -> HashMap<u32, String> {
+    let mut out = HashMap::new();
+    for (page_no, page_id) in doc.get_pages() {
+        let Ok(page) = doc.get_dictionary(page_id) else { continue };
+        if let Some(t) = get(doc, page, b"Tabs").and_then(name_of) {
+            out.insert(page_no - 1, t);
+        }
+    }
+    out
+}
+
 /// Every widget of the document as the designer shows it, keyed by page
 /// index and position in the page's /Annots.
 pub fn designs(doc: &Document) -> HashMap<(u32, u32), FieldDesign> {
@@ -1261,5 +1328,37 @@ mod tests {
         assert!(children(&doc, None).is_empty());
         assert!(designs(&doc).is_empty());
         assert_eq!(code(delete_field(&mut doc, 0, 0)), "FIELD_NOT_FOUND");
+    }
+
+    #[test]
+    fn the_tab_order_moves_widgets_among_their_places_only() {
+        let mut doc = blank();
+        for (i, name) in ["a", "b", "c"].iter().enumerate() {
+            add_field(&mut doc, 0, &RectPt { x0: 72.0, y0: 72.0 + 40.0 * i as f32, x1: 200.0, y1: 92.0 + 40.0 * i as f32 }, &FieldDesign { name: (*name).into(), ..FieldDesign::default() }).unwrap();
+        }
+        // A comment between the fields keeps its place.
+        let page_id = page_id_for(&doc, 0).unwrap();
+        let note = doc.add_object(dictionary! { "Type" => "Annot", "Subtype" => "Text", "Rect" => vec![0.into(), 0.into(), 10.into(), 10.into()] });
+        let mut annots = doc.get_dictionary(page_id).unwrap().get(b"Annots").unwrap().as_array().unwrap().clone();
+        annots.insert(1, note.into());
+        doc.get_dictionary_mut(page_id).unwrap().set("Annots", annots);
+        let names = |doc: &Document| -> Vec<String> {
+            let d = designs(doc);
+            (0..4u32).map(|i| d.get(&(0, i)).map(|f| f.name.clone()).unwrap_or_else(|| "-".into())).collect()
+        };
+        assert_eq!(names(&doc), ["a", "-", "b", "c"]);
+
+        set_tab_order(&mut doc, 0, &[3, 0, 2], None).unwrap();
+        assert_eq!(names(&doc), ["c", "-", "a", "b"]);
+        assert!(page_tabs(&doc).is_empty());
+
+        set_tab_order(&mut doc, 0, &[], Some("R")).unwrap();
+        assert_eq!(page_tabs(&doc).get(&0).map(String::as_str), Some("R"));
+        assert_eq!(names(&doc), ["c", "-", "a", "b"]);
+
+        // Not a field, twice the same, an unknown mode.
+        assert!(set_tab_order(&mut doc, 0, &[1, 0], None).is_err());
+        assert!(set_tab_order(&mut doc, 0, &[0, 0], None).is_err());
+        assert!(set_tab_order(&mut doc, 0, &[], Some("X")).is_err());
     }
 }

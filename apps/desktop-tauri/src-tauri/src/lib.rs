@@ -2711,6 +2711,44 @@ async fn design_form(
     commit_mutation(state, document, pre_bytes, new_bytes).await
 }
 
+/// A field to create: where and what.
+#[derive(Debug, Clone, serde::Deserialize)]
+struct NewFormField {
+    page: u32,
+    rect: pdf_types::RectPt,
+    design: pdf_types::FieldDesign,
+}
+
+/// Creates several form fields in one undo step (paste, copy to pages).
+#[tauri::command]
+async fn add_form_fields(
+    state: tauri::State<'_, AppState>,
+    document: DocumentId,
+    fields: Vec<NewFormField>,
+) -> Result<DocSnapshot, String> {
+    design_form(state, document, "add_form_fields", move |mdoc| {
+        for f in &fields {
+            mdoc.add_form_field(f.page, &f.rect, &f.design)?;
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// Sets the tab order of the form fields of a page: the widgets in their
+/// new order and the page's /Tabs ("R", "C", "S", or none for the order of
+/// the annotations).
+#[tauri::command]
+async fn set_form_tab_order(
+    state: tauri::State<'_, AppState>,
+    document: DocumentId,
+    page: u32,
+    order: Vec<u32>,
+    tabs: Option<String>,
+) -> Result<DocSnapshot, String> {
+    design_form(state, document, "set_form_tab_order", move |mdoc| mdoc.set_form_tab_order(page, &order, tabs.as_deref())).await
+}
+
 /// Creates a form field on `page` in `rect` (form designer, #74).
 #[tauri::command]
 async fn add_form_field(
@@ -2792,7 +2830,9 @@ fn styled_form_fields(
     if let Ok(mdoc) = pdf_mutate::MutableDoc::from_bytes(&bytes) {
         let styles = mdoc.form_text_styles();
         let mut designs = mdoc.form_designs();
+        let tabs = mdoc.form_page_tabs();
         for f in &mut fields {
+            f.page_tabs = tabs.get(&f.page).cloned();
             f.text_style = styles.get(&(f.page, f.annot_index)).cloned();
             f.design = designs.remove(&(f.page, f.annot_index));
         }
@@ -4223,6 +4263,8 @@ pub fn run() {
             add_form_field,
             update_form_fields,
             delete_form_fields,
+            add_form_fields,
+            set_form_tab_order,
             set_form_field,
             reset_form,
             list_annotations,

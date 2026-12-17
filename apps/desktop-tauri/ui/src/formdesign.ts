@@ -19,7 +19,8 @@ import { applyDocSnapshot } from "./doc";
 import { effectiveRotation } from "./viewer";
 import { fieldBoxPercent, shownRect } from "./form-geom";
 import {
-  HANDLES, defaultDesign, moveBoxes, nameProblem, newFieldBox, pageRect, resizeBox, shownPage, uniqueName,
+  HANDLES, alignBoxes, boxesIn, defaultDesign, distributeBoxes, fieldTabOrder, moveBoxes, nameProblem, newFieldBox, pageRect, resizeBox, sameSize,
+  shownPage, snapMove, tabSort, uniqueName, type Align,
   type Box, type Handle,
 } from "./formdesign-geom";
 import { disarmAllTools, findSlotFromTarget } from "./annot";
@@ -28,10 +29,14 @@ import { disarmAllTools, findSlotFromTarget } from "./annot";
 const DRAG_SLOP = 3;
 /** Points per millimetre. */
 const MM = 72 / 25.4;
+/** Grid step in points (2.5 mm); every second line is drawn. */
+const GRID = 2.5 * MM;
+const GRID_KEY = "docura-fd-grid";
 
 type Drag =
   | { mode: "create"; page: number; kind: FormFieldKind; start: { x: number; y: number }; el: HTMLElement }
   | { mode: "move"; page: number; keys: string[]; boxes: Box[]; start: { x: number; y: number }; px: { x: number; y: number }; moved: boolean; now: Box[] }
+  | { mode: "band"; page: number; start: { x: number; y: number }; el: HTMLElement; add: boolean }
   | { mode: "resize"; page: number; key: string; box: Box; handle: Handle; start: { x: number; y: number }; now: Box };
 
 const fd = {
@@ -42,6 +47,15 @@ const fd = {
   drag: null as Drag | null,
   /** Name of a field just created: selected once it shows up. */
   selectByName: null as string | null,
+  /** Names to select once the fields have been read again (their places
+   * in the page change with the tab order; several are pasted at once). */
+  selectNames: null as { names: Set<string>; before: FormFieldInfo[] } | null,
+  /** Fields catch on a grid while they are moved. */
+  grid: localStorage.getItem(GRID_KEY) === "1",
+  /** The tab order is shown and edited instead of the properties. */
+  tabView: false,
+  /** Setting the tab order by clicking: the next place per page. */
+  pick: null as Map<number, number> | null,
   busy: false,
 };
 
@@ -122,7 +136,10 @@ function renderDesignFor(pageIdx: number) {
   }
   const layer = layerOf(slot, true)!;
   layer.replaceChildren();
+  layer.style.setProperty("--gx", `${((GRID * 2) / p.shown.w) * 100}%`);
+  layer.style.setProperty("--gy", `${((GRID * 2) / p.shown.h) * 100}%`);
   const single = fd.selected.size === 1;
+  const places = fd.tabView ? new Map(tabOrdered(pageIdx).map((f, i) => [keyOf(f), i + 1])) : null;
   for (const f of state.formFieldsByPage.get(pageIdx) ?? []) {
     const b = boxOf(f);
     if (!b || b.w <= 0 || b.h <= 0) continue;
@@ -139,6 +156,12 @@ function renderDesignFor(pageIdx: number) {
     label.className = "fdName";
     label.textContent = f.id;
     el.appendChild(label);
+    if (places?.has(key)) {
+      const no = document.createElement("span");
+      no.className = "fdTabNo";
+      no.textContent = String(places.get(key));
+      el.appendChild(no);
+    }
     if (fd.selected.has(key)) {
       el.classList.add("selected");
       if (single) {
@@ -170,6 +193,21 @@ function syncToolbar() {
   if (del) del.disabled = !fd.on || fd.selected.size === 0;
   document.body.classList.toggle("formDesign", fd.on);
   document.body.classList.toggle("formDesignTool", fd.on && fd.tool !== null);
+  document.body.classList.toggle("formDesignGrid", fd.on && fd.grid);
+  document.body.classList.toggle("formDesignPick", fd.on && fd.pick !== null);
+  document.getElementById("fdGridBtn")?.classList.toggle("active", fd.grid);
+  document.getElementById("fdTabBtn")?.classList.toggle("active", fd.on && fd.tabView);
+  for (const id of ["fdGridBtn", "fdTabBtn"]) {
+    const b = document.getElementById(id) as HTMLButtonElement | null;
+    if (b) b.disabled = !fd.on;
+  }
+  const all = document.getElementById("fdAllPagesBtn") as HTMLButtonElement | null;
+  if (all) all.disabled = !fd.on || fd.selected.size === 0;
+  // Arranging needs two fields on a page, distributing three.
+  const most = Math.max(0, ...[...groupByPage(selectedFields()).values()].map((l) => l.length));
+  document.querySelectorAll<HTMLButtonElement>(".fdArr").forEach((b) => {
+    b.disabled = !fd.on || most < (b.dataset.arr?.startsWith("dist") ? 3 : 2);
+  });
 }
 
 /** While a field is dragged, the page image still shows it where it was.
@@ -306,6 +344,207 @@ async function nudge(dx: number, dy: number) {
   await commit("update_form_fields", { edits });
 }
 
+// ---------- Arranging, copies, tab order ----------
+
+function groupByPage(fields: FormFieldInfo[]): Map<number, FormFieldInfo[]> {
+  const out = new Map<number, FormFieldInfo[]>();
+  for (const f of fields) out.set(f.page, [...(out.get(f.page) ?? []), f]);
+  return out;
+}
+
+/** Selects fields by name once they have been read again. */
+function reselect(names: Iterable<string>) {
+  fd.selectNames = { names: new Set(names), before: state.formFields };
+}
+
+async function arrange(how: string) {
+  const edits: ReturnType<typeof edit>[] = [];
+  for (const [page, list] of groupByPage(selectedFields())) {
+    const p = pageOf(page);
+    if (!p || list.length < 2) continue;
+    const boxes = list.map((f) => boxOf(f)!);
+    const next = how === "width" || how === "height" ? sameSize(boxes, how, p.shown)
+      : how === "disth" ? distributeBoxes(boxes, "h")
+      : how === "distv" ? distributeBoxes(boxes, "v")
+      : alignBoxes(boxes, how as Align);
+    next.forEach((b, i) => {
+      const was = boxes[i];
+      if (b.x !== was.x || b.y !== was.y || b.w !== was.w || b.h !== was.h) edits.push(edit(list[i], designOf(list[i]), b));
+    });
+  }
+  if (edits.length) await commit("update_form_fields", { edits });
+}
+
+type Copied = { page: number; box: Box; design: FieldDesign };
+/** Copied fields; kept across documents. */
+let clipboard: Copied[] = [];
+
+function copySelected() {
+  clipboard = selectedFields().flatMap((f) => {
+    const box = boxOf(f);
+    return box ? [{ page: f.page, box, design: structuredClone(designOf(f)) }] : [];
+  });
+  if (clipboard.length) setStatus(t("fd.copied", { n: clipboard.length }));
+}
+
+/** A copy of a field for `page`: a name of its own (a radio button stays
+ * in its group and gets a value of its own), not ticked. */
+function copyFor(item: Copied, page: number, dx: number, taken: string[]) {
+  const p = pageOf(page);
+  if (!p) return null;
+  const design = structuredClone(item.design);
+  if (design.kind === "radio") design.export_value = "";
+  else {
+    design.name = uniqueName(design.name.replace(/\d+$/, "") || t(`fd.base.${design.kind}`), taken);
+    taken.push(design.name);
+  }
+  design.checked = false;
+  const [box] = moveBoxes([{ ...item.box, w: Math.min(item.box.w, p.shown.w), h: Math.min(item.box.h, p.shown.h) }], dx, dx, p.shown);
+  return { page, rect: pageRect(box, p.rot, p.sz), design };
+}
+
+async function addCopies(items: { page: number; rect: unknown; design: FieldDesign }[], done: string) {
+  if (!items.length) return;
+  fd.selected.clear();
+  reselect(items.map((i) => i.design.name));
+  if (await commit("add_form_fields", { fields: items })) setStatus(t(done, { n: items.length }));
+  else fd.selectNames = null;
+}
+
+async function pasteFields() {
+  const page = Math.min(state.currentPage, state.slots.length - 1);
+  const taken = state.formFields.map((f) => f.id);
+  // On the page it came from, a copy sits a little off the original.
+  await addCopies(clipboard.flatMap((c) => copyFor(c, page, c.page === page ? 12 : 0, taken) ?? []), "fd.pasted");
+}
+
+async function copyToAllPages() {
+  const fields = selectedFields();
+  if (!fields.length) return;
+  if (state.slots.length < 2) {
+    setStatus(t("fd.onePage"));
+    return;
+  }
+  const taken = state.formFields.map((f) => f.id);
+  const items = [];
+  for (let page = 0; page < state.slots.length; page++) {
+    for (const f of fields) {
+      const box = boxOf(f);
+      if (f.page === page || !box) continue;
+      const c = copyFor({ page: f.page, box, design: designOf(f) }, page, 0, taken);
+      if (c) items.push(c);
+    }
+  }
+  await addCopies(items, "fd.onAllPages");
+}
+
+/** The fields of a page in the order Tab walks through them. */
+function tabOrdered(page: number): FormFieldInfo[] {
+  return fieldTabOrder(state.formFieldsByPage.get(page) ?? []);
+}
+
+/** Writes the tab order of a page: the fields in their new order, and how
+ * the page orders them ("R" rows, "C" columns, none: as listed). */
+async function setTabOrder(page: number, ordered: FormFieldInfo[], tabs: string | null) {
+  if (fd.selected.size) reselect(selectedFields().map((f) => f.id));
+  const ok = await commit("set_form_tab_order", { page, order: ordered.map((f) => f.annot_index ?? 0), tabs });
+  if (!ok) fd.selectNames = null;
+}
+
+function setTabMode(page: number, mode: string) {
+  const list = state.formFieldsByPage.get(page) ?? [];
+  if (mode === "R" || mode === "C") {
+    const boxes = list.map((f) => ({ x: f.rect_pt.x0, y: f.rect_pt.y0, w: f.rect_pt.x1 - f.rect_pt.x0, h: f.rect_pt.y1 - f.rect_pt.y0 }));
+    void setTabOrder(page, tabSort(boxes, mode === "R" ? "rows" : "columns").map((i) => list[i]), mode);
+  } else {
+    // Keep the order the page had; from now on it is the listed one.
+    void setTabOrder(page, tabOrdered(page), null);
+  }
+}
+
+function moveInTabOrder(f: FormFieldInfo, to: number) {
+  const rest = tabOrdered(f.page).filter((x) => x !== f);
+  rest.splice(Math.min(Math.max(to, 0), rest.length), 0, f);
+  return setTabOrder(f.page, rest, null);
+}
+
+/** Setting the order by clicking: this field takes the next place. */
+async function pickTab(f: FormFieldInfo) {
+  if (!fd.pick || fd.busy) return;
+  const n = fd.pick.get(f.page) ?? 0;
+  fd.pick.set(f.page, n + 1);
+  await moveInTabOrder(f, n);
+}
+
+function setPick(on: boolean) {
+  fd.pick = on ? new Map() : null;
+  if (on) setStatus(t("fd.tab.picking"));
+  renderPanel();
+  syncToolbar();
+}
+
+function setTabView(on: boolean) {
+  fd.tabView = on;
+  fd.pick = null;
+  if (on) fd.tool = null;
+  renderAll();
+}
+
+function tabPanel(): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  const note = document.createElement("p");
+  note.className = "fdNote";
+  note.textContent = t("fd.tab.note");
+  const pick = document.createElement("button");
+  pick.type = "button";
+  pick.className = "fdWide";
+  pick.classList.toggle("active", fd.pick !== null);
+  pick.textContent = fd.pick ? t("fd.tab.picking") : t("fd.tab.pick");
+  pick.addEventListener("click", () => setPick(!fd.pick));
+  out.push(note, pick);
+  const pages = [...state.formFieldsByPage.keys()].sort((a, b) => a - b);
+  if (!pages.length) {
+    const empty = document.createElement("p");
+    empty.className = "fdEmpty";
+    empty.textContent = t("fd.noFields");
+    out.push(empty);
+  }
+  for (const page of pages) {
+    const list = tabOrdered(page);
+    if (!list.length) continue;
+    const tabs = list[0].page_tabs ?? "";
+    const modes: [string, string][] = [["", t("fd.tab.manual")], ["R", t("fd.tab.rows")], ["C", t("fd.tab.columns")]];
+    if (tabs === "S") modes.push(["S", t("fd.tab.structure")]);
+    const rows: Row[] = [row(t("fd.tab.mode"), select(modes.some(([m]) => m === tabs) ? tabs : "", modes, (m) => setTabMode(page, m)))];
+    list.forEach((f, i) => {
+      const r = document.createElement("div");
+      r.className = "fdTabRow";
+      r.classList.toggle("selected", fd.selected.has(keyOf(f)));
+      const name = document.createElement("span");
+      name.textContent = `${i + 1}. ${f.id}`;
+      name.title = `${t(`fd.kind.${f.kind}`)}: ${f.id}`;
+      name.addEventListener("click", () => {
+        fd.selected = new Set([keyOf(f)]);
+        state.slots[f.page]?.wrap.scrollIntoView({ block: "nearest" });
+        renderAll();
+      });
+      const btn = (text: string, tip: string, to: number, off: boolean) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = text;
+        b.title = tip;
+        b.disabled = off;
+        b.addEventListener("click", () => void moveInTabOrder(f, to));
+        return b;
+      };
+      r.append(name, btn("↑", t("fd.tab.up"), i - 1, i === 0), btn("↓", t("fd.tab.down"), i + 1, i === list.length - 1));
+      rows.push(r);
+    });
+    out.push(section(t("page.one", { n: page + 1 }), rows));
+  }
+  return out;
+}
+
 // ---------- Typing into a field ----------
 
 /** Fields whose content is text that can be typed on the page. */
@@ -389,6 +628,11 @@ function onPointerDown(ev: PointerEvent) {
   ev.stopPropagation();
   (document.activeElement as HTMLElement | null)?.blur?.();
 
+  if (fd.pick) {
+    const f = boxEl && fieldByKey(boxEl.dataset.key!);
+    if (f) void pickTab(f);
+    return;
+  }
   if (boxEl && handle) {
     const f = fieldByKey(boxEl.dataset.key!);
     const b = f && boxOf(f);
@@ -421,14 +665,34 @@ function onPointerDown(ev: PointerEvent) {
     layerOf(hit.slot, true)!.appendChild(el);
     placeBox(el, { x: pt.x, y: pt.y, w: 0, h: 0 }, p.shown);
     fd.drag = { mode: "create", page: hit.idx, kind: fd.tool, start: pt, el };
-  } else if (fd.selected.size) {
-    fd.selected.clear();
-    renderAll();
+  } else {
+    // Empty page: a frame that selects what it touches (a click clears).
+    const el = document.createElement("div");
+    el.className = "fdBand";
+    layerOf(hit.slot, true)!.appendChild(el);
+    placeBox(el, { x: pt.x, y: pt.y, w: 0, h: 0 }, p.shown);
+    fd.drag = { mode: "band", page: hit.idx, start: pt, el, add: ev.shiftKey || ev.ctrlKey };
   }
   if (fd.drag) {
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp, { once: true });
   }
+}
+
+const bandBox = (a: { x: number; y: number }, b: { x: number; y: number }): Box =>
+  ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
+
+function showGuides(layer: HTMLElement | null, x: number | null, y: number | null, shown: { w: number; h: number }) {
+  document.querySelectorAll(".fdGuide").forEach((e) => e.remove());
+  if (!layer) return;
+  const line = (cls: string, side: "left" | "top", share: number) => {
+    const g = document.createElement("div");
+    g.className = `fdGuide ${cls}`;
+    g.style[side] = `${share * 100}%`;
+    layer.appendChild(g);
+  };
+  if (x !== null) line("fdGuideX", "left", x / shown.w);
+  if (y !== null) line("fdGuideY", "top", y / shown.h);
 }
 
 function onPointerMove(ev: PointerEvent) {
@@ -440,7 +704,9 @@ function onPointerMove(ev: PointerEvent) {
   if (!slot || !p || !pt) return;
   const layer = layerOf(slot, true)!;
   const dx = pt.x - drag.start.x, dy = pt.y - drag.start.y;
-  if (drag.mode === "create") {
+  if (drag.mode === "band") {
+    placeBox(drag.el, bandBox(drag.start, pt), p.shown);
+  } else if (drag.mode === "create") {
     const b = newFieldBox(drag.kind, drag.start, pt, p.shown);
     placeBox(drag.el, b, p.shown);
   } else if (drag.mode === "resize") {
@@ -453,7 +719,12 @@ function onPointerMove(ev: PointerEvent) {
   } else {
     if (!drag.moved && Math.hypot(ev.clientX - drag.px.x, ev.clientY - drag.px.y) < DRAG_SLOP) return;
     drag.moved = true;
-    drag.now = moveBoxes(drag.boxes, dx, dy, p.shown);
+    // Catches on other fields, the middle of the page and the grid; Alt moves freely.
+    const others = (state.formFieldsByPage.get(drag.page) ?? []).filter((f) => !drag.keys.includes(keyOf(f))).flatMap((f) => boxOf(f) ?? []);
+    const scale = slot.wrap.getBoundingClientRect().width / p.shown.w;
+    const s = ev.altKey ? { dx, dy, guideX: null, guideY: null } : snapMove(drag.boxes, others, dx, dy, p.shown, fd.grid ? GRID : 0, 5 / scale);
+    drag.now = moveBoxes(drag.boxes, s.dx, s.dy, p.shown);
+    showGuides(layer, s.guideX, s.guideY, p.shown);
     drag.keys.forEach((key, i) => {
       const el = layer.querySelector<HTMLElement>(`.fdBox[data-key="${key}"]`);
       if (!el) return;
@@ -471,6 +742,19 @@ function onPointerUp(ev: PointerEvent) {
   const slot = state.slots[drag.page];
   const p = pageOf(drag.page);
   const pt = slot && pointerPt(slot, drag.page, ev);
+  showGuides(null, null, null, { w: 1, h: 1 });
+  if (drag.mode === "band") {
+    drag.el.remove();
+    if (!drag.add) fd.selected.clear();
+    const area = pt ? bandBox(drag.start, pt) : null;
+    if (area && (area.w > 2 || area.h > 2)) {
+      const list = state.formFieldsByPage.get(drag.page) ?? [];
+      const boxes = list.map((f) => boxOf(f) ?? { x: -1, y: -1, w: 0, h: 0 });
+      for (const i of boxesIn(area, boxes)) fd.selected.add(keyOf(list[i]));
+    }
+    renderAll();
+    return;
+  }
   if (drag.mode === "create") {
     drag.el.remove();
     if (p && pt) void createField(drag.kind, drag.page, newFieldBox(drag.kind, drag.start, pt, p.shown));
@@ -497,8 +781,11 @@ function onKeyDown(ev: KeyboardEvent) {
   const step = ev.shiftKey ? 10 : 1;
   const one = fd.selected.size === 1 ? selectedFields()[0] : undefined;
   const arrows: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+  const mod = (ev.ctrlKey || ev.metaKey) && !ev.altKey;
+  const letter = ev.key.toLowerCase();
   if (ev.key === "Escape") {
-    if (fd.tool) setTool(null);
+    if (fd.pick) setPick(false);
+    else if (fd.tool) setTool(null);
     else if (fd.selected.size) {
       fd.selected.clear();
       renderAll();
@@ -507,6 +794,13 @@ function onKeyDown(ev: KeyboardEvent) {
     void deleteSelected();
   } else if (arrows[ev.key] && fd.selected.size) {
     void nudge(...arrows[ev.key]);
+  } else if (mod && letter === "a") {
+    fd.selected = new Set(state.formFields.map(keyOf));
+    renderAll();
+  } else if (mod && letter === "c" && fd.selected.size) {
+    copySelected();
+  } else if (mod && letter === "v" && clipboard.length) {
+    void pasteFields();
   } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "d" && fd.selected.size === 1) {
     void duplicateSelected();
   } else if (one && ev.key === " " && (one.kind === "checkbox" || one.kind === "radio")) {
@@ -527,6 +821,11 @@ function onKeyDown(ev: KeyboardEvent) {
 
 function setTool(kind: FormFieldKind | null) {
   fd.tool = fd.tool === kind ? null : kind;
+  if (fd.tool && fd.tabView) {
+    fd.tabView = false;
+    fd.pick = null;
+    renderAll();
+  }
   if (fd.tool) setStatus(t("fd.drawHint", { kind: t(`fd.kind.${fd.tool}`) }));
   syncToolbar();
 }
@@ -538,6 +837,8 @@ export function setFormDesign(on: boolean) {
   fd.tool = null;
   fd.selected.clear();
   fd.drag = null;
+  fd.tabView = false;
+  fd.pick = null;
   if (on) {
     disarmAllTools();
     setStatus(t("fd.on"));
@@ -881,6 +1182,11 @@ function renderPanel() {
   const scroll = body.scrollTop;
   body.replaceChildren();
   const fields = selectedFields();
+  if (fd.tabView) {
+    body.append(...tabPanel());
+    body.scrollTop = scroll;
+    return;
+  }
   if (fields.length === 1) {
     body.append(...properties(fields[0]));
   } else if (fields.length > 1) {
@@ -909,6 +1215,11 @@ function onFieldsRendered(pageIdx: number) {
   // Selection survives a reload as long as its widgets still exist.
   const keys = new Set(state.formFields.map(keyOf));
   for (const k of [...fd.selected]) if (!keys.has(k)) fd.selected.delete(k);
+  if (fd.selectNames && fd.selectNames.before !== state.formFields) {
+    const names = fd.selectNames.names;
+    fd.selected = new Set(state.formFields.filter((f) => names.has(f.id)).map(keyOf));
+    fd.selectNames = null;
+  }
   if (fd.selectByName) {
     const f = state.formFields.find((x) => x.id === fd.selectByName);
     if (f) {
@@ -929,6 +1240,15 @@ export function initFormDesign() {
   document.getElementById("fdDeleteBtn")?.addEventListener("click", () => void deleteSelected());
   document.querySelectorAll<HTMLButtonElement>(".fdTool").forEach((b) =>
     b.addEventListener("click", () => setTool(b.dataset.kind as FormFieldKind)));
+  document.querySelectorAll<HTMLButtonElement>(".fdArr").forEach((b) =>
+    b.addEventListener("click", () => void arrange(b.dataset.arr ?? "")));
+  document.getElementById("fdAllPagesBtn")?.addEventListener("click", () => void copyToAllPages());
+  document.getElementById("fdTabBtn")?.addEventListener("click", () => setTabView(!fd.tabView));
+  document.getElementById("fdGridBtn")?.addEventListener("click", () => {
+    fd.grid = !fd.grid;
+    localStorage.setItem(GRID_KEY, fd.grid ? "1" : "0");
+    syncToolbar();
+  });
   // Before the page tools, which listen on the document.
   document.getElementById("viewer")?.addEventListener("pointerdown", onPointerDown);
   document.addEventListener("keydown", onKeyDown, true);

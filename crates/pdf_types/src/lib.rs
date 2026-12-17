@@ -319,6 +319,11 @@ pub struct FormFieldInfo {
     /// editor on top of the page has to match.
     #[serde(default)]
     pub text_style: Option<FieldTextStyle>,
+    /// The /Tabs entry of the field's page ("R" rows, "C" columns, "S"
+    /// structure); without it the order of the page's annotations is the
+    /// tab order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_tabs: Option<String>,
     /// Everything the form designer shows and changes (read with lopdf).
     #[serde(default)]
     pub design: Option<FieldDesign>,

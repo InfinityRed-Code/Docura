@@ -4,6 +4,7 @@ import type {
   AnnotationInfo, DocSnapshot, DrawState, FormFieldInfo, MarkupKind,
   RectPt, ShapeKindUi, Slot,
 } from "./types";
+import { fieldTabOrder } from "./formdesign-geom";
 import { state, callbacks } from "./state";
 import { t } from "./i18n";
 import { dom, setStatus } from "./dom";
@@ -1008,14 +1009,10 @@ async function refreshFormFields() {
   renderAllForms();
 }
 
-// Fields in fill order: by page, then top-to-bottom, then left-to-right.
+// Fields in fill order: page by page, on a page in its tab order (/Tabs:
+// rows or columns, else the order of its annotations).
 function orderedFillableFields(): FormFieldInfo[] {
-  return state.formFields
-    .filter((f) => !f.readonly && f.kind !== "signature" && !fieldHidden(f))
-    .sort((a, b) =>
-      a.page - b.page ||
-      a.rect_pt.y0 - b.rect_pt.y0 ||
-      a.rect_pt.x0 - b.rect_pt.x0);
+  return fieldTabOrder(state.formFields.filter((f) => !f.readonly && f.kind !== "signature" && !fieldHidden(f)));
 }
 
 function updateFormHint() {
