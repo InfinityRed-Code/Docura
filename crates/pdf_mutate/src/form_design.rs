@@ -466,6 +466,93 @@ fn apply_scripts(doc: &mut Document, field: ObjectId, d: &FieldDesign) -> Mutate
         } else {
             afd.set("CO", order.into_iter().map(Object::Reference).collect::<Vec<_>>());
         }
+        rules_last(doc);
+    }
+    Ok(())
+}
+
+/// Name of the hidden text field that carries the form's rules (show,
+/// hide, lock ... depending on other fields) as its calculation script.
+/// A calculation of a text field is what every viewer with form scripts
+/// runs after each change, so the rules work there as well.
+pub const RULES_FIELD: &str = "docura_rules";
+
+/// Keeps the rules field at the end of /CO: rules see calculated values.
+fn rules_last(doc: &mut Document) {
+    let Some(rules) = find_field(doc, RULES_FIELD) else { return };
+    let mut order = calc_fields(doc);
+    if order.last() == Some(&rules) || !order.contains(&rules) {
+        return;
+    }
+    order.retain(|f| *f != rules);
+    order.push(rules);
+    if let Some(afd) = acroform(doc).and_then(|af| doc.get_dictionary_mut(af).ok()) {
+        afd.set("CO", order.into_iter().map(Object::Reference).collect::<Vec<_>>());
+    }
+}
+
+/// The script of the form's rules; empty without rules.
+pub fn rules_script(doc: &Document) -> String {
+    find_field(doc, RULES_FIELD)
+        .and_then(|f| field_actions(doc, f))
+        .and_then(|aa| aa.get(b"C").ok())
+        .map(|a| script_of(doc, a))
+        .unwrap_or_default()
+}
+
+/// Sets the script of the form's rules. The hidden field that carries it
+/// is made on the first page when needed and removed with an empty script.
+pub fn set_rules_script(doc: &mut Document, script: &str) -> MutateResult<()> {
+    let at = designs(doc).into_iter().find(|(_, d)| d.name == RULES_FIELD).map(|(k, _)| k);
+    let design = FieldDesign {
+        kind: FormFieldKind::Text,
+        name: RULES_FIELD.to_string(),
+        readonly: true,
+        no_export: true,
+        visibility: FieldVisibility::Hidden,
+        border_color: None,
+        fill_color: None,
+        calculate_script: script.to_string(),
+        ..FieldDesign::default()
+    };
+    match (at, script.trim().is_empty()) {
+        (Some((page, index)), true) => delete_field(doc, page, index),
+        (None, true) => Ok(()),
+        (Some((page, index)), false) => update_field(doc, page, index, None, &design),
+        (None, false) => add_field(doc, 0, &RectPt { x0: 0.0, y0: 0.0, x1: 2.0, y1: 2.0 }, &design),
+    }
+}
+
+/// Sets what a script changed about a field: locked, required, shown
+/// (`display`: 0 visible, 1 hidden, 2 not printed, 3 printed only).
+pub fn set_field_state(doc: &mut Document, name: &str, readonly: Option<bool>, required: Option<bool>, display: Option<u8>) -> MutateResult<()> {
+    let field = find_field(doc, name).ok_or_else(|| bad("FIELD_NOT_FOUND"))?;
+    if readonly.is_some() || required.is_some() {
+        let old = inherited(doc, field, b"Ff").and_then(|o| o.as_i64().ok()).unwrap_or(0) as u32;
+        let mut flags = old;
+        for (bit, on) in [(FF_READONLY, readonly), (FF_REQUIRED, required)] {
+            match on {
+                Some(true) => flags |= bit,
+                Some(false) => flags &= !bit,
+                None => {}
+            }
+        }
+        if flags != old {
+            doc.get_dictionary_mut(field).map_err(|e| bad(e.to_string()))?.set("Ff", flags as i64);
+        }
+    }
+    if let Some(display) = display {
+        let shown = annot_flags(match display {
+            1 => FieldVisibility::Hidden,
+            2 => FieldVisibility::NoPrint,
+            3 => FieldVisibility::PrintOnly,
+            _ => FieldVisibility::Visible,
+        });
+        for w in widgets_of(doc, field) {
+            let wd = doc.get_dictionary_mut(w).map_err(|e| bad(e.to_string()))?;
+            let old = wd.get(b"F").and_then(|o| o.as_i64()).unwrap_or(0);
+            wd.set("F", (old & !(F_HIDDEN | F_PRINT | F_NO_VIEW)) | shown);
+        }
     }
     Ok(())
 }
@@ -557,6 +644,7 @@ pub fn set_calc_order(doc: &mut Document, names: &[String]) -> MutateResult<()> 
     }
     let af = ensure_acroform(doc)?;
     doc.get_dictionary_mut(af).map_err(|e| bad(e.to_string()))?.set("CO", order.into_iter().map(Object::Reference).collect::<Vec<_>>());
+    rules_last(doc);
     Ok(())
 }
 
@@ -1589,5 +1677,55 @@ mod tests {
         let ap = w.get(b"AP").unwrap().as_dict().unwrap().get(b"N").unwrap().as_reference().unwrap();
         let drawn = String::from_utf8_lossy(&doc.get_object(ap).unwrap().as_stream().unwrap().content).to_string();
         assert!(drawn.contains("1.234,50"), "{drawn}");
+    }
+
+    #[test]
+    fn rules_live_in_a_hidden_field_that_is_calculated_last() {
+        let mut doc = blank();
+        let at = |i: usize| RectPt { x0: 72.0, y0: 72.0 + 30.0 * i as f32, x1: 200.0, y1: 92.0 + 30.0 * i as f32 };
+        let named = |name: &str| FieldDesign { name: name.into(), ..FieldDesign::default() };
+        add_field(&mut doc, 0, &at(0), &named("a")).unwrap();
+        assert_eq!(rules_script(&doc), "");
+        set_rules_script(&mut doc, "").unwrap();
+        assert_eq!(designs(&doc).len(), 1);
+
+        set_rules_script(&mut doc, "/* rules */").unwrap();
+        assert_eq!(rules_script(&doc), "/* rules */");
+        let d = designs(&doc);
+        let rules = d.values().find(|d| d.name == RULES_FIELD).unwrap();
+        assert_eq!((rules.visibility, rules.readonly, rules.no_export), (FieldVisibility::Hidden, true, true));
+
+        // A calculation made later still comes before the rules.
+        add_field(&mut doc, 0, &at(1), &FieldDesign { calculate_script: "event.value = 1;".into(), ..named("b") }).unwrap();
+        assert_eq!(script_form(&doc).1, ["b", RULES_FIELD]);
+        set_calc_order(&mut doc, &["b".into()]).unwrap();
+        assert_eq!(script_form(&doc).1, ["b", RULES_FIELD]);
+
+        // Changing the script keeps the one field; an empty one removes it.
+        set_rules_script(&mut doc, "/* other */").unwrap();
+        assert_eq!((rules_script(&doc).as_str(), designs(&doc).len()), ("/* other */", 3));
+        set_rules_script(&mut doc, " ").unwrap();
+        assert_eq!((rules_script(&doc).as_str(), designs(&doc).len()), ("", 2));
+        assert_eq!(script_form(&doc).1, ["b"]);
+    }
+
+    #[test]
+    fn a_script_locks_requires_and_hides_a_field() {
+        let mut doc = blank();
+        let rect = RectPt { x0: 72.0, y0: 72.0, x1: 200.0, y1: 92.0 };
+        add_field(&mut doc, 0, &rect, &FieldDesign { name: "a".into(), no_export: true, ..FieldDesign::default() }).unwrap();
+        let state = |doc: &Document| {
+            let d = &designs(doc)[&(0, 0)];
+            (d.readonly, d.required, d.visibility, d.no_export)
+        };
+        set_field_state(&mut doc, "a", Some(true), Some(true), Some(1)).unwrap();
+        assert_eq!(state(&doc), (true, true, FieldVisibility::Hidden, true));
+        set_field_state(&mut doc, "a", None, Some(false), Some(2)).unwrap();
+        assert_eq!(state(&doc), (true, false, FieldVisibility::NoPrint, true));
+        set_field_state(&mut doc, "a", Some(false), None, Some(0)).unwrap();
+        assert_eq!(state(&doc), (false, false, FieldVisibility::Visible, true));
+        set_field_state(&mut doc, "a", None, None, Some(3)).unwrap();
+        assert_eq!(state(&doc).2, FieldVisibility::PrintOnly);
+        assert!(set_field_state(&mut doc, "nobody", Some(true), None, None).is_err());
     }
 }

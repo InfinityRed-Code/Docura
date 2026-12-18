@@ -255,6 +255,8 @@ export interface FormFieldInfo {
   /** Everything the form designer shows and changes. */
   /** /Tabs of the field's page ("R", "C", "S"); none: order of the annotations. */
   page_tabs?: string | null;
+  /** The form has rules: a change of one field can change any other. */
+  has_rules?: boolean;
   design?: FieldDesign | null;
 }
 

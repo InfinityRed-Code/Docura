@@ -2777,6 +2777,17 @@ fn run_form_scripts(mdoc: &mut pdf_mutate::MutableDoc, changed: Option<(&str, &s
             tracing::warn!("form script: value of {name} not written: {e}");
         }
     }
+    // What rules and scripts changed about fields: shown, locked, required.
+    for (name, props) in &out.props {
+        let flag = |key: &str| props.get(key).and_then(serde_json::Value::as_bool);
+        let display = props.get("display").and_then(serde_json::Value::as_u64).map(|d| d.min(3) as u8);
+        if flag("readonly").is_none() && flag("required").is_none() && display.is_none() {
+            continue;
+        }
+        if let Err(e) = mdoc.set_form_field_state(name, flag("readonly"), flag("required"), display) {
+            tracing::warn!("form script: state of {name} not written: {e}");
+        }
+    }
     for (name, shown) in &out.display {
         if form.fields.get(name).is_some_and(|f| f.kind == "text" || f.kind == "combobox") {
             let _ = mdoc.show_in_form_field(name, shown);
@@ -2823,6 +2834,37 @@ async fn set_form_calc_order(
     names: Vec<String>,
 ) -> Result<DocSnapshot, String> {
     design_form(state, document, "set_form_calc_order", move |mdoc| mdoc.set_form_calc_order(&names)).await
+}
+
+/// The script of the form's rules (form designer); empty without rules.
+#[tauri::command]
+async fn form_rules(state: tauri::State<'_, AppState>, document: DocumentId) -> Result<String, String> {
+    let engine = state.engine.clone();
+    tokio::task::spawn_blocking(move || {
+        let bytes = engine.document_bytes(document).map_err(|e| e.to_string())?;
+        let mdoc = pdf_mutate::MutableDoc::from_bytes(&bytes).map_err(|e| e.to_string())?;
+        Ok(mdoc.form_rules())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Sets the script of the form's rules, and changes fields along with it
+/// (a renamed field, a rule's target that starts hidden) in one undo step.
+#[tauri::command]
+async fn set_form_rules(
+    state: tauri::State<'_, AppState>,
+    document: DocumentId,
+    script: String,
+    edits: Vec<FormFieldEdit>,
+) -> Result<DocSnapshot, String> {
+    design_form(state, document, "set_form_rules", move |mdoc| {
+        for e in &edits {
+            mdoc.update_form_field(e.page, e.annot_index, e.rect.as_ref(), &e.design)?;
+        }
+        mdoc.set_form_rules(&script)
+    })
+    .await
 }
 
 /// A field to create: where and what.
@@ -2945,7 +2987,11 @@ fn styled_form_fields(
         let styles = mdoc.form_text_styles();
         let mut designs = mdoc.form_designs();
         let tabs = mdoc.form_page_tabs();
+        // The field that carries the rules is not one of the user's.
+        let has_rules = fields.iter().any(|f| f.id == pdf_mutate::form_design::RULES_FIELD);
+        fields.retain(|f| f.id != pdf_mutate::form_design::RULES_FIELD);
         for f in &mut fields {
+            f.has_rules = has_rules;
             f.page_tabs = tabs.get(&f.page).cloned();
             f.text_style = styles.get(&(f.page, f.annot_index)).cloned();
             f.design = designs.remove(&(f.page, f.annot_index));
@@ -4390,6 +4436,8 @@ pub fn run() {
             add_form_fields,
             set_form_tab_order,
             set_form_calc_order,
+            form_rules,
+            set_form_rules,
             set_form_scripts_allowed,
             set_form_field,
             reset_form,

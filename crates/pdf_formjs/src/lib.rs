@@ -94,6 +94,11 @@ pub struct Outcome {
     pub values: BTreeMap<String, String>,
     /// What fields with a format show.
     pub display: BTreeMap<String, String>,
+    /// Properties scripts set on fields, by field name: `readonly` and
+    /// `required` (bool), `display` (0 visible, 1 hidden, 2 not printed,
+    /// 3 printed only), and others the caller may ignore.
+    #[serde(default)]
+    pub props: BTreeMap<String, BTreeMap<String, serde_json::Value>>,
     /// `app.alert` messages.
     pub alerts: Vec<String>,
     /// `console.println` output and script errors.

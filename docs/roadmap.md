@@ -361,7 +361,8 @@ Reihenfolge nach Nutzerbedarf sortieren, nicht streng umsetzen.
 - [x] Formular-Designer, Teil 2 (#74): Auswahlrahmen, Strg+A, Kopieren/Einfügen, „Auf alle Seiten“; Ausrichten, gleiche Größe, gleiche Abstände; Hilfslinien und Raster beim Verschieben; Tab-Reihenfolge je Seite (zeilenweise, spaltenweise, von Hand per Pfeil oder Anklicken), Ausfüllen folgt ihr [U][X: `set_form_tab_order`, /Tabs + Reihenfolge der /Annots]
 - [x] Registerkarte „Formular gestalten“ trägt ein „Beta“-Schild, solange der Designer im Aufbau ist (1.15.1)
 - [x] Formular-Designer, Teil 3 (#74): Skript-Engine `pdf_formjs` (boa, ohne Zugriff nach außen, Schleifen-/Rekursionsgrenze) mit der Acrobat-Formular-API (`getField`, `event`, `util`, `AF…`); Format (Zahl, Währung, Prozent, Datum, Uhrzeit, Maske), Prüfen (Bereich), Berechnen (Summe, Produkt, Mittelwert, Min, Max, Formel, eigenes Skript), Berechnungsreihenfolge (/CO); Einstellung „Formular-Skripte“ (nachfragen/immer/nie) [U][X]
-- [ ] Formular-Designer, weitere Teile (#74): Lineale, Tab-Ausnahmen und Sprünge, Regeln zum Ein-/Ausblenden, Aktionen, Felder automatisch erkennen [U][X]
+- [x] Formular-Designer, Teil 4a (#74, 1.16.0): Regeln ohne Programmieren (Wenn Feld angekreuzt/ausgefüllt/gleich/größer/kleiner …, UND/ODER; dann ein-/ausblenden, sperren, Pflichtfeld, Wert setzen/leeren; sonst Gegenaktion), für ein Feld oder mehrere; gespeichert als Berechnungsskript eines versteckten Textfelds (`docura_rules`, zuletzt in `/CO`), Skripte ändern Sichtbarkeit/Sperre/Pflicht (`/F`, `/Ff`); ausgeblendete Pflichtfelder zählen nicht als fehlend [U][X: lopdf, boa]
+- [ ] Formular-Designer, weitere Teile (#74): Lineale, Tab-Ausnahmen und Sprünge, Aktionen, Felder automatisch erkennen [U][X]
 - [ ] XFA-Support read-only (seltener, aber vorhanden) [X]
 
 ### Erweiterte PDF-Features

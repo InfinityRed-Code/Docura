@@ -29,6 +29,7 @@ import {
   buildCalc, buildFormat, buildValidate, calcOrder, formulaScript, parseCalc, parseFormat, parseValidate, renameInCalc,
   type CalcFunction, type CalcSpec, type FormatSpec, type ValidateSpec,
 } from "./formdesign-scripts";
+import { buildRules, COUNTER, OPS_WITH_VALUE, parseRules, pruneRules, renameInRules, type Rule, type RuleAction, type RuleCond, type RuleOp } from "./formdesign-rules";
 
 /** A pointer movement below this many CSS pixels is a click, not a drag. */
 const DRAG_SLOP = 3;
@@ -61,6 +62,9 @@ const fd = {
   tabView: false,
   /** Setting the tab order by clicking: the next place per page. */
   pick: null as Map<number, number> | null,
+  /** The rules of the form, and the field list they were read for. */
+  rules: [] as Rule[],
+  rulesFor: null as FormFieldInfo[] | null,
   busy: false,
 };
 
@@ -1094,7 +1098,137 @@ async function setScripts(change: (x: FieldDesign) => void) {
   await updateDesign(change);
 }
 
-/** A field got a new name: the calculations that read it follow. */
+/** Reads the rules of the form when its fields have been read anew. */
+function loadRules() {
+  const fields = state.formFields;
+  if (fd.rulesFor === fields || !state.currentDoc) return;
+  fd.rulesFor = fields;
+  if (!fields.some((f) => f.has_rules)) {
+    fd.rules = [];
+    return;
+  }
+  void invoke<string>("form_rules", { document: state.currentDoc }).then((script) => {
+    if (fd.rulesFor !== fields) return;
+    fd.rules = parseRules(script);
+    renderPanel();
+  }).catch(() => {});
+}
+
+/** Writes the rules, without what points at fields that are gone. */
+async function writeRules(rules: Rule[], edits: ReturnType<typeof edit>[] = [], names?: string[]) {
+  await allowScripts(true);
+  const next = pruneRules(rules, names ?? state.formFields.map((f) => f.id));
+  // Shown at once; the document answers with the same.
+  fd.rules = next;
+  await commit("set_form_rules", { script: buildRules(next), edits });
+}
+
+/** The operators that make sense for a field of this kind. */
+function opsFor(kind: FormFieldKind | undefined): RuleOp[] {
+  if (kind === "checkbox") return ["checked", "unchecked"];
+  if (kind === "radio") return ["is", "isNot", "checked", "unchecked"];
+  if (kind === "combobox" || kind === "listbox") return ["is", "isNot", "empty", "notEmpty"];
+  return ["is", "isNot", "contains", "gt", "lt", "empty", "notEmpty"];
+}
+
+/** The values a field can take when it offers a choice: [value, label]. */
+function choicesOf(name: string): [string, string][] | null {
+  const widgets = state.formFields.filter((x) => x.id === name);
+  const first = widgets[0];
+  if (!first) return null;
+  if (first.kind === "radio") return widgets.map((w) => w.design?.export_value ?? "").filter(Boolean).map((v) => [v, v]);
+  if (first.kind === "combobox" || first.kind === "listbox") return (first.design?.options ?? []).map((o) => [o.export, o.label]);
+  return null;
+}
+
+function button(text: string, tip: string, click: () => void, cls = ""): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = text;
+  b.title = tip;
+  if (cls) b.className = cls;
+  b.addEventListener("click", click);
+  return b;
+}
+
+/** The rules that act on every one of `fields`, and a way to add one. */
+function rulesSection(fields: FormFieldInfo[]): HTMLElement {
+  const targets = [...new Set(fields.map((f) => f.id))];
+  const others = [...new Set(state.formFields.map((x) => x.id))].filter((n) => !targets.includes(n));
+  const kindOf = (name: string) => state.formFields.find((x) => x.id === name)?.kind;
+  const rows: Row[] = [];
+  const mine = fd.rules.map((r, i) => ({ r, i })).filter(({ r }) => targets.every((n) => r.targets.includes(n)));
+  const change = (i: number, next: Rule | null) => void writeRules(next ? fd.rules.map((r, j) => (j === i ? next : r)) : fd.rules.filter((_, j) => j !== i));
+
+  for (const { r, i } of mine) {
+    const box = document.createElement("div");
+    box.className = "fdRule";
+    const line = (label: string, ...controls: HTMLElement[]) => {
+      const l = document.createElement("div");
+      l.className = "fdRuleLine";
+      const s = document.createElement("span");
+      s.textContent = label;
+      l.append(s, ...controls);
+      box.appendChild(l);
+    };
+    r.conds.forEach((c, ci) => {
+      const setCond = (next: RuleCond) => change(i, { ...r, conds: r.conds.map((x, j) => (j === ci ? next : x)) });
+      const names = others.includes(c.field) || !c.field ? others : [c.field, ...others];
+      const ops = opsFor(kindOf(c.field));
+      const op = ops.includes(c.op) ? c.op : ops[0];
+      const controls: HTMLElement[] = [
+        select(c.field, names.map((n) => [n, n] as [string, string]), (v) => {
+          const allowed = opsFor(kindOf(v));
+          setCond({ field: v, op: allowed.includes(c.op) ? c.op : allowed[0], value: "" });
+        }),
+        select<RuleOp>(op, ops.map((o) => [o, t(`fd.rule.op.${o}`)] as [RuleOp, string]), (v) => setCond({ ...c, op: v })),
+      ];
+      if (OPS_WITH_VALUE.includes(op)) {
+        const choices = op === "is" || op === "isNot" ? choicesOf(c.field) : null;
+        controls.push(choices
+          ? select(c.value, (choices.some(([v]) => v === c.value) ? choices : [[c.value, c.value] as [string, string], ...choices]), (v) => setCond({ ...c, op, value: v }))
+          : textInput(c.value, (v) => setCond({ ...c, op, value: v })));
+      }
+      if (r.conds.length > 1) controls.push(button("✕", t("fd.rule.removeCond"), () => change(i, { ...r, conds: r.conds.filter((_, j) => j !== ci) })));
+      line(ci === 0 ? t("fd.rule.when") : r.all ? t("fd.rule.and") : t("fd.rule.or"), ...controls);
+    });
+    const more: HTMLElement[] = [button("+", t("fd.rule.addCond"), () => change(i, { ...r, conds: [...r.conds, { field: r.conds[0]?.field ?? others[0], op: opsFor(kindOf(r.conds[0]?.field ?? others[0]))[0], value: "" }] }))];
+    if (r.conds.length > 1) more.push(select<string>(r.all ? "all" : "any", [["all", t("fd.rule.all")], ["any", t("fd.rule.any")]], (v) => change(i, { ...r, all: v === "all" })));
+    line("", ...more);
+    const actions: RuleAction[] = ["show", "hide", "lock", "unlock", "require", "unrequire", "set", "clear"];
+    const then: HTMLElement[] = [select<RuleAction>(r.then, actions.map((a) => [a, t(`fd.rule.do.${a}`)] as [RuleAction, string]), (v) => change(i, { ...r, then: v }))];
+    if (r.then === "set") then.push(textInput(r.value, (v) => change(i, { ...r, value: v })));
+    line(t("fd.rule.then"), ...then);
+    const counter = COUNTER[r.then];
+    if (counter) line(t("fd.rule.else"), Object.assign(document.createElement("output"), { textContent: t(`fd.rule.do.${counter}`) }));
+    if (r.then === "show" || r.then === "hide") box.appendChild(check(t("fd.rule.clear"), r.clear, (v) => change(i, { ...r, clear: v })));
+    const also = r.targets.filter((n) => !targets.includes(n));
+    if (also.length) {
+      const note = document.createElement("p");
+      note.className = "fdNote";
+      note.textContent = t("fd.rule.also", { names: also.join(", ") });
+      box.appendChild(note);
+    }
+    // Off for the selected fields; the rule goes when no field is left.
+    box.appendChild(button(t("fd.rule.remove"), "", () => change(i, also.length ? { ...r, targets: also } : null), "fdWide"));
+    rows.push(box);
+  }
+  if (!others.length) {
+    const note = document.createElement("p");
+    note.className = "fdNote";
+    note.textContent = t("fd.rule.noFields");
+    rows.push(note);
+  } else {
+    rows.push(button(t("fd.rule.add"), "", () => {
+      // Starts with a box to tick, if there is one: the usual case.
+      const first = others.find((n) => kindOf(n) === "checkbox") ?? others[0];
+      void writeRules([...fd.rules, { targets, all: true, conds: [{ field: first, op: opsFor(kindOf(first)).includes("checked") ? "checked" : "notEmpty", value: "" }], then: "show", value: "", clear: false }]);
+    }, "fdWide"));
+  }
+  return section(t("fd.sec.rules"), rows);
+}
+
+/** A field got a new name: the calculations and rules that read it follow. */
 async function renameField(f: FormFieldInfo, d: FieldDesign, name: string) {
   if (name === f.id) return;
   const edits = [edit(f, { ...structuredClone(d), name })];
@@ -1103,6 +1237,12 @@ async function renameField(f: FormFieldInfo, d: FieldDesign, name: string) {
     if (o === f || !o.design || !script) continue;
     const next = renameInCalc(script, f.id, name);
     if (next !== script) edits.push(edit(o, { ...structuredClone(o.design), calculate_script: next }));
+  }
+  // Other widgets of the name (a radio group) keep it: nothing to follow.
+  const last = state.formFields.filter((x) => x.id === f.id).length === 1;
+  if (last && fd.rules.some((r) => r.targets.includes(f.id) || r.conds.some((c) => c.field === f.id))) {
+    await writeRules(renameInRules(fd.rules, f.id, name), edits, state.formFields.map((x) => (x.id === f.id ? name : x.id)));
+    return;
   }
   await commit("update_form_fields", { edits });
 }
@@ -1377,6 +1517,7 @@ function properties(f: FormFieldInfo): HTMLElement[] {
   }
 
   if (isText) out.push(...scriptSections(f, d));
+  out.push(rulesSection([f]));
 
   out.push(section(t("fd.sec.look"), [
     hasText && row(t("fd.font"), select(d.font_family, [["Helv", "Helvetica"], ["Times", "Times"], ["Cour", "Courier"]], (v) => set((x) => { x.font_family = v; }))),
@@ -1439,7 +1580,7 @@ function renderPanel() {
         ["visible", t("fd.vis.visible")], ["hidden", t("fd.vis.hidden")],
         ["no_print", t("fd.vis.no_print")], ["print_only", t("fd.vis.print_only")],
       ], (v) => void updateDesign((x) => { x.visibility = v; }))),
-    ]));
+    ]), rulesSection(fields));
   }
   const listTitle = document.createElement("h4");
   listTitle.textContent = t("fd.fields", { n: state.formFields.length });
@@ -1468,6 +1609,7 @@ function onFieldsRendered(pageIdx: number) {
       fd.selectByName = null;
     }
   }
+  loadRules();
   renderDesignFor(pageIdx);
   renderPanel();
   syncToolbar();

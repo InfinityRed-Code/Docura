@@ -324,6 +324,10 @@ pub struct FormFieldInfo {
     /// tab order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_tabs: Option<String>,
+    /// The form has rules (fields shown, hidden, locked ... depending on
+    /// others): a change of one field can change any other.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_rules: bool,
     /// Everything the form designer shows and changes (read with lopdf).
     #[serde(default)]
     pub design: Option<FieldDesign>,

@@ -1593,6 +1593,12 @@ export const CSS = `
   .fdWide { width:100%; padding:0.25rem 0.4rem; margin:0.3rem 0; }
   .fdWide.active { background: rgba(74,140,255,0.25); border-color:#1a5fd0; }
   .fdNote { opacity:0.8; margin:0.3rem 0; }
+  .fdRule { border:1px solid var(--border-2); border-radius:6px; padding:0.35rem 0.45rem; margin:0.3rem 0; }
+  .fdRuleLine { display:flex; flex-wrap:wrap; gap:0.25rem; align-items:center; margin:0.2rem 0; }
+  .fdRuleLine > span { flex:none; width:3.2rem; color:var(--text-2); }
+  .fdRuleLine > select, .fdRuleLine > input { flex:1 1 5rem; min-width:0; }
+  .fdRuleLine > output { flex:1; }
+  .fdRuleLine > button { flex:none; width:1.6rem; padding:0; background:var(--bg); color:var(--text); border:1px solid var(--border-2); border-radius:4px; cursor:pointer; font:inherit; }
   .fdEmpty { opacity:0.7; margin:0.4rem 0; }
   /* A field shows the page's own rendering of it; the overlay tints it
      (multiply keeps the text below black) and holds an editor that is
