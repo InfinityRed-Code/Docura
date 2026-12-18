@@ -238,9 +238,13 @@ export function buildHtml(): string {
       </div>
       <div data-ribbon="forms" class="ribbonGroup">
         <div class="groupBody">
-          <button class="cmd" id="fdTabBtn" title="${t("tip.fdTab")}"><i data-lucide="list-ordered"></i><span>${t("lbl.fdTab")}</span></button>
+          <div class="fdMinis">
+            <button class="fdMini" id="fdTabBtn" title="${t("tip.fdTab")}"><i data-lucide="list-ordered"></i><span>${t("lbl.fdTab")}</span></button>
+            <button class="fdMini" id="fdDetectBtn" title="${t("tip.fdDetect")}"><i data-lucide="scan-search"></i><span>${t("lbl.fdDetect")}</span></button>
+            <button class="fdMini" id="fdCheckBtn" title="${t("tip.fdCheck")}"><i data-lucide="clipboard-check"></i><span>${t("lbl.fdCheck")}</span></button>
+          </div>
         </div>
-        <div class="groupLabel">${t("grp.fdOrder")}</div>
+        <div class="groupLabel">${t("grp.fdHelp")}</div>
       </div>
       <div data-ribbon="sign" class="ribbonGroup">
         <div class="groupBody">
@@ -1574,6 +1578,14 @@ export const CSS = `
   .fdArrange { display:grid; grid-template-columns: repeat(5, 1.75rem); grid-auto-rows:1.6rem; gap:2px; align-self:center; margin:0 0.3rem; }
   .fdArr { display:flex; align-items:center; justify-content:center; background:none; color:var(--text); border:1px solid transparent; border-radius:4px; padding:0; cursor:pointer; }
   .fdArr svg { width:16px; height:16px; }
+  /* Small buttons with icon and label in a line, stacked in a column. */
+  .ribbonBody .fdMinis { display:flex; flex-direction:column; justify-content:center; gap:1px; align-self:center; margin:0 0.2rem; }
+  .ribbonBody .fdMini { display:flex; align-items:center; gap:0.35rem; background:none; color:var(--text); border:1px solid transparent; border-radius:4px;
+            padding:0.05rem 0.4rem; margin:0; min-width:0; height:auto; cursor:pointer; font:inherit; font-size:0.78rem; line-height:1.25; white-space:nowrap; }
+  .ribbonBody .fdMini svg { width:14px; height:14px; flex:none; }
+  .ribbonBody .fdMini:hover:not(:disabled) { background:var(--hover); }
+  .ribbonBody .fdMini.active { background:var(--accent-tint); border-color:var(--accent); }
+  .ribbonBody .fdMini:disabled { opacity:0.45; cursor:default; }
   .fdArr:hover:not(:disabled) { background:var(--hover); border-color:var(--border-2); }
   .fdArr:disabled { opacity:0.35; cursor:default; }
   body.formDesignGrid .fdLayer { background-image: linear-gradient(to right, rgba(26,95,208,0.16) 1px, transparent 1px), linear-gradient(to bottom, rgba(26,95,208,0.16) 1px, transparent 1px);
@@ -1593,6 +1605,13 @@ export const CSS = `
   .fdWide { width:100%; padding:0.25rem 0.4rem; margin:0.3rem 0; }
   .fdWide.active { background: rgba(74,140,255,0.25); border-color:#1a5fd0; }
   .fdNote { opacity:0.8; margin:0.3rem 0; }
+  .fdGhost { position:absolute; box-sizing:border-box; pointer-events:auto; cursor:copy; border:1.5px dashed #1f9d55; background:rgba(31,157,85,0.14); }
+  .fdGhost:hover { background:rgba(31,157,85,0.3); }
+  .fdFinding { display:flex; gap:0.4rem; align-items:flex-start; width:100%; text-align:left; background:transparent; color:var(--text); border:none; border-radius:4px; padding:0.3rem 0.35rem; cursor:pointer; font:inherit; }
+  .fdFinding:hover { background:var(--hover); }
+  .fdFinding > b { flex:none; width:1.1rem; text-align:center; }
+  .fdFinding.error > b { color:var(--danger); }
+  .fdFinding.warn > b { color:#c98a00; }
   .fdRule { border:1px solid var(--border-2); border-radius:6px; padding:0.35rem 0.45rem; margin:0.3rem 0; }
   .fdRuleLine { display:flex; flex-wrap:wrap; gap:0.25rem; align-items:center; margin:0.2rem 0; }
   .fdRuleLine > span { flex:none; width:3.2rem; color:var(--text-2); }

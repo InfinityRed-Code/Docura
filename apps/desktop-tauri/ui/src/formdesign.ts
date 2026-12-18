@@ -11,7 +11,8 @@
 // Geometry and naming live in formdesign-geom.ts (no DOM, unit-tested).
 
 import { invoke } from "@tauri-apps/api/core";
-import type { DocSnapshot, FieldActionKind, FieldDesign, FormFieldInfo, FormFieldKind, Slot } from "./types";
+import type { DocSnapshot, FieldActionKind, FieldDesign, FormFieldInfo, FormFieldKind, RectPt, Slot } from "./types";
+import { checkForm, type Finding } from "./formdesign-check";
 import { state, callbacks } from "./state";
 import { t } from "./i18n";
 import { setStatus } from "./dom";
@@ -26,7 +27,7 @@ import {
 import { disarmAllTools, findSlotFromTarget } from "./annot";
 import { allowScripts } from "./formscripts";
 import {
-  buildCalc, buildFormat, buildValidate, calcOrder, formulaScript, parseCalc, parseFormat, parseValidate, renameInCalc,
+  buildCalc, buildFormat, buildValidate, calcInputs, calcOrder, formulaScript, parseCalc, parseFormat, parseValidate, renameInCalc,
   type CalcFunction, type CalcSpec, type FormatSpec, type ValidateSpec,
 } from "./formdesign-scripts";
 import { buildRules, COUNTER, OPS_WITH_VALUE, parseRules, pruneRules, renameInRules, type Rule, type RuleAction, type RuleCond, type RuleOp } from "./formdesign-rules";
@@ -45,6 +46,8 @@ type Drag =
   | { mode: "band"; page: number; start: { x: number; y: number }; el: HTMLElement; add: boolean }
   | { mode: "resize"; page: number; key: string; box: Box; handle: Handle; start: { x: number; y: number }; now: Box };
 
+type Suggestion = { page: number; kind: FormFieldKind; rect: RectPt; name: string };
+
 const fd = {
   on: false,
   tool: null as FormFieldKind | null,
@@ -62,6 +65,10 @@ const fd = {
   tabView: false,
   /** Setting the tab order by clicking: the next place per page. */
   pick: null as Map<number, number> | null,
+  /** The check report is shown instead of the properties. */
+  checkView: false,
+  /** Places that look like fields, offered on the page. */
+  suggestions: [] as Suggestion[],
   /** The rules of the form, and the field list they were read for. */
   rules: [] as Rule[],
   rulesFor: null as FormFieldInfo[] | null,
@@ -185,6 +192,93 @@ function renderDesignFor(pageIdx: number) {
     placeBox(el, b, p.shown);
     layer.appendChild(el);
   }
+  fd.suggestions.forEach((s, i) => {
+    if (s.page !== pageIdx) return;
+    const r = shownRect(s.rect, p.rot, p.sz);
+    const el = document.createElement("div");
+    el.className = "fdGhost";
+    el.dataset.suggestion = String(i);
+    el.title = `${t(`fd.kind.${s.kind}`)}${s.name ? `: ${s.name}` : ""}`;
+    placeBox(el, { x: r.x, y: r.y, w: r.w, h: r.h }, p.shown);
+    layer.appendChild(el);
+  });
+}
+
+/** Looks for places on the current page that could be fields. */
+async function detectFields() {
+  if (!state.currentDoc || fd.busy) return;
+  const page = state.currentPage;
+  try {
+    const found = await invoke<{ kind: FormFieldKind; rect: RectPt; name: string }[]>("detect_form_fields", { document: state.currentDoc, page });
+    fd.suggestions = [...fd.suggestions.filter((s) => s.page !== page), ...found.map((s) => ({ ...s, page }))];
+    fd.checkView = false;
+    fd.tabView = false;
+    setStatus(found.length ? t("fd.sug.found", { n: found.length, page: page + 1 }) : t("fd.sug.nothing"));
+  } catch (e) {
+    setStatus(t("fd.error", { e: String(e) }));
+  }
+  renderAll();
+}
+
+/** Makes fields of suggestions. The page already draws their frames, so
+ * the fields come without border and background. */
+async function acceptSuggestions(list: Suggestion[]) {
+  if (!list.length) return;
+  const taken = state.formFields.map((f) => f.id);
+  const fields = list.map((s) => {
+    const base = s.name && !nameProblem(s.name) ? s.name : "";
+    let name = base && !taken.includes(base) ? base : "";
+    for (let n = 2; base && !name; n++) if (!taken.includes(`${base} ${n}`)) name = `${base} ${n}`;
+    name ||= uniqueName(t(`fd.base.${s.kind}`), taken);
+    taken.push(name);
+    const design = { ...defaultDesign(s.kind, name), border_color: null, fill_color: null, tooltip: base };
+    if (s.kind === "text" && s.rect.y1 - s.rect.y0 > 36) design.multiline = true;
+    return { page: s.page, rect: s.rect, design };
+  });
+  const left = fd.suggestions.filter((s) => !list.includes(s));
+  if (await commit("add_form_fields", { fields })) {
+    fd.suggestions = left;
+    setStatus(t("fd.sug.added", { n: fields.length }));
+    renderAll();
+  }
+}
+
+function suggestionSection(): HTMLElement {
+  const note = document.createElement("p");
+  note.className = "fdNote";
+  note.textContent = t("fd.sug.hint");
+  return section(t("fd.sec.suggest", { n: fd.suggestions.length }), [
+    note,
+    button(t("fd.sug.all"), "", () => void acceptSuggestions([...fd.suggestions]), "fdWide"),
+    button(t("fd.sug.none"), "", () => { fd.suggestions = []; renderAll(); }, "fdWide"),
+  ]);
+}
+
+/** The check report: what is wrong with the form, a line per finding. */
+function checkPanel(): HTMLElement[] {
+  const findings: Finding[] = checkForm(state.formFields, fd.rules, (page) => pageOf(page)?.shown ?? null, { calcInputs, calcOrder, parseCalc });
+  const summary = document.createElement("p");
+  summary.className = "fdNote";
+  const errors = findings.filter((f) => f.level === "error").length;
+  summary.textContent = findings.length ? t("fd.chk.count", { errors, warnings: findings.length - errors }) : t("fd.chk.ok");
+  const rows = findings.map((f) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = `fdFinding ${f.level}`;
+    const mark = document.createElement("b");
+    mark.textContent = f.level === "error" ? "✕" : "!";
+    const text = document.createElement("span");
+    text.textContent = t(`fd.chk.${f.code}`, { names: f.names.join(", "), detail: f.detail });
+    b.append(mark, text);
+    b.addEventListener("click", () => {
+      fd.selected = new Set(f.keys);
+      const first = fieldByKey(f.keys[0]);
+      if (first) state.slots[first.page]?.wrap.scrollIntoView({ block: "nearest" });
+      renderAll();
+    });
+    return b;
+  });
+  return [section(t("fd.sec.report"), [summary, ...rows])];
 }
 
 function renderAll() {
@@ -206,7 +300,8 @@ function syncToolbar() {
   document.body.classList.toggle("formDesignPick", fd.on && fd.pick !== null);
   document.getElementById("fdGridBtn")?.classList.toggle("active", fd.grid);
   document.getElementById("fdTabBtn")?.classList.toggle("active", fd.on && fd.tabView);
-  for (const id of ["fdGridBtn", "fdTabBtn"]) {
+  document.getElementById("fdCheckBtn")?.classList.toggle("active", fd.on && fd.checkView);
+  for (const id of ["fdGridBtn", "fdTabBtn", "fdCheckBtn", "fdDetectBtn"]) {
     const b = document.getElementById(id) as HTMLButtonElement | null;
     if (b) b.disabled = !fd.on;
   }
@@ -494,6 +589,7 @@ function setPick(on: boolean) {
 
 function setTabView(on: boolean) {
   fd.tabView = on;
+  if (on) fd.checkView = false;
   fd.pick = null;
   if (on) fd.tool = null;
   renderAll();
@@ -637,6 +733,12 @@ function onPointerDown(ev: PointerEvent) {
   ev.stopPropagation();
   (document.activeElement as HTMLElement | null)?.blur?.();
 
+  const ghost = target.closest<HTMLElement>(".fdGhost");
+  if (ghost) {
+    const s = fd.suggestions[Number(ghost.dataset.suggestion)];
+    if (s) void acceptSuggestions([s]);
+    return;
+  }
   if (fd.pick) {
     const f = boxEl && fieldByKey(boxEl.dataset.key!);
     if (f) void pickTab(f);
@@ -847,6 +949,8 @@ export function setFormDesign(on: boolean) {
   fd.selected.clear();
   fd.drag = null;
   fd.tabView = false;
+  fd.checkView = false;
+  fd.suggestions = [];
   fd.pick = null;
   if (on) {
     disarmAllTools();
@@ -1664,6 +1768,12 @@ function renderPanel() {
     body.scrollTop = scroll;
     return;
   }
+  if (fd.checkView) {
+    body.append(...checkPanel());
+    body.scrollTop = scroll;
+    return;
+  }
+  if (fd.suggestions.length) body.append(suggestionSection());
   if (fields.length === 1) {
     body.append(...properties(fields[0]));
   } else if (fields.length > 1) {
@@ -1722,6 +1832,12 @@ export function initFormDesign() {
     b.addEventListener("click", () => void arrange(b.dataset.arr ?? "")));
   document.getElementById("fdAllPagesBtn")?.addEventListener("click", () => void copyToAllPages());
   document.getElementById("fdTabBtn")?.addEventListener("click", () => setTabView(!fd.tabView));
+  document.getElementById("fdDetectBtn")?.addEventListener("click", () => void detectFields());
+  document.getElementById("fdCheckBtn")?.addEventListener("click", () => {
+    fd.checkView = !fd.checkView;
+    if (fd.checkView) { fd.tabView = false; fd.pick = null; }
+    renderAll();
+  });
   document.getElementById("fdGridBtn")?.addEventListener("click", () => {
     fd.grid = !fd.grid;
     localStorage.setItem(GRID_KEY, fd.grid ? "1" : "0");

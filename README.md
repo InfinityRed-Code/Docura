@@ -9,7 +9,7 @@ traits so the same binary plan applies once the Linux PDFium binary is in place.
 > The application is branded **Docura PDF** (`com.docura.pdf`). The repository,
 > crates, and internal keys stay named `rustpdf` for historical reasons.
 
-Current status: **v1.17.0** — milestones v0.1 through v1.0 (Reader, Navigation,
+Current status: **v1.18.0** — milestones v0.1 through v1.0 (Reader, Navigation,
 Organise, Export & Virtual printer, Annotation, Forms, Fill & Sign, Security &
 Redaction, Export & Conversion, OCR) are shipped; v1.1 "Performance & Polish"
 is largely done (simplified UI, render pool, caches, tray, accessibility —
@@ -70,7 +70,11 @@ full inventory lives in [`docs/roadmap.md`](docs/roadmap.md).
   print, open a web address (after asking), or run a script. Tab key per
   field: Tab passes the field by, or goes on to a chosen field, always or
   depending on the field's value (followed by Docura; other viewers have
-  no such setting).
+  no such setting). "Find fields" suggests fields for the boxes, lines and
+  squares drawn on a page, named after the text next to them; "Check"
+  lists what is wrong with a form (fields off the page or on top of each
+  other, calculations, rules, jumps and buttons that name missing fields,
+  scripts that do not parse, missing tooltips).
 - **Fill & Sign.** Draw / type / import a signature, place date / check / cross
   stamps and free text by click. Cryptographic digital signatures (PKCS#7/CMS,
   PAdES-B-B) from a PKCS#12 file or the Windows keystore (CNG), RFC 3161

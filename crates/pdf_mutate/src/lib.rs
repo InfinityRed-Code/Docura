@@ -17,6 +17,7 @@ mod encryption;
 mod form;
 mod form_ap;
 pub mod form_design;
+pub mod form_detect;
 mod images;
 mod inspect;
 mod ocr;
@@ -810,6 +811,11 @@ impl MutableDoc {
     /// Sets the order of calculations (see [`form_design::set_calc_order`]).
     pub fn set_form_calc_order(&mut self, names: &[String]) -> MutateResult<()> {
         form_design::set_calc_order(&mut self.inner, names)
+    }
+
+    /// Places of `page` that look like form fields and carry none yet.
+    pub fn detect_form_fields(&self, page: u32) -> MutateResult<Vec<form_detect::DetectedField>> {
+        form_detect::detect_fields(&self.inner, page)
     }
 
     /// Resets the named fields to their default values; all when empty.

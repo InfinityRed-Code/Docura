@@ -11,6 +11,38 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.18.0] — 2026-12-18
+
+Form designer, part 5a: find fields and check the form (#74).
+
+### Added
+- **Find fields (#74)**: "Form design" → "Find fields" looks at the
+  current page for what somebody drew to be filled in, and suggests
+  fields: boxes and lines become text fields (tall boxes with several
+  lines), small squares become check boxes, a ruled table gives a field
+  per cell. A suggestion is named after the text next to it ("Name:",
+  the label right of a square, the caption under a signature line) and
+  gets that text as tooltip. A click on a green frame makes the field,
+  "Take all" makes all of them; the fields come without border and
+  background, because the page already draws them. Places that already
+  have a field are not suggested. Only what the page itself draws as
+  lines and rectangles is seen: not scans, not content inside form
+  XObjects.
+- **Check (#74)**: "Form design" → "Check" lists what is wrong with the
+  form and what will surprise whoever fills it in: fields that reach
+  beyond the page or lie on top of each other; calculations, rules, Tab
+  jumps and reset buttons that name a field that is gone; calculations
+  that read themselves or each other in a circle; scripts that do not
+  parse; a button's page that does not exist; required fields that are
+  locked and empty; lists without entries; radio groups with one option
+  or with equal values; buttons without action; fields without tooltip
+  (screen readers read it as the field's name). A click on a line selects
+  the fields.
+
+### Changed
+- The "Form design" ribbon shows "Tab order", "Find fields" and "Check"
+  as three small buttons in a group "Tools".
+
 ## [1.17.0] — 2026-12-18
 
 Form designer, part 4b: button actions and the Tab key (#74).

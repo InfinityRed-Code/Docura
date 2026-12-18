@@ -2887,6 +2887,39 @@ async fn set_form_calc_order(
     design_form(state, document, "set_form_calc_order", move |mdoc| mdoc.set_form_calc_order(&names)).await
 }
 
+/// A place on a page that looks like a form field, with a name from the
+/// text next to it (empty when there is none).
+#[derive(serde::Serialize)]
+struct FieldSuggestion {
+    kind: pdf_types::FormFieldKind,
+    rect: pdf_types::RectPt,
+    name: String,
+}
+
+/// Looks for boxes, lines and squares on `page` that could be form
+/// fields (form designer). Changes nothing.
+#[tauri::command]
+async fn detect_form_fields(state: tauri::State<'_, AppState>, document: DocumentId, page: u32) -> Result<Vec<FieldSuggestion>, String> {
+    let engine = state.engine.clone();
+    tokio::task::spawn_blocking(move || {
+        let t = std::time::Instant::now();
+        let bytes = engine.document_bytes(document).map_err(|e| e.to_string())?;
+        let mdoc = pdf_mutate::MutableDoc::from_bytes(&bytes).map_err(|e| e.to_string())?;
+        let found = mdoc.detect_form_fields(page).map_err(|e| e.to_string())?;
+        // Without text the suggestions come without names.
+        let texts: Vec<(String, pdf_types::RectPt)> =
+            engine.page_text_layout(document, PageIndex(page)).unwrap_or_default().into_iter().map(|r| (r.text, r.rect_pt)).collect();
+        let out: Vec<FieldSuggestion> = found
+            .into_iter()
+            .map(|f| FieldSuggestion { name: pdf_mutate::form_detect::name_from_label(&f, &texts), kind: f.kind, rect: f.rect })
+            .collect();
+        tracing::info!("detect_form_fields: page {page}, {} suggestions, {} texts in {:?}", out.len(), texts.len(), t.elapsed());
+        Ok(out)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// The script of the form's rules (form designer); empty without rules.
 #[tauri::command]
 async fn form_rules(state: tauri::State<'_, AppState>, document: DocumentId) -> Result<String, String> {
@@ -4492,6 +4525,7 @@ pub fn run() {
             form_rules,
             set_form_rules,
             run_form_action,
+            detect_form_fields,
             set_form_scripts_allowed,
             set_form_field,
             reset_form,
