@@ -1149,7 +1149,13 @@ pub fn add_field(doc: &mut Document, page: u32, rect: &RectPt, design: &FieldDes
         set_children(doc, parent, kids)?;
         finish_single(doc, widget, d)?;
     }
-    append_annot_to_page(doc, page_id, widget)
+    append_annot_to_page(doc, page_id, widget)?;
+    // In a tagged document the field takes its place in the structure
+    // tree; the field that carries the rules is no content.
+    if d.name != RULES_FIELD {
+        crate::form_tags::tag_widget(doc, widget, page_id);
+    }
+    Ok(())
 }
 
 /// Values and appearance of a field that is its own widget.
@@ -1275,6 +1281,7 @@ fn remove_empty_parents(doc: &mut Document, from: Option<ObjectId>) -> MutateRes
 pub fn delete_field(doc: &mut Document, page: u32, annot_index: u32) -> MutateResult<()> {
     let (page_id, widget) = page_widget(doc, page, annot_index)?;
     let field = field_of(doc, widget);
+    crate::form_tags::untag_widget(doc, widget);
 
     // Off the page.
     let annots = doc.get_dictionary(page_id).ok().and_then(|p| p.get(b"Annots").ok().cloned());
