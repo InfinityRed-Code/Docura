@@ -26,12 +26,12 @@ const scriptsOf = (f: { design?: { format_script: string; keystroke_script: stri
   f.design ? [f.design.format_script, f.design.keystroke_script, f.design.validate_script, f.design.calculate_script] : [];
 
 export function formHasScripts(): boolean {
-  return state.formFields.some((f) => scriptsOf(f).some((s) => !!s));
+  return state.formFields.some((f) => !!f.has_rules || scriptsOf(f).some((s) => !!s));
 }
 
 /** A change of one field can change others. */
 export function formHasCalc(): boolean {
-  return state.formFields.some((f) => !!f.design?.calculate_script);
+  return state.formFields.some((f) => !!f.has_rules || !!f.design?.calculate_script);
 }
 
 export async function allowScripts(allowed: boolean): Promise<void> {

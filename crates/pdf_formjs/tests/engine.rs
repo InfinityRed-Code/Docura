@@ -197,3 +197,67 @@ fn util_and_the_field_object() {
     assert!(out.log.is_empty(), "{:?}", out.log);
     assert_eq!(out.values.get("r").map(String::as_str), Some("number;42;string;;3.14|42|x|1.234,6;2026-03-05"));
 }
+
+/// The rules script of the form designer (the fixture is what
+/// `formdesign-rules.ts` writes; its test keeps the two the same).
+#[test]
+fn rules_show_lock_require_and_set() {
+    let rules = include_str!("rules-sample.js");
+    let boxed = |value: &str| Field { value: value.into(), kind: "checkbox".into(), exports: vec!["Ja".into()], ..Field::default() };
+    let hidden = |value: &str| Field { display: 1, ..text(value) };
+    let fields = || {
+        vec![
+            ("gewerblich", boxed("Off")),
+            ("firma", hidden("")),
+            ("ustid", hidden("")),
+            ("summe", text("20")),
+            ("kunde.art", text("")),
+            ("land", text("DE-BY")),
+            ("rabatt", Field { readonly: true, ..text("") }),
+            ("hinweis", text("")),
+            ("docura_rules", with("", |s| s.calculate = rules.into())),
+        ]
+    };
+    let prop = |out: &pdf_formjs::Outcome, field: &str, key: &str| out.props.get(field).and_then(|p| p.get(key)).cloned();
+
+    // Ticking the box shows both fields and makes one required.
+    let out = commit(&form(fields(), &["docura_rules"]), Some(("gewerblich", "Ja"))).unwrap();
+    assert!(out.log.is_empty(), "{:?}", out.log);
+    assert_eq!(prop(&out, "firma", "display"), Some(0.into()));
+    assert_eq!(prop(&out, "ustid", "display"), Some(0.into()));
+    assert_eq!(prop(&out, "ustid", "required"), Some(true.into()));
+    // Nothing else changed: no property is written without a change.
+    assert_eq!(out.props.keys().map(String::as_str).collect::<Vec<_>>(), ["firma", "ustid"]);
+    assert_eq!(out.values.keys().map(String::as_str).collect::<Vec<_>>(), ["gewerblich"]);
+
+    // Unticking hides them again and empties what they held.
+    let mut shown = fields();
+    shown[0].1 = boxed("Ja");
+    shown[1].1 = text("Muster GmbH");
+    shown[2].1 = Field { required: true, ..text("DE123") };
+    let out = commit(&form(shown, &["docura_rules"]), Some(("gewerblich", "Off"))).unwrap();
+    assert_eq!(prop(&out, "firma", "display"), Some(1.into()));
+    assert_eq!(prop(&out, "ustid", "required"), Some(false.into()));
+    assert_eq!(out.values.get("firma").map(String::as_str), Some(""));
+    assert_eq!(out.values.get("ustid").map(String::as_str), Some(""));
+
+    // A number above the bound unlocks; one condition of several is enough.
+    let out = commit(&form(fields(), &["docura_rules"]), Some(("summe", "250"))).unwrap();
+    assert_eq!(prop(&out, "rabatt", "readonly"), Some(false.into()));
+    let out = commit(&form(fields(), &["docura_rules"]), Some(("kunde.art", "Stamm */ \"x\""))).unwrap();
+    assert_eq!(prop(&out, "rabatt", "readonly"), Some(false.into()));
+
+    // A decimal comma counts; every condition of the rule has to hold.
+    let out = commit(&form(fields(), &["docura_rules"]), Some(("summe", "0,2"))).unwrap();
+    assert_eq!(out.values.get("hinweis"), None);
+    let mut named = fields();
+    named[4].1 = text("Neu");
+    let out = commit(&form(named, &["docura_rules"]), Some(("summe", "0,2"))).unwrap();
+    assert_eq!(out.values.get("hinweis").map(String::as_str), Some("Mindestmenge"));
+
+    // Without a change (after a reset, in the designer) the rules run too.
+    let mut ticked = fields();
+    ticked[0].1 = boxed("Ja");
+    let out = commit(&form(ticked, &["docura_rules"]), None).unwrap();
+    assert_eq!(prop(&out, "firma", "display"), Some(0.into()));
+}

@@ -11,6 +11,31 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.16.0] — 2026-12-18
+
+Form designer, part 4a: rules (#74).
+
+### Added
+- **Rules (#74)**: in "Form design", a field or several selected fields get
+  rules without programming. *When* another field is ticked, filled in,
+  empty, equal to a value, contains a text, or is above or below a number
+  (several conditions, all or one of them), *then* the fields are shown,
+  hidden, locked, unlocked, made required or optional, get a value or lose
+  it; *otherwise* the opposite happens. A field can be emptied when it is
+  hidden. Rules follow a renamed field.
+- Rules are stored in the PDF as the calculation script of a hidden text
+  field (`docura_rules`, last in the order of calculations), so viewers
+  that run form scripts follow them as well. Docura does not list that
+  field.
+- Form scripts, also those of forms from other programs, can now show,
+  hide, lock and unlock fields and make them required (`display`,
+  `hidden`, `readonly`, `required`); until now only values and formats
+  took effect.
+
+### Changed
+- A required field that is hidden no longer counts as missing when the
+  form is checked.
+
 ## [1.15.1] — 2026-12-17
 
 ### Changed

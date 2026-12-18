@@ -951,7 +951,8 @@ function validateForm() {
   state.invalidFieldIds.clear();
   const missing: FormFieldInfo[] = [];
   for (const f of state.formFields) {
-    if (!f.required || f.readonly) continue;
+    // A hidden field cannot be filled in: it is not missing.
+    if (!f.required || f.readonly || fieldHidden(f)) continue;
     if (isFieldEmpty(f)) {
       missing.push(f);
       state.invalidFieldIds.add(f.id);

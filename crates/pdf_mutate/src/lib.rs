@@ -812,6 +812,21 @@ impl MutableDoc {
         form_design::set_calc_order(&mut self.inner, names)
     }
 
+    /// The script of the form's rules (see [`form_design::RULES_FIELD`]).
+    pub fn form_rules(&self) -> String {
+        form_design::rules_script(&self.inner)
+    }
+
+    /// Sets the script of the form's rules; empty removes them.
+    pub fn set_form_rules(&mut self, script: &str) -> MutateResult<()> {
+        form_design::set_rules_script(&mut self.inner, script)
+    }
+
+    /// Sets what a script changed about a field (locked, required, shown).
+    pub fn set_form_field_state(&mut self, name: &str, readonly: Option<bool>, required: Option<bool>, display: Option<u8>) -> MutateResult<()> {
+        form_design::set_field_state(&mut self.inner, name, readonly, required, display)
+    }
+
     /// Draws `shown` in the text field `name`, leaving its value alone.
     pub fn show_in_form_field(&mut self, name: &str, shown: &str) -> MutateResult<()> {
         form_design::show_in_field(&mut self.inner, name, shown)
