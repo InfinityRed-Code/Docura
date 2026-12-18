@@ -18,6 +18,7 @@ mod form;
 mod form_ap;
 pub mod form_design;
 pub mod form_detect;
+mod form_tags;
 mod images;
 mod inspect;
 mod ocr;

@@ -11,6 +11,22 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.19.0] — 2026-12-18
+
+Form designer, part 5b: fields in tagged PDFs (#74).
+
+### Added
+- **Accessible forms (#74)**: in a tagged PDF (one with a structure tree
+  for screen readers), a field made in "Form design" now takes part in
+  that tree: it gets a `/Form` structure element that points at the
+  field (`/OBJR`), below the document element, and the matching entries
+  (`/StructParent`, parent tree). Deleting the field removes them again.
+  The field's tooltip is what a screen reader reads as its name; "Check"
+  lists fields without one. Documents without tags are left as they are.
+- Known limits: the new elements are added at the end of the document
+  element, not at the field's place in the reading order; fields that
+  were in the file before are not tagged afterwards.
+
 ## [1.18.0] — 2026-12-18
 
 Form designer, part 5a: find fields and check the form (#74).
