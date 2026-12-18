@@ -132,6 +132,8 @@ export function defaultDesign(kind: FormFieldKind, name: string): FieldDesign {
     border_color: [0, 0, 0], fill_color: kind === "pushbutton" ? [0.9, 0.9, 0.9] : box ? [1, 1, 1] : null,
     border_width: 1, border_style: "solid", turns: 0,
     format_script: "", keystroke_script: "", validate_script: "", calculate_script: "",
+    action: "none", action_fields: [], action_page: 0, action_uri: "", action_script: "",
+    tab_skip: false, tab_next: "", tab_next_op: "", tab_next_value: "",
   };
 }
 
@@ -254,4 +256,41 @@ export function fieldTabOrder<T extends { page: number; annot_index?: number; re
     }
     return [...list].sort((a, b) => (a.annot_index ?? 0) - (b.annot_index ?? 0));
   });
+}
+
+/** Whether a field's jump ("after this field go to ...") is taken for the
+ * field's value. `op`: "" always, else is, isNot, empty, notEmpty,
+ * checked, unchecked. A box that is not ticked has "Off". */
+export function jumpHolds(op: string, wanted: string, value: string): boolean {
+  switch (op) {
+    case "": return true;
+    case "is": return value === wanted;
+    case "isNot": return value !== wanted;
+    case "empty": return value === "";
+    case "notEmpty": return value !== "";
+    case "checked": return value !== "" && value !== "Off";
+    case "unchecked": return value === "" || value === "Off";
+    default: return false;
+  }
+}
+
+type TabStop = { id: string; design?: { tab_skip: boolean; tab_next: string; tab_next_op: string; tab_next_value: string } | null };
+
+/** Where Tab goes from place `at` of `order` (fields in tab order): to the
+ * field the one at `at` names when its jump holds for `value` (forward
+ * only), else to the next field that Tab does not pass by. Null: nowhere
+ * else to go. */
+export function tabStep<T extends TabStop>(order: T[], at: number, dir: 1 | -1, value: string): T | null {
+  const from = order[at];
+  if (!from) return null;
+  const d = from.design;
+  if (dir === 1 && d?.tab_next && jumpHolds(d.tab_next_op, d.tab_next_value, value)) {
+    const target = order.find((f) => f.id === d.tab_next);
+    if (target && target !== from) return target;
+  }
+  for (let i = 1; i < order.length; i++) {
+    const f = order[(at + dir * i + order.length * i) % order.length];
+    if (!f.design?.tab_skip && f !== from) return f;
+  }
+  return null;
 }

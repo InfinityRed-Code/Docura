@@ -380,6 +380,29 @@ pub struct FieldOption {
     pub label: String,
 }
 
+/// What a field does when it is clicked (its /A action). The designer
+/// offers this for push buttons.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FieldActionKind {
+    #[default]
+    None,
+    /// Puts fields back to their default values: those named in
+    /// `action_fields`, or all of them.
+    Reset,
+    /// Shows page `action_page`.
+    GoToPage,
+    /// Opens the address `action_uri`.
+    Uri,
+    Print,
+    FirstPage,
+    PrevPage,
+    NextPage,
+    LastPage,
+    /// Runs `action_script` (JavaScript).
+    Script,
+}
+
 /// A form field as the designer describes it: what kind it is, how it
 /// behaves and how it looks. Used to create a field, to change one, and
 /// to report an existing one. Entries that a kind has no use for are
@@ -447,6 +470,25 @@ pub struct FieldDesign {
     /// Place of the field in the form's order of calculations (`/CO`).
     /// Read only; the order is set for the form as a whole.
     pub calc_index: Option<u32>,
+    /// What a click on the field does.
+    pub action: FieldActionKind,
+    /// Reset: the fields to reset; empty = the whole form.
+    pub action_fields: Vec<String>,
+    /// Go to page: the page, counted from 0.
+    pub action_page: u32,
+    pub action_uri: String,
+    pub action_script: String,
+    /// Tab passes the field by (it can still be clicked into). Other
+    /// programs do not know this; there the field keeps its place.
+    pub tab_skip: bool,
+    /// Tab goes from this field to the field of this name instead of the
+    /// next one; empty: the next one.
+    pub tab_next: String,
+    /// When the jump is taken: "" always, else "is", "isNot", "empty",
+    /// "notEmpty", "checked", "unchecked" of this field's value against
+    /// `tab_next_value`.
+    pub tab_next_op: String,
+    pub tab_next_value: String,
 }
 
 impl Default for FieldDesign {
@@ -492,6 +534,15 @@ impl Default for FieldDesign {
             validate_script: String::new(),
             calculate_script: String::new(),
             calc_index: None,
+            action: FieldActionKind::None,
+            action_fields: Vec::new(),
+            action_page: 0,
+            action_uri: String::new(),
+            action_script: String::new(),
+            tab_skip: false,
+            tab_next: String::new(),
+            tab_next_op: String::new(),
+            tab_next_value: String::new(),
         }
     }
 }

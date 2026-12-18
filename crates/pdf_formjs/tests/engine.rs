@@ -261,3 +261,31 @@ fn rules_show_lock_require_and_set() {
     let out = commit(&form(ticked, &["docura_rules"]), None).unwrap();
     assert_eq!(prop(&out, "firma", "display"), Some(0.into()));
 }
+
+/// A button's script: it changes fields, the calculations follow, and
+/// what it tells the user comes back.
+#[test]
+fn a_button_script_runs_and_calculations_follow() {
+    use pdf_formjs::action;
+    let fields = vec![
+        ("menge", Field { default_value: "1".into(), ..text("7") }),
+        ("preis", text("2")),
+        ("summe", with("14", |s| {
+            s.calculate = "event.value = this.getField(\"menge\").value * this.getField(\"preis\").value;".into();
+            s.format = "AFNumber_Format(2, 2, 0, 0, \" €\", false);".into();
+        })),
+        ("knopf", Field { kind: "pushbutton".into(), ..Field::default() }),
+    ];
+    let f = form(fields, &["summe"]);
+    let out = action(&f, "knopf", "this.resetForm([\"menge\"]); app.alert(\"Menge zurückgesetzt\"); event.target.readonly = true;").unwrap();
+    assert!(out.log.is_empty(), "{:?}", out.log);
+    assert_eq!(out.values.get("menge").map(String::as_str), Some("1"));
+    assert_eq!(out.values.get("summe").map(String::as_str), Some("2"));
+    assert_eq!(out.display.get("summe").map(String::as_str), Some("2,00 €"));
+    assert_eq!(out.alerts, ["Menge zurückgesetzt"]);
+    assert_eq!(out.props.get("knopf").and_then(|p| p.get("readonly")), Some(&true.into()));
+
+    // A broken script changes nothing and says so in the log.
+    let out = action(&f, "knopf", "this.getField(\"nobody\").value = 1;").unwrap();
+    assert!(out.values.is_empty() && out.log.len() == 1, "{:?}", out.log);
+}

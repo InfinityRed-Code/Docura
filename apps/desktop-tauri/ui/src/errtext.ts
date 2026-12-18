@@ -107,6 +107,8 @@ const RULES: Rule[] = [
   { re: /^(?:parse: )?FIELD_KIND_FIXED$/, key: "err.fieldKindFixed" },
   { re: /^(?:parse: )?FIELD_NOT_FOUND$/, key: "err.fieldNotFound" },
   { re: /^(?:parse: )?TAB_ORDER_INVALID$/, key: "err.tabOrderInvalid" },
+  { re: /^(?:parse: )?ACTION_PAGE_INVALID$/, key: "err.actionPageInvalid" },
+  { re: /^(?:parse: )?ACTION_URI_INVALID$/, key: "err.actionUriInvalid" },
   { re: /^(?:parse: )?FIELD_KIND_UNSUPPORTED$/, key: "err.fieldKindUnsupported" },
 ];
 

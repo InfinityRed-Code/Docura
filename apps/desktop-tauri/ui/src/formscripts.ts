@@ -22,8 +22,8 @@ export function scriptMode(): ScriptMode {
 /** What was decided for a document, by its id. */
 const decided = new Map<string, boolean>();
 
-const scriptsOf = (f: { design?: { format_script: string; keystroke_script: string; validate_script: string; calculate_script: string } | null }) =>
-  f.design ? [f.design.format_script, f.design.keystroke_script, f.design.validate_script, f.design.calculate_script] : [];
+const scriptsOf = (f: { design?: { format_script: string; keystroke_script: string; validate_script: string; calculate_script: string; action_script: string } | null }) =>
+  f.design ? [f.design.format_script, f.design.keystroke_script, f.design.validate_script, f.design.calculate_script, f.design.action_script] : [];
 
 export function formHasScripts(): boolean {
   return state.formFields.some((f) => !!f.has_rules || scriptsOf(f).some((s) => !!s));
@@ -32,6 +32,11 @@ export function formHasScripts(): boolean {
 /** A change of one field can change others. */
 export function formHasCalc(): boolean {
   return state.formFields.some((f) => !!f.has_rules || !!f.design?.calculate_script);
+}
+
+/** Whether the scripts of the open document run (decided, and yes). */
+export function scriptsAllowed(): boolean {
+  return !!state.currentDoc && decided.get(state.currentDoc) === true;
 }
 
 export async function allowScripts(allowed: boolean): Promise<void> {

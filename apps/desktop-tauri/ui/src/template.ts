@@ -1632,6 +1632,8 @@ export const CSS = `
   .formLayer .formCheck.stale.on::after { content:""; position:absolute; inset:18%; background:#000; pointer-events:none;
                   clip-path: polygon(8% 52%, 22% 38%, 40% 58%, 78% 12%, 92% 26%, 40% 88%); }
   .formLayer .formCheck.stale.on[data-kind=radio]::after { inset:28%; border-radius:50%; clip-path:none; }
+  .formLayer .formField.button { cursor:pointer; background:transparent; border-color:transparent; mix-blend-mode:normal; }
+  .formLayer .formField.button:hover, .formLayer .formField.button:focus-visible { background: rgba(74,140,255,0.18); border-color: rgba(74,140,255,0.9); outline:none; }
   .formLayer .formField.readonly { background: #e8e8e8; border-color: rgba(150,150,150,0.5); }
   .formLayer .formField.readonly .fieldEd:focus, .formLayer .formField.readonly.stale .fieldEd { background: #e8e8e8; }
   .formLayer .formField.required { border-color: rgba(220,160,40,0.85); }

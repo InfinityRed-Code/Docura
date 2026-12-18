@@ -2721,9 +2721,30 @@ fn set_form_scripts_allowed(document: DocumentId, allowed: bool) {
 /// `Ok(false)`: the form has no scripts and nothing was done; the caller
 /// writes the value itself.
 fn run_form_scripts(mdoc: &mut pdf_mutate::MutableDoc, changed: Option<(&str, &str)>) -> Result<bool, String> {
+    let form = script_form(mdoc);
+    if !form.has_scripts() {
+        return Ok(false);
+    }
+    let t = std::time::Instant::now();
+    let out = pdf_formjs::commit(&form, changed).map_err(|e| e.to_string())?;
+    if out.rejected {
+        return Err(format!("FORM_REJECTED: {}", out.message));
+    }
+    // The changed field first, also when its scripts left the value alone.
+    if let Some((name, value)) = changed {
+        let value = out.values.get(name).map_or(value, String::as_str);
+        mdoc.set_form_field(name, value).map_err(|e| e.to_string())?;
+    }
+    apply_script_outcome(mdoc, &form, &out, changed.map(|c| c.0));
+    tracing::info!("form scripts: {} values, {} formats in {:?}", out.values.len(), out.display.len(), t.elapsed());
+    Ok(true)
+}
+
+/// The form as its scripts see it.
+fn script_form(mdoc: &pdf_mutate::MutableDoc) -> pdf_formjs::Form {
     use pdf_types::FormFieldKind as K;
     let (fields, order) = mdoc.form_script_fields();
-    let form = pdf_formjs::Form {
+    pdf_formjs::Form {
         order,
         fields: fields
             .into_iter()
@@ -2752,25 +2773,17 @@ fn run_form_scripts(mdoc: &mut pdf_mutate::MutableDoc, changed: Option<(&str, &s
                 (f.name, field)
             })
             .collect(),
-    };
-    if !form.has_scripts() {
-        return Ok(false);
     }
-    let t = std::time::Instant::now();
-    let out = pdf_formjs::commit(&form, changed).map_err(|e| e.to_string())?;
+}
+
+/// Writes what scripts did to the document: values (but the one of
+/// `written`, which the caller wrote), field states, formatted texts.
+fn apply_script_outcome(mdoc: &mut pdf_mutate::MutableDoc, form: &pdf_formjs::Form, out: &pdf_formjs::Outcome, written: Option<&str>) {
     for line in &out.log {
         tracing::warn!("form script: {line}");
     }
-    if out.rejected {
-        return Err(format!("FORM_REJECTED: {}", out.message));
-    }
-    // The changed field first, also when its scripts left the value alone.
-    if let Some((name, value)) = changed {
-        let value = out.values.get(name).map_or(value, String::as_str);
-        mdoc.set_form_field(name, value).map_err(|e| e.to_string())?;
-    }
     for (name, value) in &out.values {
-        if changed.is_some_and(|c| c.0 == name) {
+        if written == Some(name.as_str()) {
             continue;
         }
         if let Err(e) = mdoc.set_form_field(name, value) {
@@ -2793,8 +2806,46 @@ fn run_form_scripts(mdoc: &mut pdf_mutate::MutableDoc, changed: Option<(&str, &s
             let _ = mdoc.show_in_form_field(name, shown);
         }
     }
-    tracing::info!("form scripts: {} values, {} formats in {:?}", out.values.len(), out.display.len(), t.elapsed());
-    Ok(true)
+}
+
+/// What a button's script did: the document after it, and what the script
+/// told the user (`app.alert`).
+#[derive(serde::Serialize)]
+struct FormActionResult {
+    snapshot: DocSnapshot,
+    alerts: Vec<String>,
+}
+
+/// Runs the script of the button at `annot_index` of `page` (its click
+/// action). Refused when the scripts of the document are not allowed.
+#[tauri::command]
+async fn run_form_action(
+    state: tauri::State<'_, AppState>,
+    document: DocumentId,
+    page: u32,
+    annot_index: u32,
+) -> Result<FormActionResult, String> {
+    if !form_scripts_allowed(document) {
+        return Err("FORM_SCRIPTS_OFF".into());
+    }
+    let engine = state.engine.clone();
+    let (pre_bytes, new_bytes, alerts) = tokio::task::spawn_blocking(move || -> Result<(Vec<u8>, Vec<u8>, Vec<String>), String> {
+        let bytes = engine.document_bytes(document).map_err(|e| e.to_string())?;
+        let mut mdoc = pdf_mutate::MutableDoc::from_bytes(&bytes).map_err(|e| e.to_string())?;
+        let design = mdoc.form_designs().remove(&(page, annot_index)).ok_or("FIELD_NOT_FOUND")?;
+        if design.action != pdf_types::FieldActionKind::Script {
+            return Err("FIELD_NOT_FOUND".into());
+        }
+        let form = script_form(&mdoc);
+        let out = pdf_formjs::action(&form, &design.name, &design.action_script).map_err(|e| e.to_string())?;
+        apply_script_outcome(&mut mdoc, &form, &out, None);
+        let changed = mdoc.to_bytes().map_err(|e| e.to_string())?;
+        Ok((bytes, changed, out.alerts))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let snapshot = commit_mutation(state, document, pre_bytes, new_bytes).await?;
+    Ok(FormActionResult { snapshot, alerts })
 }
 
 /// Runs a change of the form designer on the document and commits it as
@@ -3051,6 +3102,8 @@ async fn set_form_field(
 async fn reset_form(
     state: tauri::State<'_, AppState>,
     document: DocumentId,
+    // A button that resets part of the form: these fields only.
+    names: Option<Vec<String>>,
 ) -> Result<DocSnapshot, String> {
     let engine = state.engine.clone();
     let (pre_bytes, new_bytes) =
@@ -3058,7 +3111,7 @@ async fn reset_form(
             let bytes = engine.document_bytes(document).map_err(|e| e.to_string())?;
             let mut mdoc =
                 pdf_mutate::MutableDoc::from_bytes(&bytes).map_err(|e| e.to_string())?;
-            mdoc.reset_form().map_err(|e| e.to_string())?;
+            mdoc.reset_form_fields(names.as_deref().unwrap_or(&[])).map_err(|e| e.to_string())?;
             if form_scripts_allowed(document) {
                 if let Err(e) = run_form_scripts(&mut mdoc, None) {
                     tracing::warn!("reset_form: form scripts: {e}");
@@ -4438,6 +4491,7 @@ pub fn run() {
             set_form_calc_order,
             form_rules,
             set_form_rules,
+            run_form_action,
             set_form_scripts_allowed,
             set_form_field,
             reset_form,

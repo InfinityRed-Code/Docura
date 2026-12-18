@@ -812,6 +812,11 @@ impl MutableDoc {
         form_design::set_calc_order(&mut self.inner, names)
     }
 
+    /// Resets the named fields to their default values; all when empty.
+    pub fn reset_form_fields(&mut self, names: &[String]) -> MutateResult<()> {
+        form::reset_form_fields(&mut self.inner, names)
+    }
+
     /// The script of the form's rules (see [`form_design::RULES_FIELD`]).
     pub fn form_rules(&self) -> String {
         form_design::rules_script(&self.inner)

@@ -4,8 +4,8 @@ import type {
   AnnotationInfo, DocSnapshot, DrawState, FormFieldInfo, MarkupKind,
   RectPt, ShapeKindUi, Slot,
 } from "./types";
-import { fieldTabOrder } from "./formdesign-geom";
-import { decideScripts, formHasCalc } from "./formscripts";
+import { fieldTabOrder, tabStep } from "./formdesign-geom";
+import { decideScripts, formHasCalc, scriptsAllowed } from "./formscripts";
 import { message } from "@tauri-apps/plugin-dialog";
 import { state, callbacks } from "./state";
 import { t, errText } from "./i18n";
@@ -1053,9 +1053,74 @@ function focusField(f: FormFieldInfo) {
     }
     wrap.scrollIntoView({ block: "center", behavior: "smooth" });
     const ed = wrap.querySelector("input, textarea, select") as HTMLElement | null;
-    ed?.focus({ preventScroll: true });
+    // A button has no control inside: it takes the focus itself.
+    (ed ?? wrap).focus({ preventScroll: true });
   };
   requestAnimationFrame(attempt);
+}
+
+/** Tab in a form field: on to the next field in the form's tab order,
+ * past the fields Tab passes by, or where the field's jump leads. */
+function onFormTab(ev: KeyboardEvent) {
+  if (ev.key !== "Tab" || ev.ctrlKey || ev.altKey || ev.metaKey) return;
+  const wrap = (ev.target as HTMLElement | null)?.closest?.(".formLayer .formField") as HTMLElement | null;
+  if (!wrap) return;
+  const fields = orderedFillableFields();
+  // The field Tab leaves need not be a stop itself (it is passed by).
+  const from = state.formFields.find((f) => fieldKey(f) === wrap.dataset.fieldKey);
+  if (!from) return;
+  const order = fields.includes(from) ? fields : fieldTabOrder([...fields, from]);
+  // The value as it stands in the control: it is written while Tab moves on.
+  const box = wrap.querySelector<HTMLInputElement>("input[type=checkbox]");
+  const ed = wrap.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("input, textarea, select");
+  const value = box ? (box.checked ? from.export_value || "Yes" : "Off") : ed?.value ?? "";
+  const next = tabStep(order, order.indexOf(from), ev.shiftKey ? -1 : 1, value);
+  if (!next) return;
+  ev.preventDefault();
+  focusField(next);
+}
+
+/** A click on a button of the form: what its action says. */
+async function runFieldAction(f: FormFieldInfo) {
+  const d = f.design;
+  if (!d || !state.currentDoc || d.action === "none") return;
+  try {
+    switch (d.action) {
+      case "reset": {
+        state.invalidFieldIds.clear();
+        await decideScripts();
+        applyDocSnapshot(await invoke<DocSnapshot>("reset_form", { document: state.currentDoc, names: d.action_fields.length ? d.action_fields : null }));
+        setStatus(t("form.resetDone"));
+        break;
+      }
+      case "go_to_page": goToPage(d.action_page); break;
+      case "first_page": goToPage(0); break;
+      case "prev_page": goToPage(Math.max(state.currentPage - 1, 0)); break;
+      case "next_page": goToPage(Math.min(state.currentPage + 1, state.pageCount - 1)); break;
+      case "last_page": goToPage(state.pageCount - 1); break;
+      case "print": document.getElementById("printBtn")?.click(); break;
+      case "uri": {
+        // An address from the file: never opened without the user's yes.
+        if (await confirmDialog(t("form.linkAsk", { url: d.action_uri }), { title: t("form.linkTitle"), kind: "warning" })) {
+          await invoke("open_external", { url: d.action_uri });
+        }
+        break;
+      }
+      case "script": {
+        await decideScripts();
+        if (!scriptsAllowed()) {
+          setStatus(t("form.scriptsOff"));
+          break;
+        }
+        const res = await invoke<{ snapshot: DocSnapshot; alerts: string[] }>("run_form_action", { document: state.currentDoc, page: f.page, annotIndex: f.annot_index ?? 0 });
+        applyDocSnapshot(res.snapshot);
+        if (res.alerts.length) void message(res.alerts.join("\n\n"), { title: t("form.alertTitle") }).catch(() => {});
+        break;
+      }
+    }
+  } catch (e) {
+    setStatus(t("form.actionError", { e: errText(e) }));
+  }
 }
 
 function navigateField(dir: 1 | -1) {
@@ -1333,6 +1398,22 @@ function buildFormFieldWrap(f: FormFieldInfo): HTMLElement {
   } else if (f.kind === "signature") {
     wrap.classList.add("signature");
     wrap.textContent = t("btn.signature");
+  } else if (f.kind === "pushbutton") {
+    // The page draws the button; this is what takes the click.
+    wrap.classList.add("button");
+    wrap.tabIndex = 0;
+    wrap.setAttribute("role", "button");
+    wrap.title = f.design?.caption || f.id;
+    const run = () => {
+      const now = state.formFields.find((x) => fieldKey(x) === wrap.dataset.fieldKey);
+      if (now && !now.readonly) void runFieldAction(now);
+    };
+    wrap.addEventListener("click", run);
+    wrap.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Enter" && ev.key !== " ") return;
+      ev.preventDefault();
+      run();
+    });
   }
   return wrap;
 }
@@ -1378,6 +1459,14 @@ async function writeFormField(name: string, value: string, reloadAll = false) {
     });
     settleStale(name);
     if (updated) {
+      // The answer is the field as the page shows it; what the designer
+      // set (passed by on Tab, jumps, visibility) is unchanged by a value.
+      const old = state.formFields.find((f) => f.id === name && f.page === updated.page && f.annot_index === updated.annot_index);
+      if (old) {
+        updated.design ??= old.design;
+        updated.page_tabs ??= old.page_tabs;
+        updated.has_rules ??= old.has_rules;
+      }
       const idx = state.formFields.findIndex((f) => f.id === name);
       if (idx >= 0) state.formFields[idx] = updated;
       const list = state.formFieldsByPage.get(updated.page);
@@ -1800,6 +1889,7 @@ export function initAnnot() {
   // Form action buttons
   document.getElementById("formValidateBtn")!.addEventListener("click", validateForm);
   document.getElementById("formResetBtn")!.addEventListener("click", () => void runResetForm());
+  document.addEventListener("keydown", onFormTab);
   dom.formPrevBtn.addEventListener("click", () => navigateField(-1));
   dom.formNextBtn.addEventListener("click", () => navigateField(1));
   dom.formHighlightBtn.addEventListener("click", toggleFormHighlight);
