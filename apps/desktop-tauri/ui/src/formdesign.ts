@@ -11,7 +11,7 @@
 // Geometry and naming live in formdesign-geom.ts (no DOM, unit-tested).
 
 import { invoke } from "@tauri-apps/api/core";
-import type { DocSnapshot, FieldDesign, FormFieldInfo, FormFieldKind, Slot } from "./types";
+import type { DocSnapshot, FieldActionKind, FieldDesign, FormFieldInfo, FormFieldKind, Slot } from "./types";
 import { state, callbacks } from "./state";
 import { t } from "./i18n";
 import { setStatus } from "./dom";
@@ -1123,6 +1123,90 @@ async function writeRules(rules: Rule[], edits: ReturnType<typeof edit>[] = [], 
   await commit("set_form_rules", { script: buildRules(next), edits });
 }
 
+/** What a click on a button does. */
+function actionSection(f: FormFieldInfo, d: FieldDesign): HTMLElement {
+  const key = `${keyOf(f)}:a`;
+  const kind = (drafts.get(key) ?? d.action) as FieldActionKind;
+  const kinds: FieldActionKind[] = ["none", "reset", "go_to_page", "first_page", "prev_page", "next_page", "last_page", "print", "uri", "script"];
+  const write = (change: (x: FieldDesign) => void, script = false) => {
+    drafts.delete(key);
+    void (script ? setScripts(change) : updateDesign(change));
+  };
+  const rows: (Row | null | false)[] = [
+    row(t("fd.act.type"), select<FieldActionKind>(kind, kinds.map((k) => [k, t(`fd.act.${k}`)] as [FieldActionKind, string]), (v) => {
+      // An address and a script have to be typed first.
+      if (v === "uri" || v === "script") {
+        drafts.set(key, v);
+        renderPanel();
+      } else {
+        write((x) => { x.action = v; x.action_page = Math.min(x.action_page, state.pageCount - 1); });
+      }
+    })),
+  ];
+  if (kind === "reset") {
+    const names = [...new Set(state.formFields.filter((x) => x.kind !== "pushbutton" && x.kind !== "signature").map((x) => x.id))];
+    const pick = document.createElement("div");
+    pick.className = "fdPick";
+    for (const n of names) {
+      pick.appendChild(check(n, d.action_fields.includes(n), (on) => write((x) => { x.action_fields = on ? [...x.action_fields, n] : x.action_fields.filter((c) => c !== n); })));
+    }
+    const note = document.createElement("p");
+    note.className = "fdNote";
+    note.textContent = t("fd.act.resetHint");
+    rows.push(stack(t("fd.act.resetFields"), pick), note);
+  } else if (kind === "go_to_page") {
+    rows.push(row(t("fd.act.page"), numberInput(d.action_page + 1, (v) => write((x) => { x.action_page = Math.min(Math.max(Math.round(v), 1), state.pageCount) - 1; }), 1)));
+  } else if (kind === "uri") {
+    rows.push(stack(t("fd.act.address"), textInput(d.action === "uri" ? d.action_uri : "", (v) => {
+      const url = v.trim();
+      if (!/^(https?:\/\/|mailto:)[\x21-\x7e]+$/i.test(url)) {
+        setStatus(t("fd.act.badAddress"));
+        return;
+      }
+      write((x) => { x.action = "uri"; x.action_uri = url; });
+    })));
+    const note = document.createElement("p");
+    note.className = "fdNote";
+    note.textContent = t("fd.act.addressHint");
+    rows.push(note);
+  } else if (kind === "script") {
+    rows.push(stack(t("fd.act.scriptText"), codeArea(d.action === "script" ? d.action_script : "", (v) => write((x) => {
+      x.action = v.trim() ? "script" : "none";
+      x.action_script = v;
+    }, true))));
+  }
+  return section(t("fd.sec.action"), rows);
+}
+
+/** How Tab treats the field: passed by, and where it goes on from it. */
+function tabSection(f: FormFieldInfo, d: FieldDesign): HTMLElement {
+  const set = (change: (x: FieldDesign) => void) => void updateDesign(change);
+  const names = [...new Set(state.formFields.filter((x) => x.kind !== "signature").map((x) => x.id))].filter((n) => n !== f.id);
+  const targets: [string, string][] = [["", t("fd.tabs.nextField")], ...names.map((n) => [n, n] as [string, string])];
+  if (d.tab_next && !names.includes(d.tab_next)) targets.push([d.tab_next, d.tab_next]);
+  const ops = f.kind === "checkbox" ? ["", "checked", "unchecked"] : f.kind === "radio" ? ["", "is", "isNot", "checked", "unchecked"] : ["", "is", "isNot", "empty", "notEmpty"];
+  const choices = choicesOf(f.id);
+  const valued = d.tab_next_op === "is" || d.tab_next_op === "isNot";
+  const note = document.createElement("p");
+  note.className = "fdNote";
+  note.textContent = t("fd.tabs.hint");
+  return section(t("fd.sec.tabs"), [
+    check(t("fd.tabs.skip"), d.tab_skip, (v) => set((x) => { x.tab_skip = v; })),
+    f.kind !== "pushbutton" && row(t("fd.tabs.next"), select(d.tab_next, targets, (v) => set((x) => {
+      x.tab_next = v;
+      if (!v) { x.tab_next_op = ""; x.tab_next_value = ""; }
+    }))),
+    !!d.tab_next && row(t("fd.tabs.when"), select(ops.includes(d.tab_next_op) ? d.tab_next_op : "", ops.map((o) => [o, o ? t(`fd.rule.op.${o}`) : t("fd.tabs.always")] as [string, string]), (v) => set((x) => {
+      x.tab_next_op = v;
+      if (v !== "is" && v !== "isNot") x.tab_next_value = "";
+    }))),
+    !!d.tab_next && valued && row(t("fd.tabs.value"), choices
+      ? select(d.tab_next_value, (choices.some(([v]) => v === d.tab_next_value) ? choices : [[d.tab_next_value, d.tab_next_value] as [string, string], ...choices]), (v) => set((x) => { x.tab_next_value = v; }))
+      : textInput(d.tab_next_value, (v) => set((x) => { x.tab_next_value = v; }))),
+    note,
+  ]);
+}
+
 /** The operators that make sense for a field of this kind. */
 function opsFor(kind: FormFieldKind | undefined): RuleOp[] {
   if (kind === "checkbox") return ["checked", "unchecked"];
@@ -1237,6 +1321,15 @@ async function renameField(f: FormFieldInfo, d: FieldDesign, name: string) {
     if (o === f || !o.design || !script) continue;
     const next = renameInCalc(script, f.id, name);
     if (next !== script) edits.push(edit(o, { ...structuredClone(o.design), calculate_script: next }));
+  }
+  // Jumps and reset buttons that name the field.
+  for (const o of state.formFields) {
+    if (o === f || !o.design || (o.design.tab_next !== f.id && !o.design.action_fields.includes(f.id))) continue;
+    const at = edits.findIndex((e) => e.page === o.page && e.annot_index === (o.annot_index ?? 0));
+    const base = at >= 0 ? edits[at].design : structuredClone(o.design);
+    const next = { ...base, tab_next: base.tab_next === f.id ? name : base.tab_next, action_fields: base.action_fields.map((n) => (n === f.id ? name : n)) };
+    if (at >= 0) edits[at] = edit(o, next);
+    else edits.push(edit(o, next));
   }
   // Other widgets of the name (a radio group) keep it: nothing to follow.
   const last = state.formFields.filter((x) => x.id === f.id).length === 1;
@@ -1516,8 +1609,10 @@ function properties(f: FormFieldInfo): HTMLElement[] {
     out.push(section(t("fd.sec.value"), [row(t("fd.caption"), textInput(d.caption, (v) => set((x) => { x.caption = v; })))]));
   }
 
+  if (kind === "pushbutton") out.push(actionSection(f, d));
   if (isText) out.push(...scriptSections(f, d));
   out.push(rulesSection([f]));
+  if (kind !== "signature") out.push(tabSection(f, d));
 
   out.push(section(t("fd.sec.look"), [
     hasText && row(t("fd.font"), select(d.font_family, [["Helv", "Helvetica"], ["Times", "Times"], ["Cour", "Courier"]], (v) => set((x) => { x.font_family = v; }))),

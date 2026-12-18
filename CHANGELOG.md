@@ -11,6 +11,39 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.17.0] — 2026-12-18
+
+Form designer, part 4b: button actions and the Tab key (#74).
+
+### Added
+- **Buttons do something (#74)**: in "Form design", a button gets an
+  action: reset the whole form or chosen fields, go to a page (a given
+  one, first, previous, next, last), print, open a web address, or run a
+  script. They are written as the standard PDF actions, so other viewers
+  run them too. When a form is filled in, buttons can be clicked and
+  reached with Tab (Enter or Space presses them); this also holds for
+  buttons of forms from other programs. Docura asks before it opens an
+  address from a form. A button's script runs in the same sandbox as the
+  other form scripts and may show a message (`app.alert`).
+- **Tab key per field (#74)**: "Tab passes this field by" (it can still
+  be clicked into), and "then on to" a chosen field, always or when the
+  field is ticked, empty, or holds a given value. Docura follows this
+  when the form is filled in. PDF has no place for it: it is stored in an
+  entry of Docura's own (`/DocuraTab`), and other viewers keep the plain
+  tab order.
+- Jumps and reset buttons follow a renamed field.
+
+### Changed
+- When a form is filled in, Tab and Shift+Tab now walk the fields in the
+  form's tab order (by rows, by columns, or as set by hand) and wrap
+  around at the ends; until now Tab followed the order in which the
+  fields were stored on the page.
+
+### Fixed
+- After a value was typed into a field, that field lost what the form
+  designer had set for it until the form was read again; a field that was
+  set to hidden could show up in fill mode.
+
 ## [1.16.0] — 2026-12-18
 
 Form designer, part 4a: rules (#74).

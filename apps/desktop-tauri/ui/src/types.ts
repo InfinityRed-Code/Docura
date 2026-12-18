@@ -315,7 +315,24 @@ export interface FieldDesign {
   calculate_script: string;
   /** Place in the form's order of calculations; read only. */
   calc_index?: number | null;
+  /** What a click on the field does (push buttons). */
+  action: FieldActionKind;
+  /** Reset: the fields to reset; empty = the whole form. */
+  action_fields: string[];
+  /** Go to page: counted from 0. */
+  action_page: number;
+  action_uri: string;
+  action_script: string;
+  /** Tab passes the field by. */
+  tab_skip: boolean;
+  /** Tab goes on to this field; empty: the next one. */
+  tab_next: string;
+  /** "" always, else is, isNot, empty, notEmpty, checked, unchecked. */
+  tab_next_op: string;
+  tab_next_value: string;
 }
+
+export type FieldActionKind = "none" | "reset" | "go_to_page" | "uri" | "print" | "first_page" | "prev_page" | "next_page" | "last_page" | "script";
 
 /** See pdf_types::FieldTextStyle. Sizes are in page points, like `rect_pt`. */
 export interface FieldTextStyle {

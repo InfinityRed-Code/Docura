@@ -159,3 +159,28 @@ test("fields are walked as the page says: annotation order, rows or columns", ()
   assert.equal(ids(fieldTabOrder(page("C"))), "tl bl tr br");
   assert.equal(ids(fieldTabOrder(page("S"))), "br tl bl tr");
 });
+
+test("Tab passes fields by and takes a field's jump when it holds", async () => {
+  const { jumpHolds, tabStep } = await import("../src/formdesign-geom.ts");
+  const f = (id, design = {}) => ({ id, design: { tab_skip: false, tab_next: "", tab_next_op: "", tab_next_value: "", ...design } });
+  const order = [f("a"), f("b", { tab_skip: true }), f("c", { tab_next: "e", tab_next_op: "is", tab_next_value: "Nein" }), f("d"), f("e"), f("z", { tab_skip: true })];
+  const ids = (at, dir, value = "") => tabStep(order, at, dir, value)?.id ?? null;
+  assert.equal(ids(0, 1), "c");
+  assert.equal(ids(2, 1, "Ja"), "d");
+  assert.equal(ids(2, 1, "Nein"), "e");
+  // Backwards there are no jumps; the ends wrap around the passed-by field.
+  assert.equal(ids(2, -1, "Nein"), "a");
+  assert.equal(ids(4, 1), "a");
+  assert.equal(ids(0, -1), "e");
+  // A field that is passed by can be left like any other.
+  assert.equal(ids(1, 1), "c");
+  // A jump to a field that is gone, or to itself: the next field.
+  assert.equal(tabStep([f("a", { tab_next: "nobody" }), f("b")], 0, 1, "").id, "b");
+  assert.equal(tabStep([f("a", { tab_next: "a" }), f("b")], 0, 1, "").id, "b");
+  assert.equal(tabStep([f("a")], 0, 1, ""), null);
+  assert.equal(tabStep([f("a"), f("b", { tab_skip: true })], 0, 1, ""), null);
+
+  assert.deepEqual(["", "is", "isNot", "empty", "notEmpty", "checked", "unchecked", "?"].map((op) => jumpHolds(op, "x", "x")), [true, true, false, false, true, true, false, false]);
+  assert.equal(jumpHolds("checked", "", "Off"), false);
+  assert.equal(jumpHolds("unchecked", "", "Off"), true);
+});

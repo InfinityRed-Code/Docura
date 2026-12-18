@@ -15,7 +15,7 @@
 use std::collections::HashMap;
 
 use lopdf::{dictionary, Dictionary, Document, Object, ObjectId, Stream};
-use pdf_types::{CheckStyle, FieldBorderStyle, FieldDesign, FieldOption, FieldVisibility, FormFieldKind, RectPt};
+use pdf_types::{CheckStyle, FieldActionKind, FieldBorderStyle, FieldDesign, FieldOption, FieldVisibility, FormFieldKind, RectPt};
 
 use crate::annotations::{append_annot_to_page, ensure_std_font, page_id_for, page_view, pdf_string_utf16be, rect_native, std_font};
 use crate::{MutateError, MutateResult};
@@ -329,6 +329,7 @@ fn on_state(d: &FieldDesign, fallback: &str) -> String {
 
 /// What the widget itself carries: place, visibility, look.
 fn apply_widget(doc: &mut Document, widget: ObjectId, d: &FieldDesign, rect: Option<(f32, f32, f32, f32)>) -> MutateResult<()> {
+    apply_behaviour(doc, widget, d)?;
     let text_kind = matches!(d.kind, FormFieldKind::Text | FormFieldKind::ComboBox | FormFieldKind::ListBox | FormFieldKind::PushButton);
     let da = if text_kind {
         let (key, base) = std_font(&d.font_family, d.bold, d.italic);
@@ -397,6 +398,146 @@ fn apply_widget(doc: &mut Document, widget: ObjectId, d: &FieldDesign, rect: Opt
     }
     Ok(())
 }
+
+/// The action of a widget (/A) as the designer knows it; `None` in the
+/// first place when it is of a kind the designer does not offer (it is
+/// then left alone).
+struct ReadAction {
+    known: bool,
+    kind: FieldActionKind,
+    fields: Vec<String>,
+    page: u32,
+    uri: String,
+    script: String,
+}
+
+fn read_action(doc: &Document, w: &Dictionary) -> ReadAction {
+    let mut out = ReadAction { known: true, kind: FieldActionKind::None, fields: Vec::new(), page: 0, uri: String::new(), script: String::new() };
+    let Some(action) = get(doc, w, b"A") else { return out };
+    let Object::Dictionary(a) = action else {
+        out.known = false;
+        return out;
+    };
+    // A chain of actions is more than the designer shows.
+    let chained = a.has(b"Next");
+    match get(doc, a, b"S").and_then(name_of).as_deref() {
+        Some("ResetForm") if !chained && get(doc, a, b"Flags").and_then(number).unwrap_or(0.0) as i64 & 1 == 0 => {
+            out.kind = FieldActionKind::Reset;
+            if let Some(Object::Array(list)) = get(doc, a, b"Fields") {
+                for o in list {
+                    match deref(doc, o) {
+                        Object::Reference(_) => {}
+                        Object::Dictionary(_) => {
+                            if let Ok(id) = o.as_reference() {
+                                out.fields.push(full_name(doc, id));
+                            }
+                        }
+                        other => out.fields.extend(text(other)),
+                    }
+                }
+            }
+        }
+        Some("GoTo") if !chained => {
+            let page = match get(doc, a, b"D") {
+                Some(Object::Array(d)) => d.first().and_then(|p| p.as_reference().ok()),
+                _ => None,
+            };
+            match page.and_then(|id| doc.get_pages().into_iter().find(|(_, p)| *p == id)) {
+                Some((n, _)) => {
+                    out.kind = FieldActionKind::GoToPage;
+                    out.page = n.saturating_sub(1);
+                }
+                None => out.known = false,
+            }
+        }
+        Some("URI") if !chained => {
+            out.kind = FieldActionKind::Uri;
+            out.uri = get(doc, a, b"URI").and_then(text).unwrap_or_default();
+        }
+        Some("Named") if !chained => match get(doc, a, b"N").and_then(name_of).as_deref() {
+            Some("Print") => out.kind = FieldActionKind::Print,
+            Some("FirstPage") => out.kind = FieldActionKind::FirstPage,
+            Some("PrevPage") => out.kind = FieldActionKind::PrevPage,
+            Some("NextPage") => out.kind = FieldActionKind::NextPage,
+            Some("LastPage") => out.kind = FieldActionKind::LastPage,
+            _ => out.known = false,
+        },
+        Some("JavaScript") if !chained => {
+            out.kind = FieldActionKind::Script;
+            out.script = script_of(doc, action);
+        }
+        _ => out.known = false,
+    }
+    out
+}
+
+/// Writes the action and the tab entries of `d` on the widget.
+fn apply_behaviour(doc: &mut Document, widget: ObjectId, d: &FieldDesign) -> MutateResult<()> {
+    let old = read_action(doc, doc.get_dictionary(widget).map_err(|e| bad(e.to_string()))?);
+    let named = |n: &str| dictionary! { "S" => "Named", "N" => Object::Name(n.as_bytes().to_vec()) };
+    let action = match d.action {
+        FieldActionKind::None => None,
+        FieldActionKind::Reset => {
+            let mut a = dictionary! { "S" => "ResetForm" };
+            if !d.action_fields.is_empty() {
+                a.set("Fields", d.action_fields.iter().map(|n| text_obj(n)).collect::<Vec<_>>());
+            }
+            Some(a)
+        }
+        FieldActionKind::GoToPage => {
+            let page = page_id_for(doc, d.action_page).map_err(|_| bad("ACTION_PAGE_INVALID"))?;
+            Some(dictionary! { "S" => "GoTo", "D" => vec![Object::Reference(page), Object::Name(b"Fit".to_vec())] })
+        }
+        FieldActionKind::Uri => {
+            let uri = d.action_uri.trim();
+            if uri.is_empty() || !uri.is_ascii() {
+                return Err(bad("ACTION_URI_INVALID"));
+            }
+            Some(dictionary! { "S" => "URI", "URI" => Object::string_literal(uri) })
+        }
+        FieldActionKind::Print => Some(named("Print")),
+        FieldActionKind::FirstPage => Some(named("FirstPage")),
+        FieldActionKind::PrevPage => Some(named("PrevPage")),
+        FieldActionKind::NextPage => Some(named("NextPage")),
+        FieldActionKind::LastPage => Some(named("LastPage")),
+        FieldActionKind::Script if d.action_script.trim().is_empty() => None,
+        // An unchanged script keeps its action as it is (a stream stays one).
+        FieldActionKind::Script if old.kind == FieldActionKind::Script && old.script == d.action_script => {
+            doc.get_dictionary(widget).ok().and_then(|w| get(doc, w, b"A")).and_then(|a| a.as_dict().ok()).cloned()
+        }
+        FieldActionKind::Script => Some(dictionary! { "S" => "JavaScript", "JS" => text_obj(&d.action_script) }),
+    };
+    let w = doc.get_dictionary_mut(widget).map_err(|e| bad(e.to_string()))?;
+    match action {
+        Some(a) => w.set("A", a),
+        // An action the designer does not know stays.
+        None if old.known => {
+            w.remove(b"A");
+        }
+        None => {}
+    }
+    if d.tab_skip || !d.tab_next.is_empty() {
+        let mut tab = Dictionary::new();
+        if d.tab_skip {
+            tab.set("Skip", true);
+        }
+        if !d.tab_next.is_empty() {
+            tab.set("Next", text_obj(&d.tab_next));
+            if !d.tab_next_op.is_empty() {
+                tab.set("Op", text_obj(&d.tab_next_op));
+                tab.set("Value", text_obj(&d.tab_next_value));
+            }
+        }
+        w.set(TAB_KEY, tab);
+    } else {
+        w.remove(TAB_KEY.as_bytes());
+    }
+    Ok(())
+}
+
+/// Widget entry of Docura's own for what PDF has no place for: a field
+/// Tab passes by, and where Tab goes from a field.
+const TAB_KEY: &str = "DocuraTab";
 
 /// The JavaScript of an action dictionary: /JS as a string or a stream.
 fn script_of(doc: &Document, action: &Object) -> String {
@@ -1279,6 +1420,12 @@ fn read_design(doc: &Document, widget: ObjectId, w: &Dictionary) -> FieldDesign 
         .map(|s| crate::form_ap::parse_da(&s))
         .unwrap_or_default();
     let (family, bold, italic) = crate::form_ap::classify_font(&da.font);
+    let action = read_action(doc, w);
+    let tab = match get(doc, w, TAB_KEY.as_bytes()) {
+        Some(Object::Dictionary(t)) => Some(t),
+        _ => None,
+    };
+    let tab_text = |key: &[u8]| tab.and_then(|t| get(doc, t, key)).and_then(text).unwrap_or_default();
     let mk = match get(doc, w, b"MK") {
         Some(Object::Dictionary(m)) => Some(m),
         _ => None,
@@ -1367,6 +1514,15 @@ fn read_design(doc: &Document, widget: ObjectId, w: &Dictionary) -> FieldDesign 
         validate_script: script(b"V"),
         calculate_script: script(b"C"),
         calc_index: calc_fields(doc).iter().position(|f| *f == field).map(|i| i as u32),
+        action: action.kind,
+        action_fields: action.fields,
+        action_page: action.page,
+        action_uri: action.uri,
+        action_script: action.script,
+        tab_skip: tab.and_then(|t| get(doc, t, b"Skip")).is_some_and(|o| matches!(o, Object::Boolean(true))),
+        tab_next: tab_text(b"Next"),
+        tab_next_op: tab_text(b"Op"),
+        tab_next_value: tab_text(b"Value"),
     }
 }
 
@@ -1677,6 +1833,54 @@ mod tests {
         let ap = w.get(b"AP").unwrap().as_dict().unwrap().get(b"N").unwrap().as_reference().unwrap();
         let drawn = String::from_utf8_lossy(&doc.get_object(ap).unwrap().as_stream().unwrap().content).to_string();
         assert!(drawn.contains("1.234,50"), "{drawn}");
+    }
+
+    #[test]
+    fn actions_and_tab_entries_come_back() {
+        let mut doc = blank();
+        let rect = RectPt { x0: 72.0, y0: 72.0, x1: 200.0, y1: 92.0 };
+        let button = |name: &str| FieldDesign { kind: FormFieldKind::PushButton, name: name.into(), caption: "Go".into(), ..FieldDesign::default() };
+        let cases = [
+            FieldDesign { action: FieldActionKind::Reset, ..button("all") },
+            FieldDesign { action: FieldActionKind::Reset, action_fields: vec!["kunde.name".into(), "menge".into()], ..button("some") },
+            FieldDesign { action: FieldActionKind::GoToPage, action_page: 0, ..button("page") },
+            FieldDesign { action: FieldActionKind::Uri, action_uri: "https://example.org/a?b=1".into(), ..button("link") },
+            FieldDesign { action: FieldActionKind::Print, ..button("print") },
+            FieldDesign { action: FieldActionKind::NextPage, ..button("next") },
+            FieldDesign { action: FieldActionKind::Script, action_script: "app.alert(\"Hallo\");".into(), ..button("js") },
+            FieldDesign { tab_skip: true, ..button("skip") },
+            FieldDesign { tab_next: "all".into(), tab_next_op: "is".into(), tab_next_value: "Nein".into(), ..button("jump") },
+            FieldDesign { tab_next: "all".into(), ..button("always") },
+        ];
+        for d in &cases {
+            add_field(&mut doc, 0, &rect, d).unwrap();
+        }
+        let back = designs(&doc);
+        for (i, d) in cases.iter().enumerate() {
+            assert_eq!(&back[&(0, i as u32)], d, "{}", d.name);
+        }
+        let a = |i: u32| doc.get_dictionary(widget_at(&doc, i)).unwrap().get(b"A").unwrap().as_dict().unwrap().clone();
+        assert_eq!(a(0).get(b"S").unwrap().as_name().unwrap(), b"ResetForm");
+        assert!(!a(0).has(b"Fields"));
+        assert_eq!(a(1).get(b"Fields").unwrap().as_array().unwrap().len(), 2);
+        assert_eq!(a(4).get(b"N").unwrap().as_name().unwrap(), b"Print");
+
+        // Without an action the entry goes; so does the tab entry.
+        update_field(&mut doc, 0, 0, None, &button("all")).unwrap();
+        update_field(&mut doc, 0, 7, None, &button("skip")).unwrap();
+        assert!(!doc.get_dictionary(widget_at(&doc, 0)).unwrap().has(b"A"));
+        assert!(!doc.get_dictionary(widget_at(&doc, 7)).unwrap().has(b"DocuraTab"));
+
+        // A page that is not there, an address that is none.
+        assert!(add_field(&mut doc, 0, &rect, &FieldDesign { action: FieldActionKind::GoToPage, action_page: 5, ..button("far") }).is_err());
+        assert!(update_field(&mut doc, 0, 3, None, &FieldDesign { action: FieldActionKind::Uri, action_uri: " ".into(), ..button("link") }).is_err());
+
+        // An action the designer does not offer is left as it is.
+        let w = widget_at(&doc, 5);
+        doc.get_dictionary_mut(w).unwrap().set("A", dictionary! { "S" => "SubmitForm", "F" => Object::string_literal("https://example.org") });
+        assert_eq!(designs(&doc)[&(0, 5)].action, FieldActionKind::None);
+        update_field(&mut doc, 0, 5, None, &button("next")).unwrap();
+        assert_eq!(doc.get_dictionary(w).unwrap().get(b"A").unwrap().as_dict().unwrap().get(b"S").unwrap().as_name().unwrap(), b"SubmitForm");
     }
 
     #[test]

@@ -117,6 +117,16 @@ struct Input<'a> {
 /// new value; without it every calculation and format runs (after a reset,
 /// or when the form was changed in the designer).
 pub fn commit(form: &Form, changed: Option<(&str, &str)>) -> Result<Outcome, ScriptError> {
+    run("__commit", form, changed)
+}
+
+/// Runs `script` as the click on `field` (a button's action), then the
+/// calculations and formats that follow from what it changed.
+pub fn action(form: &Form, field: &str, script: &str) -> Result<Outcome, ScriptError> {
+    run("__action", form, Some((field, script)))
+}
+
+fn run(entry: &str, form: &Form, changed: Option<(&str, &str)>) -> Result<Outcome, ScriptError> {
     let engine = |e: String| ScriptError::Engine(e);
     let input = Input { fields: &form.fields, order: &form.order, changed: changed.map(|c| c.0), value: changed.map_or("", |c| c.1) };
     let json = serde_json::to_string(&input).map_err(|e| engine(e.to_string()))?;
@@ -127,7 +137,7 @@ pub fn commit(form: &Form, changed: Option<(&str, &str)>) -> Result<Outcome, Scr
     ctx.runtime_limits_mut().set_loop_iteration_limit(LOOP_LIMIT);
     ctx.runtime_limits_mut().set_recursion_limit(RECURSION_LIMIT);
     ctx.eval(Source::from_bytes(API)).map_err(|e| engine(e.to_string()))?;
-    let out = ctx.eval(Source::from_bytes(&format!("__commit({literal})"))).map_err(|e| engine(e.to_string()))?;
+    let out = ctx.eval(Source::from_bytes(&format!("{entry}({literal})"))).map_err(|e| engine(e.to_string()))?;
     let text = out.as_string().map(|s| s.to_std_string_escaped()).ok_or_else(|| engine("no result".into()))?;
     serde_json::from_str(&text).map_err(|e| engine(e.to_string()))
 }

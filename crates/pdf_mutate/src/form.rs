@@ -345,6 +345,12 @@ pub fn set_field_value(doc: &mut Document, name: &str, value: &str) -> MutateRes
 }
 
 pub fn reset_form(doc: &mut Document) -> MutateResult<()> {
+    reset_form_fields(doc, &[])
+}
+
+/// Resets the fields named in `names` (a name also stands for the fields
+/// below it, "kunde" for "kunde.name"); every field when `names` is empty.
+pub fn reset_form_fields(doc: &mut Document, names: &[String]) -> MutateResult<()> {
     let af_id = get_acroform_id(doc)?;
     let fields_obj = doc
         .get_dictionary(af_id)
@@ -368,7 +374,10 @@ pub fn reset_form(doc: &mut Document) -> MutateResult<()> {
     for &fid in &root_field_ids {
         collect_terminal_fields(doc, fid, "", &mut all, &mut visited);
     }
-    for (fid, _) in all {
+    for (fid, name) in all {
+        if !names.is_empty() && !names.iter().any(|n| name == *n || name.strip_prefix(n.as_str()).is_some_and(|rest| rest.starts_with('.'))) {
+            continue;
+        }
         let ft = field_subtype(doc, fid).unwrap_or_default();
         let dv = doc.get_dictionary(fid).ok().and_then(|d| d.get(b"DV").ok().cloned());
         match ft.as_slice() {

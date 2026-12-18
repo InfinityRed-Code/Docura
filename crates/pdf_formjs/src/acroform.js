@@ -510,6 +510,26 @@ function __commit(json) {
     f.value = value;
     __changed[name] = true;
   }
+  return JSON.stringify(__finish(input, name, result));
+}
+
+/** A click on a field (a button's script), then the calculations and
+ * formats its changes set off.
+ *
+ * input: { fields, order, changed: the field's name, value: the script } */
+function __action(json) {
+  var input = JSON.parse(json);
+  __fields = input.fields;
+  __changed = {};
+  __props = {};
+  __alerts = [];
+  __log = [];
+  var result = { rejected: false, message: "", values: {}, display: {}, props: __props, alerts: __alerts, log: __log };
+  __run(input.changed, input.value, { value: "", rc: true, name: "Mouse Up", type: "Field" });
+  return JSON.stringify(__finish(input, input.changed, result));
+}
+
+function __finish(input, name, result) {
   for (var c = 0; c < input.order.length; c++) {
     var target = input.order[c], tf = __fields[target];
     if (!tf || !tf.scripts || !tf.scripts.calculate) continue;
@@ -530,5 +550,5 @@ function __commit(json) {
       if (__run(n, fl.scripts.format, fev)) result.display[n] = event.value === null || event.value === undefined ? "" : String(event.value);
     }
   }
-  return JSON.stringify(result);
+  return result;
 }
