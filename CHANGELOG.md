@@ -11,6 +11,45 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.20.0] — 2026-12-20
+
+Smaller PDF/A files (#87).
+
+### Added
+- **Size comparison on ordinary documents** (`mise run pdfa-size`):
+  `scripts/pdfa-size-corpus.ps1` builds 18 everyday PDFs (Word, Excel,
+  PowerPoint, Edge, scans, manuals), `pdfa_bench` converts them to every
+  level with the built-in converter and Ghostscript and writes
+  `sizes.md`: output against input and built-in against Ghostscript, in
+  percent, per level and per file. New helper examples `pdf_breakdown`
+  (bytes per kind of stream) and `pdf_render_diff` (page-by-page
+  comparison of two PDFs).
+
+### Changed
+- **PDF/A export writes smaller files.** On the 18 documents of the new
+  comparison the output is 46 % smaller than the input at PDF/A-2, 3 and 4
+  (before: 40 %) and 34 % smaller at PDF/A-1b (before: 22 %); in total 18 %
+  (14 % at 1b) smaller than what Ghostscript writes. What changed:
+  - Type 1 fonts (LaTeX documents) are stored as CFF, about a quarter of
+    the size, with the same glyphs, widths, hints and encoding. Every
+    converted font is checked glyph by glyph; fonts that cannot be
+    converted with certainty stay as they are.
+  - Screenshots and rendered figures may be stored as JPEG, within far
+    tighter bounds than photographs (quality 85 and up, SSIM at least
+    0.995, PSNR at least 40 dB) and only when that saves 30 % or more.
+    Photographs get two coarser steps that are used when they pass the
+    unchanged bounds.
+  - PDF/A-1: pages whose only "transparency" is an invisible outline
+    (opacity 0, as Excel, Word and PowerPoint write around shapes and
+    charts) are no longer turned into an image. An Excel chart went from
+    1.3 MiB to 34 KiB.
+  - Pages that still have to be rendered for PDF/A-1 follow "Keep images
+    lossless": they are stored without loss, and as JPEG only by default
+    and only when that is clearly smaller. Before, they were always JPEG.
+  - The cross-reference stream is compressed.
+- The note after a conversion and the hint under "Keep images lossless"
+  speak of images instead of photographs.
+
 ## [1.19.0] — 2026-12-18
 
 Form designer, part 5b: fields in tagged PDFs (#74).

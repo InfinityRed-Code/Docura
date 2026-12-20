@@ -17,6 +17,7 @@ pub mod tables;
 mod type1;
 mod usage;
 mod sysfonts;
+mod t1cff;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -46,12 +47,15 @@ enum Outcome {
 /// the bytes saved.
 pub fn reduce_programs(doc: &mut Document) -> (usize, usize) {
     shrink::hoist_inline(doc);
+    let (converted, saved) = t1cff::convert_all(doc);
     let programs = shrink::font_files(doc);
     if programs.is_empty() {
         return (0, 0);
     }
     let uses = usage::collect(doc);
-    shrink::reduce_all(doc, &uses, &programs)
+    let (count, reduced) = shrink::reduce_all(doc, &uses, &programs);
+    // (A converted program that was reduced as well counts once.)
+    (count.max(converted.len()), saved + reduced)
 }
 
 pub fn run(ctx: &mut Ctx) -> Result<()> {
@@ -75,7 +79,15 @@ pub fn run(ctx: &mut Ctx) -> Result<()> {
         }
     }
     if ctx.opts.reduce_size {
-        shrink::run(ctx, &uses, &input_programs);
+        // Type 1 programs become CFF first, so that the unused glyphs of
+        // those go as well.
+        let (converted, saved) = t1cff::convert_all(&mut ctx.doc);
+        if !converted.is_empty() {
+            ctx.report.note("fonts_converted", format!("{} ({saved} bytes)", converted.len()));
+        }
+        let mut programs = input_programs.clone();
+        programs.extend(converted);
+        shrink::run(ctx, &uses, &programs);
     }
     cleanup_descriptors(ctx, &uses);
     if ctx.level.part() == 4 {

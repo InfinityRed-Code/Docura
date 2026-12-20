@@ -189,3 +189,13 @@ run = 'cargo llvm-cov -p pdf_pdfa --ignore-filename-regex "examples|tests.common
 [tasks.pdfa-bench]
 description = "PDF/A benchmark against Ghostscript on the test corpus; pass directories or files to add your own PDFs"
 run = "cargo run --release -p pdf_pdfa --example pdfa_bench -- --corpus"
+
+[tasks.pdfa-size]
+description = "PDF/A size comparison on ordinary PDFs (Word, Excel, PowerPoint, Edge, scans, manuals): input against built-in converter against Ghostscript, all levels; report in target/pdfa-size/report/sizes.md [Windows]"
+run = "echo 'pdfa-size: Windows only (scripts/pdfa-size-corpus.ps1)' >&2; exit 1"
+run_windows = [
+  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/pdfa-size-corpus.ps1",
+  "powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"if (-not (Test-Path vendor/verapdf/verapdf/verapdf.bat)) { & scripts/fetch-verapdf.ps1 }\"",
+  # Not 4f: it needs an embedded file, which ordinary PDFs do not have.
+  "cargo run --release -p pdf_pdfa --example pdfa_bench -- --levels 1a,1b,2a,2b,2u,3a,3b,3u,4,4e --runs 1 --out target/pdfa-size/report target/pdfa-size/corpus",
+]

@@ -14,6 +14,13 @@
 //!   its SSIM is at least [`SSIM_MIN`], its PSNR at least [`PSNR_MIN`]
 //!   and the stream at least a fifth smaller; otherwise the next quality step is tried and in the end the
 //!   original kept.
+//! - **Drawn images with many colours may become JPEG too** (screenshots
+//!   with anti-aliased text, rendered figures: mostly flat, but more than
+//!   256 colours), under the same switch and within far tighter bounds:
+//!   quality 85 and up at full colour resolution, SSIM at least
+//!   [`DRAWN_SSIM_MIN`], PSNR at least [`DRAWN_PSNR_MIN`], and the stream
+//!   at most 70 % of the lossless one. Images with a palette's worth of
+//!   colours stay lossless.
 //! - **Everything else is packed tighter without loss**
 //!   ([`Options::reduce_size`]): Flate with the PNG predictor chosen per
 //!   row, used when that is smaller than the stream of the input.
@@ -61,6 +68,32 @@ pub const PSNR_MIN: f64 = 34.0;
 /// Ghostscript's default is about quality 55 with the colour at half
 /// resolution (4:2:0), so every step is finer than what Ghostscript does.
 pub const JPEG_QUALITIES: [u8; 4] = [80, 85, 90, 95];
+
+/// What is tried for a photograph, smallest first: quality and whether
+/// the colour is stored at half resolution (4:2:0, RGB only). The two
+/// coarse steps come out well below quality 80 at full colour resolution
+/// and are only used when they pass the same bounds.
+const PHOTO_STEPS: [(u8, bool); 6] = [
+    (70, true),
+    (80, true),
+    (80, false),
+    (85, false),
+    (90, false),
+    (95, false),
+];
+
+/// Drawn images with many colours (screenshots with anti-aliased text,
+/// rendered figures, rendered pages) show JPEG's ringing first, so they
+/// only get the fine steps at full colour resolution and far tighter
+/// bounds: a result that passes is hard to tell from the original even
+/// enlarged.
+const DRAWN_STEPS: [(u8, bool); 3] = [(85, false), (90, false), (95, false)];
+/// Bounds for drawn images, see [`SSIM_MIN`] and [`PSNR_MIN`].
+pub const DRAWN_SSIM_MIN: f64 = 0.995;
+pub const DRAWN_PSNR_MIN: f64 = 40.0;
+/// A JPEG of a drawn image has to be at most this share of the lossless
+/// stream to be used.
+const DRAWN_GAIN: f64 = 0.7;
 
 /// A JPEG has to be at most this share of the lossless stream to be used.
 const JPEG_GAIN: f64 = 0.8;
@@ -285,8 +318,15 @@ fn convert_in_memory(s: &Stream, size: Size, lossy: bool, lossless: bool) -> Opt
     data.truncate(expected);
     let raw = Raw { width, height, comps, data };
     let old = s.content.len();
-    if lossy && !s.dict.has(b"SMask") && !s.dict.has(b"Mask") && default_decode(&s.dict) && photo_like(&raw) {
-        if let Some((jpeg, similarity)) = best_jpeg(&raw, (old as f64 * JPEG_GAIN) as usize) {
+    let rule = match kind(&raw) {
+        Kind::Photo => Some(Rule::PHOTO),
+        Kind::Drawn => Some(Rule::DRAWN),
+        Kind::Palette => None,
+    };
+    if let Some(rule) = rule.filter(|_| {
+        lossy && !s.dict.has(b"SMask") && !s.dict.has(b"Mask") && default_decode(&s.dict)
+    }) {
+        if let Some((jpeg, similarity)) = best_jpeg(&raw, (old as f64 * rule.gain) as usize, rule) {
             let mut dict = s.dict.clone();
             dict.set("Filter", Object::Name(b"DCTDecode".to_vec()));
             dict.remove(b"DecodeParms");
@@ -494,23 +534,88 @@ fn samples(s: &Stream) -> Option<Vec<u8>> {
 /// Does the image look photographed? Drawn images (line art, screenshots,
 /// text) are mostly flat and gain little from JPEG but show its ringing;
 /// palette images have too few colours to be a photograph.
+#[cfg(test)]
 fn photo_like(raw: &Raw) -> bool {
-    let (w, h, n) = (raw.width, raw.height, raw.comps);
-    let mut flat = 0usize;
-    let drawn = FLAT_SHARE * ((w - 1) * (h - 1)) as f64;
-    for y in 0..h - 1 {
-        let line = &raw.data[y * w * n..(y + 1) * w * n];
-        let below = &raw.data[(y + 1) * w * n..(y + 2) * w * n];
-        for x in 0..w - 1 {
-            let p = &line[x * n..(x + 1) * n];
-            flat += (p == &line[(x + 1) * n..(x + 2) * n] && p == &below[x * n..(x + 1) * n]) as usize;
-        }
-        // (The rest of the image cannot change that any more.)
-        if flat as f64 >= drawn {
-            return false;
+    kind(raw) == Kind::Photo
+}
+
+/// What an image shows, as far as it matters for storing it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    /// Few flat areas, many colours.
+    Photo,
+    /// Mostly flat, but more colours than a palette holds: a screenshot,
+    /// a rendered figure.
+    Drawn,
+    /// So few colours that it was never a photograph; stays lossless.
+    Palette,
+}
+
+/// How an image of one [`Kind`] may become a JPEG.
+#[derive(Clone, Copy)]
+struct Rule {
+    steps: &'static [(u8, bool)],
+    ssim: f64,
+    psnr: f64,
+    gain: f64,
+}
+
+impl Rule {
+    const PHOTO: Rule = Rule {
+        steps: &PHOTO_STEPS,
+        ssim: SSIM_MIN,
+        psnr: PSNR_MIN,
+        gain: JPEG_GAIN,
+    };
+    const DRAWN: Rule = Rule {
+        steps: &DRAWN_STEPS,
+        ssim: DRAWN_SSIM_MIN,
+        psnr: DRAWN_PSNR_MIN,
+        gain: DRAWN_GAIN,
+    };
+}
+
+/// A rendered page as an image XObject (DeviceRGB): Flate with the PNG
+/// predictor, every pixel as rendered, or, when `lossy`, a JPEG within the
+/// bounds for drawn images if that is clearly smaller.
+pub(crate) fn page_image(width: usize, height: usize, rgb: Vec<u8>, lossy: bool) -> Option<Stream> {
+    let mut dict = Dictionary::new();
+    dict.set("Type", Object::Name(b"XObject".to_vec()));
+    dict.set("Subtype", Object::Name(b"Image".to_vec()));
+    dict.set("Width", width as i64);
+    dict.set("Height", height as i64);
+    dict.set("ColorSpace", Object::Name(b"DeviceRGB".to_vec()));
+    dict.set("BitsPerComponent", 8);
+    let raw = Raw {
+        width,
+        height,
+        comps: 3,
+        data: rgb,
+    };
+    let packed = pack(&raw, dict.clone())?;
+    if lossy {
+        // (A page of text on white packs better without loss than as JPEG.)
+        if let Some((jpeg, _)) = best_jpeg(
+            &raw,
+            (packed.content.len() as f64 * Rule::DRAWN.gain) as usize,
+            Rule::DRAWN,
+        ) {
+            dict.set("Filter", Object::Name(b"DCTDecode".to_vec()));
+            let mut stream = Stream::new(dict, jpeg);
+            stream.allows_compression = false;
+            return Some(stream);
         }
     }
-    let limit = if n == 1 { PALETTE_GREYS } else { PALETTE_COLOURS };
+    Some(packed)
+}
+
+fn kind(raw: &Raw) -> Kind {
+    let (w, h, n) = (raw.width, raw.height, raw.comps);
+    let limit = if n == 1 {
+        PALETTE_GREYS
+    } else {
+        PALETTE_COLOURS
+    };
     let mut colours = BTreeSet::new();
     for p in raw.data.chunks_exact(n) {
         let mut v = 0u32;
@@ -519,10 +624,28 @@ fn photo_like(raw: &Raw) -> bool {
         }
         colours.insert(v);
         if colours.len() > limit {
-            return true;
+            break;
         }
     }
-    false
+    if colours.len() <= limit {
+        return Kind::Palette;
+    }
+    let mut flat = 0usize;
+    let drawn = FLAT_SHARE * ((w - 1) * (h - 1)) as f64;
+    for y in 0..h - 1 {
+        let line = &raw.data[y * w * n..(y + 1) * w * n];
+        let below = &raw.data[(y + 1) * w * n..(y + 2) * w * n];
+        for x in 0..w - 1 {
+            let p = &line[x * n..(x + 1) * n];
+            flat +=
+                (p == &line[(x + 1) * n..(x + 2) * n] && p == &below[x * n..(x + 1) * n]) as usize;
+        }
+        // (The rest of the image cannot change that any more.)
+        if flat as f64 >= drawn {
+            return Kind::Drawn;
+        }
+    }
+    Kind::Photo
 }
 
 /// How close a recompressed image is to its original.
@@ -534,35 +657,54 @@ pub struct Similarity {
     pub psnr: f64,
 }
 
-/// The first JPEG of [`JPEG_QUALITIES`] that is similar enough to `raw`
+/// The first JPEG of the steps of `rule` that is similar enough to `raw`
 /// and at most `limit` bytes long.
-fn best_jpeg(raw: &Raw, limit: usize) -> Option<(Vec<u8>, Similarity)> {
+fn best_jpeg(raw: &Raw, limit: usize, rule: Rule) -> Option<(Vec<u8>, Similarity)> {
     let original = luminance(&raw.data, raw.comps);
-    for quality in JPEG_QUALITIES {
-        let jpeg = encode_jpeg(raw, quality)?;
+    for &(quality, subsample) in rule.steps {
+        if subsample && raw.comps != 3 {
+            continue;
+        }
+        let jpeg = encode_jpeg(raw, quality, subsample)?;
         if jpeg.len() > limit {
             // The steps only get larger.
             return None;
         }
         let back = decode_jpeg(&jpeg, raw.comps)?;
-        let similarity = Similarity { ssim: ssim(&original, &luminance(&back, raw.comps), raw.width, raw.height)?, psnr: psnr(&raw.data, &back) };
-        if similarity.ssim >= SSIM_MIN && similarity.psnr >= PSNR_MIN {
+        let similarity = Similarity {
+            ssim: ssim(
+                &original,
+                &luminance(&back, raw.comps),
+                raw.width,
+                raw.height,
+            )?,
+            psnr: psnr(&raw.data, &back),
+        };
+        if similarity.ssim >= rule.ssim && similarity.psnr >= rule.psnr {
             return Some((jpeg, similarity));
         }
     }
     None
 }
 
-/// Baseline JPEG with one interleaved scan, the standard Huffman tables
-/// and no chroma subsampling: the form every decoder reads. Gray and RGB samples are stored
+/// Baseline JPEG with one interleaved scan and the standard Huffman
+/// tables: the form every decoder reads. `subsample` stores the colour of
+/// an RGB image at half resolution (4:2:0). Gray and RGB samples are stored
 /// the usual way (RGB as YCbCr). CMYK samples are stored as YCCK with the
 /// Adobe marker that says so, and in the polarity PDF expects (a sample
 /// is the amount of ink, as in the lossless stream).
-fn encode_jpeg(raw: &Raw, quality: u8) -> Option<Vec<u8>> {
-    let (w, h) = (u16::try_from(raw.width).ok()?, u16::try_from(raw.height).ok()?);
+fn encode_jpeg(raw: &Raw, quality: u8, subsample: bool) -> Option<Vec<u8>> {
+    let (w, h) = (
+        u16::try_from(raw.width).ok()?,
+        u16::try_from(raw.height).ok()?,
+    );
     let mut out = Vec::new();
     let mut encoder = jpeg_encoder::Encoder::new(&mut out, quality);
-    encoder.set_sampling_factor(jpeg_encoder::SamplingFactor::R_4_4_4);
+    encoder.set_sampling_factor(if subsample && raw.comps == 3 {
+        jpeg_encoder::SamplingFactor::R_4_2_0
+    } else {
+        jpeg_encoder::SamplingFactor::R_4_4_4
+    });
     let result = match raw.comps {
         1 => encoder.encode(&raw.data, w, h, jpeg_encoder::ColorType::Luma),
         3 => encoder.encode(&raw.data, w, h, jpeg_encoder::ColorType::Rgb),
@@ -1015,7 +1157,11 @@ mod tests {
         assert!(part1.report.has("pages_rendered") && part1.report.has("images_recompressed"));
         let images = images_of(&part1.bytes);
         assert_eq!(images.iter().filter(|s| s.dict.has(b"SMask")).count(), 0);
-        assert_eq!(images.iter().filter(|s| filter(s) == b"DCTDecode").count(), 4);
+        // (The rendered page, blank here, packs best without loss.)
+        assert_eq!(
+            images.iter().filter(|s| filter(s) == b"DCTDecode").count(),
+            3
+        );
     }
 
     fn flate_image(space: Object, data: &[u8]) -> Stream {
@@ -1088,10 +1234,27 @@ mod tests {
         }
         let raw = Raw { width: W, height: H, comps: 3, data: noise.clone() };
         assert!(photo_like(&raw));
-        let (jpeg, similarity) = best_jpeg(&raw, usize::MAX).expect("the highest quality is close enough");
-        assert!(similarity.ssim >= SSIM_MIN && similarity.psnr >= PSNR_MIN && jpeg.len() > noise.len() * 4 / 5, "{similarity:?} {}", jpeg.len());
-        assert!(best_jpeg(&raw, 100).is_none(), "the limit ends the search");
-        assert!(convert(&doc, &flate_image(name("DeviceRGB"), &noise), true, true, &Memory::new(LARGE)).is_none());
+        let (jpeg, similarity) =
+            best_jpeg(&raw, usize::MAX, Rule::PHOTO).expect("the highest quality is close enough");
+        assert!(
+            similarity.ssim >= SSIM_MIN
+                && similarity.psnr >= PSNR_MIN
+                && jpeg.len() > noise.len() * 4 / 5,
+            "{similarity:?} {}",
+            jpeg.len()
+        );
+        assert!(
+            best_jpeg(&raw, 100, Rule::PHOTO).is_none(),
+            "the limit ends the search"
+        );
+        assert!(convert(
+            &doc,
+            &flate_image(name("DeviceRGB"), &noise),
+            true,
+            true,
+            &Memory::new(LARGE)
+        )
+        .is_none());
         // Not photographs: flat, or few colours.
         let drawing = Raw { width: W, height: H, comps: 3, data: common::drawing(W, H) };
         assert!(!photo_like(&drawing));
@@ -1101,7 +1264,17 @@ mod tests {
         }
         assert!(!photo_like(&Raw { width: W, height: H, comps: 1, data: two }));
         // Wider than a JPEG can be.
-        assert!(encode_jpeg(&Raw { width: 70000, height: 1, comps: 1, data: vec![0; 70000] }, 80).is_none());
+        assert!(encode_jpeg(
+            &Raw {
+                width: 70000,
+                height: 1,
+                comps: 1,
+                data: vec![0; 70000]
+            },
+            80,
+            false
+        )
+        .is_none());
         assert!(decode_jpeg(b"not a jpeg", 3).is_none());
     }
 

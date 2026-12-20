@@ -9,7 +9,7 @@ traits so the same binary plan applies once the Linux PDFium binary is in place.
 > The application is branded **Docura PDF** (`com.docura.pdf`). The repository,
 > crates, and internal keys stay named `rustpdf` for historical reasons.
 
-Current status: **v1.19.0** — milestones v0.1 through v1.0 (Reader, Navigation,
+Current status: **v1.20.0** — milestones v0.1 through v1.0 (Reader, Navigation,
 Organise, Export & Virtual printer, Annotation, Forms, Fill & Sign, Security &
 Redaction, Export & Conversion, OCR) are shipped; v1.1 "Performance & Polish"
 is largely done (simplified UI, render pool, caches, tray, accessibility —
@@ -91,10 +91,13 @@ full inventory lives in [`docs/roadmap.md`](docs/roadmap.md).
 - **PDF/A without Ghostscript.** Save as PDF/A at every level (1a, 1b, 2a,
   2b, 2u, 3a, 3b, 3u, 4, 4e, 4f) with the built-in converter `pdf_pdfa`,
   batch convert from a tray. Fonts are embedded, forms stay fillable, levels
-  a are tagged automatically. Files get smaller: unused font data and
-  private application data are dropped, photographs are stored as JPEG with
-  a measured lower bound on quality (SSIM 0.98; "Keep images lossless" in
-  the settings switches that off). Every level is validated with veraPDF
+  a are tagged automatically. Files get smaller, on ordinary documents
+  by about 46 % (PDF/A-2 and later; `mise run pdfa-size` measures it
+  against the input and against Ghostscript): unused font data and private
+  application data are dropped, Type 1 fonts are stored as CFF, photographs
+  and screenshots are stored as JPEG with a measured lower bound on quality
+  (SSIM 0.98 for photographs, 0.995 for screenshots; "Keep images lossless"
+  in the settings switches that off). Every level is validated with veraPDF
   (`mise run pdfa-check`). Plan and details: `docs/pdfa-rewrite.md`.
 - **OCR.** Tesseract-CLI OCR (parallelised across pages) with an invisible text
   layer over the image, UI-driven language packs (`tessdata_fast`), image
