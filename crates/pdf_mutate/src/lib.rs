@@ -426,7 +426,9 @@ impl MutableDoc {
         if page_index >= total {
             return Err(MutateError::PageOutOfRange(page_index, total));
         }
-        if !(rect.x1 > rect.x0) || !(rect.y1 > rect.y0) {
+        // (Written this way so that a NaN coordinate is refused as well.)
+        let greater = |a: f32, b: f32| a.partial_cmp(&b) == Some(std::cmp::Ordering::Greater);
+        if !greater(rect.x1, rect.x0) || !greater(rect.y1, rect.y0) {
             return Err(MutateError::Parse(format!(
                 "region: invalid rect {:?}",
                 rect

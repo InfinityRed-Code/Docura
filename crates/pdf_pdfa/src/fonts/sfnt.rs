@@ -143,8 +143,7 @@ impl<'a> Sfnt<'a> {
             return out;
         }
         let mut p = 10;
-        loop {
-            let (Some(flags), Some(cg)) = (u16_at(g, p), u16_at(g, p + 2)) else { break };
+        while let (Some(flags), Some(cg)) = (u16_at(g, p), u16_at(g, p + 2)) {
             out.push(cg);
             p += 4;
             p += if flags & 0x0001 != 0 { 4 } else { 2 };
@@ -190,8 +189,7 @@ fn rewrite_components(g: &[u8], map: &dyn Fn(u16) -> u16) -> Vec<u8> {
         return out;
     }
     let mut p = 10;
-    loop {
-        let (Some(flags), Some(cg)) = (u16_at(g, p), u16_at(g, p + 2)) else { break };
+    while let (Some(flags), Some(cg)) = (u16_at(g, p), u16_at(g, p + 2)) {
         let n = map(cg);
         out[p + 2..p + 4].copy_from_slice(&n.to_be_bytes());
         p += 4;
@@ -511,7 +509,7 @@ pub fn slim(src: &Sfnt, keep: &std::collections::BTreeSet<u16>) -> SResult<(Vec<
 /// Write a font file from its tables (head with a zero checksum
 /// adjustment, which is filled in here).
 fn assemble(mut tables: Vec<([u8; 4], Vec<u8>)>) -> Vec<u8> {
-    tables.sort_by(|a, b| a.0.cmp(&b.0));
+    tables.sort_by_key(|a| a.0);
 
     let num = tables.len() as u16;
     let mut sr = 1u16;

@@ -1071,7 +1071,7 @@ pub fn register(it: &mut Interp) {
             Ok(())
         });
     }
-    it.reg("setscreen", |i| i.pop_nums(2).and_then(|_| i.pop()).map(|_| ()).or_else(|_| Ok(())));
+    it.reg("setscreen", |i| i.pop_nums(2).and_then(|_| i.pop()).map(|_| ()).or(Ok(())));
     it.reg("setcolorscreen", |i| {
         i.need(12)?;
         let n = i.o.len();

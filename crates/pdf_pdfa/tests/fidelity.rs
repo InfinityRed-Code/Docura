@@ -137,7 +137,7 @@ fn pixel_difference(a: &Page, b: &Page) -> (usize, u8) {
 /// The colour channels of a rendered page and their luminance.
 fn rgb_and_luminance(p: &Page) -> (Vec<u8>, Vec<u8>) {
     let (mut rgb, mut luma) = (Vec::with_capacity(p.rgba.len() / 4 * 3), Vec::with_capacity(p.rgba.len() / 4));
-    for px in p.rgba.chunks_exact(4) {
+    for px in p.rgba.as_chunks::<4>().0 {
         rgb.extend_from_slice(&px[..3]);
         luma.push(((299 * px[0] as u32 + 587 * px[1] as u32 + 114 * px[2] as u32 + 500) / 1000) as u8);
     }

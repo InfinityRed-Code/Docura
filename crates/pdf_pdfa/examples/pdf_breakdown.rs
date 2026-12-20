@@ -150,7 +150,7 @@ fn main() {
         );
         totals.push(bytes.len() as u64);
         if list {
-            biggest.sort_by(|a, b| b.0.cmp(&a.0));
+            biggest.sort_by_key(|b| std::cmp::Reverse(b.0));
             println!("{f}");
             for (len, what) in biggest.iter().take(25) {
                 println!("  {len:>10}  {what}");

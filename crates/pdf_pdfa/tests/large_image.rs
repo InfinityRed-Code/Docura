@@ -62,7 +62,7 @@ const H: usize = 8_000;
 /// hatching, one byte per pixel.
 fn row(y: usize) -> Vec<u8> {
     let mut line = vec![255u8; W];
-    if y < 40 || y >= H - 40 || y % 500 < 3 {
+    if !(40..H - 40).contains(&y) || y % 500 < 3 {
         line.fill(0);
         return line;
     }

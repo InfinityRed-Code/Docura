@@ -150,7 +150,7 @@ fn req(doc: pdf_types::DocumentId, page: u32, zoom: f32) -> RenderRequest {
 /// render is neither blank nor solid.
 fn ink(rgba: &[u8]) -> f32 {
     let dark = rgba
-        .chunks_exact(4)
+        .as_chunks::<4>().0.iter()
         .filter(|p| p[0] < 128 && p[1] < 128 && p[2] < 128)
         .count();
     dark as f32 / (rgba.len() / 4) as f32

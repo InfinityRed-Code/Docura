@@ -264,7 +264,7 @@ fn read_shape_detail(
             .unwrap_or_default()
     };
     let points = |v: Vec<f32>| -> Vec<(f32, f32)> {
-        v.chunks_exact(2).map(|c| pdf_to_view(c[0], c[1], vb, rot)).collect()
+        v.as_chunks::<2>().0.iter().map(|c| pdf_to_view(c[0], c[1], vb, rot)).collect()
     };
     let name = |o: &Object| o.as_name().ok().map(|n| String::from_utf8_lossy(n).to_string());
 
@@ -343,7 +343,7 @@ pub(crate) fn list_annotations_detailed(doc: &Document) -> Vec<(AnnotationInfo, 
             let opacity = dict
                 .get(b"CA")
                 .ok()
-                .and_then(|o| obj_to_f32(o))
+                .and_then(obj_to_f32)
                 .unwrap_or(1.0);
             let flags = dict
                 .get(b"F")

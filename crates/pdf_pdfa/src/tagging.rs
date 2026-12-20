@@ -91,7 +91,7 @@ pub fn valid_lang(l: &str) -> bool {
     }
     let mut parts = l.split('-');
     let first = parts.next().unwrap_or("");
-    let first_ok = (first.len() >= 1 && first.len() <= 8 && first.chars().all(|c| c.is_ascii_alphabetic())) || first == "i" || first == "x";
+    let first_ok = (!first.is_empty() && first.len() <= 8 && first.chars().all(|c| c.is_ascii_alphabetic())) || first == "i" || first == "x";
     first_ok && parts.all(|p| !p.is_empty() && p.len() <= 8 && p.chars().all(|c| c.is_ascii_alphanumeric()))
 }
 

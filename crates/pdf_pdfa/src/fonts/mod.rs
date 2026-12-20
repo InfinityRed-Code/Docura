@@ -424,13 +424,14 @@ fn fix_simple(ctx: &mut Ctx, fid: ObjectId, d: &Dictionary, u: &FontUse) -> Resu
                 let g = truetype_gid(&face, code as u8, names[code as usize & 0xFF].as_deref(), symbolic);
                 (g != 0).then_some(g)
             };
-            return reembed_simple(ctx, fid, d, desc.as_ref(), u, &src, &names, &unicode, std, Some(&gid_for)).map(|o| match o {
+            reembed_simple(ctx, fid, d, desc.as_ref(), u, &src, &names, &unicode, std, Some(&gid_for)).map(|o| match o {
                 Outcome::Reembedded => Outcome::Fixed,
                 other => other,
-            });
+            })
         }
         Prog::Type1(..) | Prog::Cff(_) | Prog::OpenType(_) => {
             // Glyph names and widths from the program.
+            #[allow(clippy::type_complexity)]
             let (present, width): (Box<dyn Fn(&str) -> bool>, Box<dyn Fn(&str) -> Option<f64>>) = match &prog {
                 Prog::Type1(..) => {
                     let Some(t) = t1.as_ref() else {
@@ -1279,6 +1280,7 @@ pub fn text_layer(doc: &mut Document, raster: &RasterPage, m: &[f64; 6], level: 
 fn field_appearances(ctx: &mut Ctx) -> Result<()> {
     let level = ctx.level;
     let ids: Vec<ObjectId> = ctx.doc.objects.keys().copied().collect();
+    #[allow(clippy::type_complexity)]
     let mut todo: Vec<(ObjectId, [f64; 4], String, f64, Vec<f64>, i64)> = Vec::new();
     for id in ids {
         let doc = &ctx.doc;

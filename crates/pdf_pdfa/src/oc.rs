@@ -54,19 +54,17 @@ pub fn run(ctx: &mut Ctx) {
         }
         used.insert(unique.as_bytes().to_vec());
         d.set("Name", util::text_string(&unique));
-        if let Ok(order) = d.get(b"Order").map(|o| deref(doc, o).clone()) {
-            if let Object::Array(mut order) = order {
-                let mut present = BTreeSet::new();
-                collect_refs(doc, &Object::Array(order.clone()), &mut present, 0);
-                for g in &all {
-                    if let Object::Reference(r) = g {
-                        if !present.contains(r) {
-                            order.push(g.clone());
-                        }
+        if let Ok(Object::Array(mut order)) = d.get(b"Order").map(|o| deref(doc, o).clone()) {
+            let mut present = BTreeSet::new();
+            collect_refs(doc, &Object::Array(order.clone()), &mut present, 0);
+            for g in &all {
+                if let Object::Reference(r) = g {
+                    if !present.contains(r) {
+                        order.push(g.clone());
                     }
                 }
-                d.set("Order", Object::Array(order));
             }
+            d.set("Order", Object::Array(order));
         }
         match id {
             Some(r) => {

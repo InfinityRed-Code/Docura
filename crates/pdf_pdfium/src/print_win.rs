@@ -118,7 +118,7 @@ unsafe fn print_one_page(
 
     // PDFium gives RGBA; a BI_RGB 32-bpp DIB is interpreted as BGRA.
     let mut bgra = rendered.rgba;
-    for px in bgra.chunks_exact_mut(4) {
+    for px in bgra.as_chunks_mut::<4>().0 {
         px.swap(0, 2);
     }
 

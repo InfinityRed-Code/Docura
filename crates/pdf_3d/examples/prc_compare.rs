@@ -36,7 +36,7 @@ fn main() {
     for f in &a.fsi {
         for t in &f.tess.tess {
             if let Tess::tess_3d(t) = &t.id_concrete {
-                plain.push(t.tessellation_coordinates.coordinates.chunks_exact(3).map(|c| [c[0].value, c[1].value, c[2].value]).collect());
+                plain.push(t.tessellation_coordinates.coordinates.as_chunks::<3>().0.iter().map(|c| [c[0].value, c[1].value, c[2].value]).collect());
             }
         }
     }

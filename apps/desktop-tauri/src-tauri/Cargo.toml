@@ -30,7 +30,6 @@ tracing-subscriber = { workspace = true }
 anyhow = { workspace = true }
 pdf_core = { workspace = true }
 pdf_pdfium = { workspace = true }
-pdf_services = { workspace = true }
 pdf_cache = { workspace = true }
 pdf_mutate = { workspace = true }
 pdf_formjs = { workspace = true }

@@ -119,7 +119,7 @@ fn ocr_layer_is_searchable_invisible_and_positioned() {
         })
         .unwrap();
     assert!(
-        bmp.rgba.chunks_exact(4).all(|p| p[0] >= 250 && p[1] >= 250 && p[2] >= 250),
+        bmp.rgba.as_chunks::<4>().0.iter().all(|p| p[0] >= 250 && p[1] >= 250 && p[2] >= 250),
         "OCR layer must not be visible"
     );
     engine.close(id).unwrap();

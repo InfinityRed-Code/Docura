@@ -83,7 +83,7 @@ fn main() {
         // rgba -> gray (Rec.601), same as ocr.rs
         let mut gray = image::GrayImage::new(r.width_px, r.height_px);
         let mut nonwhite = 0u64;
-        for (i, px) in r.rgba.chunks_exact(4).enumerate() {
+        for (i, px) in r.rgba.as_chunks::<4>().0.iter().enumerate() {
             let l = (0.299 * px[0] as f32 + 0.587 * px[1] as f32 + 0.114 * px[2] as f32) as u8;
             if l < 250 {
                 nonwhite += 1;

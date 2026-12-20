@@ -409,7 +409,7 @@ fn material_for(
 /// would give a larger one for a rotated instance; viewers fit the default
 /// camera to these bounds.)
 fn grow_bounds(bounds: &mut Option<([f32; 3], [f32; 3])>, g: &Geometry, m: &Mat4) {
-    for p in g.positions.chunks_exact(3) {
+    for p in g.positions.as_chunks::<3>().0 {
         let w = apply(m, [p[0], p[1], p[2]]);
         if !w.iter().all(|v| v.is_finite()) {
             continue;
@@ -468,7 +468,7 @@ struct Header<'a> {
 pub fn pack(s: &RenderScene) -> Vec<u8> {
     let mut data: Vec<u8> = Vec::new();
     let mut put = |bytes: &[u8]| -> Range {
-        while data.len() % 4 != 0 {
+        while !data.len().is_multiple_of(4) {
             data.push(0);
         }
         let offset = data.len() as u32;

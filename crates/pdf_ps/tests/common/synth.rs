@@ -394,7 +394,7 @@ fn sfnts(data: &[u8]) -> String {
     // specification.
     let mut s = String::from("[");
     for part in data.chunks(60_000) {
-        let _ = write!(s, "<{}00>\n", hex(part));
+        let _ = writeln!(s, "<{}00>", hex(part));
     }
     s.push(']');
     s

@@ -11,6 +11,20 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.20.1] — 2026-12-20
+
+Maintenance release; nothing changes for users.
+
+### Changed
+- The code passes `cargo clippy --workspace --all-targets -- -D warnings`
+  (`mise run lint`) with the current toolchain again: about 100 lint
+  findings in eight crates fixed or, for a few structural ones (long
+  argument lists, complex types), allowed at the place they occur. No
+  change in behaviour.
+- Four dependencies that no code used are gone from the manifests
+  (`anyhow` in `pdf_mutate` and `pdf_services`, `tracing` in `pdf_core`,
+  `pdf_services` in the app).
+
 ## [1.20.0] — 2026-12-20
 
 Smaller PDF/A files (#87).

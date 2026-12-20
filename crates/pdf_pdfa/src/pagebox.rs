@@ -92,6 +92,7 @@ fn fix_page(doc: &mut Document, page: ObjectId) -> Change {
     let had_valid_media = original.as_ref().and_then(|o| read_box(doc, o)).is_some();
 
     // Boxes as the page has them now (CropBox may be inherited).
+    #[allow(clippy::type_complexity)]
     let mut boxes: Vec<(&[u8], Option<[f64; 4]>, bool)> = Vec::new();
     for key in OPTIONAL_BOXES {
         let own = doc.objects.get(&page).and_then(|o| o.as_dict().ok()).and_then(|d| d.get(key).ok()).cloned();

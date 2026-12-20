@@ -229,7 +229,7 @@ pub fn with_glyph_names(font: &[u8], names: &[&str]) -> Vec<u8> {
         post.extend_from_slice(n.as_bytes());
     }
     tables.push((*b"post", post));
-    tables.sort_by(|a, b| a.0.cmp(&b.0));
+    tables.sort_by_key(|a| a.0);
     let mut out = 0x0001_0000u32.to_be_bytes().to_vec();
     out.extend_from_slice(&(tables.len() as u16).to_be_bytes());
     out.extend_from_slice(&[0; 6]);
