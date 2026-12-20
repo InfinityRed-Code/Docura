@@ -50,6 +50,7 @@ fn samples() -> Option<PathBuf> {
 }
 
 /// (file, expected outcome): `Ok((triangles, instances))` or the error code.
+#[allow(clippy::type_complexity)]
 const REFERENCE: &[(&str, Result<(usize, usize), &str>)] = &[
     // Plain tessellation.
     ("Part1 ([Primary]).stream-79.prc", Ok((12, 1))),
@@ -109,7 +110,7 @@ fn compressed_meshes_match_the_plain_copy_of_the_model() {
         .iter()
         .flat_map(|f| &f.tess.tess)
         .filter_map(|t| match &t.id_concrete {
-            Tess::tess_3d(t) => Some(t.tessellation_coordinates.coordinates.chunks_exact(3).map(|c| [c[0].value, c[1].value, c[2].value]).collect()),
+            Tess::tess_3d(t) => Some(t.tessellation_coordinates.coordinates.as_chunks::<3>().0.iter().map(|c| [c[0].value, c[1].value, c[2].value]).collect()),
             _ => None,
         })
         .collect();

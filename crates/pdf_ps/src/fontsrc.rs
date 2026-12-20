@@ -165,7 +165,7 @@ fn face_names(path: &Path) -> Vec<Vec<String>> {
                 }
                 let Some(raw) = t.get(strings + at..strings + at + len) else { continue };
                 let s = match platform {
-                    0 | 3 => String::from_utf16_lossy(&raw.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect::<Vec<_>>()),
+                    0 | 3 => String::from_utf16_lossy(&raw.as_chunks::<2>().0.iter().map(|c| u16::from_be_bytes([c[0], c[1]])).collect::<Vec<_>>()),
                     _ => raw.iter().map(|b| *b as char).collect(),
                 };
                 names.push(s);
@@ -194,8 +194,7 @@ impl FontSource for DirFonts {
         let mut key = norm(name);
         add(&key);
         // "Arial Bold Italic" → the family "Arial".
-        loop {
-            let Some(rest) = STYLES.iter().find_map(|s| key.strip_suffix(s)) else { break };
+        while let Some(rest) = STYLES.iter().find_map(|s| key.strip_suffix(s)) {
             if rest.is_empty() {
                 break;
             }

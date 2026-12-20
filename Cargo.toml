@@ -21,7 +21,7 @@ members = [
 exclude = ["vendor/prc"]
 
 [workspace.package]
-version = "1.20.0"
+version = "1.20.1"
 edition = "2021"
 license = "LicenseRef-Apache-2.0-with-Commons-Clause"  # see LICENSE
 publish = false
@@ -43,7 +43,6 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 pdf_types = { path = "crates/pdf_types" }
 pdf_core = { path = "crates/pdf_core" }
 pdf_pdfium = { path = "crates/pdf_pdfium" }
-pdf_services = { path = "crates/pdf_services" }
 pdf_ps = { path = "crates/pdf_ps" }
 pdf_xps = { path = "crates/pdf_xps" }
 pdf_cache = { path = "crates/pdf_cache" }

@@ -169,6 +169,7 @@ pub fn build_type0(
     }
     let cid_id = doc.add_object(Object::Dictionary(cidfont));
 
+    #[allow(clippy::type_complexity)]
     let (encoding, tu_space): (Object, Vec<(Vec<u8>, Vec<u8>)>) = match enc {
         Enc::IdentityH => (Object::Name(b"Identity-H".to_vec()), cmap::CMap::identity().codespace),
         Enc::CMap { map, codespace } => {

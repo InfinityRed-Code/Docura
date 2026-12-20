@@ -629,7 +629,7 @@ impl PdfEngine for PdfiumEngine {
             bindings.get_handle_from_bitmap(&bitmap),
             page_handle,
             (0, 0),
-            (bitmap.width() as i32, bitmap.height() as i32),
+            (bitmap.width(), bitmap.height()),
             req.rotation as i32,
             req.zoom.0,
             true,
@@ -1311,6 +1311,7 @@ fn snippet_around(chars: &[(char, RectPt)], start: usize, end: usize) -> String 
     chars[lo..hi].iter().map(|(c, _)| *c).collect()
 }
 
+#[allow(clippy::type_complexity)]
 fn map_field(
     field: &PdfFormField<'_>,
 ) -> (

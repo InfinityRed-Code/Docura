@@ -314,18 +314,18 @@ fn build_markup_appearance(
     match kind {
         MarkupKind::Highlight => {
             // Multiply blend via the /GShl ExtGState set on the form resources.
-            let _ = write!(&mut buf, "q /GShl gs {r:.3} {g:.3} {b:.3} rg\n");
+            let _ = writeln!(&mut buf, "q /GShl gs {r:.3} {g:.3} {b:.3} rg");
             for &(x0, y0, x1, y1) in rects {
                 // Quarter turns keep a box a box.
                 let (a, c) = (to_form(x0, y0), to_form(x1, y1));
                 let (fx, fy) = (a.0.min(c.0), a.1.min(c.1));
                 let (qw, qh) = ((a.0 - c.0).abs(), (a.1 - c.1).abs());
-                let _ = write!(&mut buf, "{fx:.3} {fy:.3} {qw:.3} {qh:.3} re\n");
+                let _ = writeln!(&mut buf, "{fx:.3} {fy:.3} {qw:.3} {qh:.3} re");
             }
             buf.extend_from_slice(b"f Q\n");
         }
         MarkupKind::Underline | MarkupKind::StrikeOut => {
-            let _ = write!(&mut buf, "q {r:.3} {g:.3} {b:.3} RG\n");
+            let _ = writeln!(&mut buf, "q {r:.3} {g:.3} {b:.3} RG");
             for &(x0, y0, x1, y1) in rects {
                 let qh = (y1 - y0).max(1.0);
                 let lw = (qh * 0.07).max(0.6);
@@ -336,9 +336,9 @@ fn build_markup_appearance(
                     _ => y0 + qh * 0.5,
                 };
                 let (a, c) = (to_form(x0, y), to_form(x1, y));
-                let _ = write!(
+                let _ = writeln!(
                     &mut buf,
-                    "{lw:.3} w {:.3} {:.3} m {:.3} {:.3} l S\n",
+                    "{lw:.3} w {:.3} {:.3} m {:.3} {:.3} l S",
                     a.0, a.1, c.0, c.1
                 );
             }
@@ -346,7 +346,7 @@ fn build_markup_appearance(
         }
         MarkupKind::Squiggly => {
             // A wavy underline drawn as a triangle wave just above the baseline.
-            let _ = write!(&mut buf, "q {r:.3} {g:.3} {b:.3} RG\n");
+            let _ = writeln!(&mut buf, "q {r:.3} {g:.3} {b:.3} RG");
             for &(x0, y0, x1, y1) in rects {
                 let qh = (y1 - y0).max(1.0);
                 let lw = (qh * 0.06).max(0.5);
@@ -354,13 +354,13 @@ fn build_markup_appearance(
                 let base = y1 - qh * 0.05;
                 let step = (amp * 1.6).max(2.5);
                 let (sx, sy) = to_form(x0, base);
-                let _ = write!(&mut buf, "{lw:.3} w {sx:.3} {sy:.3} m\n");
+                let _ = writeln!(&mut buf, "{lw:.3} w {sx:.3} {sy:.3} m");
                 let mut x = x0;
                 let mut up = true;
                 while x < x1 - 0.01 {
                     let nx = (x + step).min(x1);
                     let (px, py) = to_form(nx, if up { base - amp } else { base });
-                    let _ = write!(&mut buf, "{px:.3} {py:.3} l\n");
+                    let _ = writeln!(&mut buf, "{px:.3} {py:.3} l");
                     x = nx;
                     up = !up;
                 }
@@ -397,10 +397,8 @@ pub(crate) fn append_annot_to_page(
             }
         }
         Some(Object::Reference(rid)) => {
-            if let Ok(obj) = doc.get_object_mut(rid) {
-                if let Object::Array(arr) = obj {
-                    arr.push(Object::Reference(annot_id));
-                }
+            if let Ok(Object::Array(arr)) = doc.get_object_mut(rid) {
+                arr.push(Object::Reference(annot_id));
             }
         }
         Some(_) => {
@@ -506,6 +504,7 @@ pub fn delete_annotation(doc: &mut Document, page_index: u32, id: &str) -> Mutat
     Ok(true)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn base_annot_dict(
     page_id: ObjectId,
     subtype: &str,
@@ -999,6 +998,7 @@ fn cloud_path(s: &mut String, pts: &[(f32, f32)], radius: f32) {
     s.push_str("h\n");
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_line_appearance(
     x0: f32, y0: f32, x1: f32, y1: f32,
     width: f32,
@@ -1013,7 +1013,7 @@ fn build_line_appearance(
     let b = rgb[2].clamp(0.0, 1.0);
     let _ = write!(&mut buf, "q\n{r:.3} {g:.3} {b:.3} RG\n{r:.3} {g:.3} {b:.3} rg\n{width:.3} w\n");
     // Line itself.
-    let _ = write!(&mut buf, "{x0:.3} {y0:.3} m {x1:.3} {y1:.3} l S\n");
+    let _ = writeln!(&mut buf, "{x0:.3} {y0:.3} m {x1:.3} {y1:.3} l S");
 
     // End head: direction from start → end; start head: end → start.
     buf.extend_from_slice(line_ending_ops((x1, y1), (x1 - x0, y1 - y0), le_end, width).as_bytes());
@@ -1316,9 +1316,7 @@ pub fn add_freetext_annotation(
 
 pub(crate) fn winansi_byte(c: char) -> u8 {
     let cp = c as u32;
-    if cp <= 0x7F {
-        cp as u8
-    } else if (0xA0..=0xFF).contains(&cp) {
+    if cp <= 0x7F || (0xA0..=0xFF).contains(&cp) {
         cp as u8
     } else {
         match c {
@@ -1352,6 +1350,7 @@ pub(crate) fn pdf_literal_string(s: &str) -> Vec<u8> {
     out
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_freetext_appearance(
     text: &str,
     font_key: &str,
@@ -1396,12 +1395,12 @@ fn build_freetext_appearance(
     let advance = (m[2] * -leading + 0.0, m[3] * -leading + 0.0);
 
     let _ = write!(&mut buf, "q\nBT\n/{font_key} {fs:.2} Tf\n");
-    let _ = write!(&mut buf, "{r:.3} {g:.3} {b:.3} rg\n");
-    let _ = write!(&mut buf, "{tm} {ex:.2} {ey:.2} Tm\n", ex = origin.0, ey = origin.1);
+    let _ = writeln!(&mut buf, "{r:.3} {g:.3} {b:.3} rg");
+    let _ = writeln!(&mut buf, "{tm} {ex:.2} {ey:.2} Tm", ex = origin.0, ey = origin.1);
     let mut first = true;
     for line in text.split('\n') {
         if !first {
-            let _ = write!(&mut buf, "{ax:.2} {ay:.2} Td\n", ax = advance.0, ay = advance.1);
+            let _ = writeln!(&mut buf, "{ax:.2} {ay:.2} Td", ax = advance.0, ay = advance.1);
         }
         first = false;
         buf.extend_from_slice(&font.encode(line));

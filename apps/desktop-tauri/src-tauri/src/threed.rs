@@ -156,7 +156,7 @@ fn slice(data: &[u8], r: Range) -> Result<&[u8], String> {
 }
 
 fn f32s(b: &[u8]) -> Vec<f32> {
-    b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+    b.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
 }
 
 /// Parses the upload of `insert_3d_model`: `"D3I1"`, u32 header length,
@@ -174,19 +174,19 @@ fn parse_upload(body: &[u8]) -> Result<(InsertHeader, Vec<u8>, Vec<u8>), String>
     let mut meshes = Vec::new();
     for m in &header.meshes {
         let p = f32s(slice(data, m.positions)?);
-        let positions: Vec<[f32; 3]> = p.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+        let positions: Vec<[f32; 3]> = p.as_chunks::<3>().0.iter().map(|c| [c[0], c[1], c[2]]).collect();
         let normals: Vec<[f32; 3]> = match m.normals {
-            Some(r) => f32s(slice(data, r)?).chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect(),
+            Some(r) => f32s(slice(data, r)?).as_chunks::<3>().0.iter().map(|c| [c[0], c[1], c[2]]).collect(),
             None => Vec::new(),
         };
         let idx: Vec<u32> = slice(data, m.indices)?
-            .chunks_exact(4)
+            .as_chunks::<4>().0.iter()
             .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
             .collect();
         if idx.iter().any(|i| *i as usize >= positions.len()) {
             return Err(format!("3D upload: mesh {} has an index out of range", m.name));
         }
-        let triangles: Vec<[u32; 3]> = idx.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+        let triangles: Vec<[u32; 3]> = idx.as_chunks::<3>().0.iter().map(|c| [c[0], c[1], c[2]]).collect();
         if triangles.is_empty() {
             continue;
         }

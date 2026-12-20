@@ -96,7 +96,7 @@ fn redacted_text_is_gone_and_page_still_renders() {
     }
     // RGBA → RGB JPEG via the image crate.
     let mut rgb = Vec::with_capacity((w * h * 3) as usize);
-    for px in rendered.rgba.chunks_exact(4) {
+    for px in rendered.rgba.as_chunks::<4>().0 {
         rgb.extend_from_slice(&px[..3]);
     }
     let mut jpeg = Vec::new();

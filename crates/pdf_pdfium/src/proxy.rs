@@ -588,7 +588,7 @@ fn box_reduce(src: &[u8], w: usize, rows: usize, comps: usize, k: usize, threads
                                 let px = &row[x0 * comps..x1 * comps];
                                 if comps == 3 {
                                     let (mut s0, mut s1, mut s2) = (0u32, 0u32, 0u32);
-                                    for p in px.chunks_exact(3) {
+                                    for p in px.as_chunks::<3>().0 {
                                         s0 += p[0] as u32;
                                         s1 += p[1] as u32;
                                         s2 += p[2] as u32;

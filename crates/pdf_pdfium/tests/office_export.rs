@@ -92,7 +92,7 @@ fn engine_layout_feeds_docx_and_xlsx() {
     );
 
     // Both exporters produce ZIP containers of plausible size.
-    let docx = pdf_export::build_docx(&[runs.clone()]).unwrap();
+    let docx = pdf_export::build_docx(std::slice::from_ref(&runs)).unwrap();
     assert_eq!(&docx[..2], b"PK");
     assert!(docx.len() > 1000);
     let xlsx = pdf_export::build_xlsx(&[runs]).unwrap();

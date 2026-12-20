@@ -734,7 +734,7 @@ fn decode_jpeg(jpeg: &[u8], comps: usize) -> Option<Vec<u8>> {
     let mut data = decoder.decode().ok()?;
     if comps == 4 {
         // YCCK → CMYK as libjpeg does it: ink = 255 − RGB, K unchanged.
-        for p in data.chunks_exact_mut(4) {
+        for p in data.as_chunks_mut::<4>().0 {
             let (y, cb, cr) = (p[0] as f32, p[1] as f32 - 128.0, p[2] as f32 - 128.0);
             p[0] = 255 - (y + 1.402 * cr).round().clamp(0.0, 255.0) as u8;
             p[1] = 255 - (y - 0.344136 * cb - 0.714136 * cr).round().clamp(0.0, 255.0) as u8;

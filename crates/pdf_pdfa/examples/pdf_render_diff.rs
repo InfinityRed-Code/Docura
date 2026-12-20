@@ -64,7 +64,7 @@ fn main() {
         let (mut pixels, mut largest) = (0usize, 0u8);
         let (mut rgb_a, mut rgb_b, mut luma_a, mut luma_b) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        for (pa, pb) in ra.rgba.chunks_exact(4).zip(rb.rgba.chunks_exact(4)) {
+        for (pa, pb) in ra.rgba.as_chunks::<4>().0.iter().zip(rb.rgba.as_chunks::<4>().0) {
             let d = (0..3).map(|k| pa[k].abs_diff(pb[k])).max().unwrap_or(0);
             pixels += (d > 0) as usize;
             largest = largest.max(d);

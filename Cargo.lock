@@ -1278,7 +1278,7 @@ dependencies = [
 
 [[package]]
 name = "desktop-tauri"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -1298,7 +1298,6 @@ dependencies = [
  "pdf_pdfa",
  "pdf_pdfium",
  "pdf_ps",
- "pdf_services",
  "pdf_sign",
  "pdf_types",
  "pdf_xps",
@@ -3857,7 +3856,7 @@ dependencies = [
 
 [[package]]
 name = "pdf_3d"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "image",
  "prc",
@@ -3868,7 +3867,7 @@ dependencies = [
 
 [[package]]
 name = "pdf_cache"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "lru",
  "pdf_types",
@@ -3876,18 +3875,17 @@ dependencies = [
 
 [[package]]
 name = "pdf_core"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "anyhow",
  "pdf_types",
  "serde",
  "thiserror 2.0.21",
- "tracing",
 ]
 
 [[package]]
 name = "pdf_export"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "docx-rs",
  "pdf_types",
@@ -3897,7 +3895,7 @@ dependencies = [
 
 [[package]]
 name = "pdf_fonts"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "serde",
  "ttf-parser",
@@ -3905,7 +3903,7 @@ dependencies = [
 
 [[package]]
 name = "pdf_formjs"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "boa_engine",
  "serde",
@@ -3915,9 +3913,8 @@ dependencies = [
 
 [[package]]
 name = "pdf_mutate"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
- "anyhow",
  "getrandom 0.4.4",
  "image",
  "lopdf",
@@ -3933,7 +3930,7 @@ dependencies = [
 
 [[package]]
 name = "pdf_pdfa"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "adler2",
  "flate2",
@@ -3954,7 +3951,7 @@ dependencies = [
 
 [[package]]
 name = "pdf_pdfium"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "anyhow",
  "flate2",
@@ -3977,7 +3974,7 @@ dependencies = [
 
 [[package]]
 name = "pdf_ps"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "flate2",
  "image",
@@ -3992,9 +3989,8 @@ dependencies = [
 
 [[package]]
 name = "pdf_services"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
- "anyhow",
  "pdf_types",
  "serde",
  "thiserror 2.0.21",
@@ -4002,7 +3998,7 @@ dependencies = [
 
 [[package]]
 name = "pdf_sign"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "cms",
  "der",
@@ -4025,7 +4021,7 @@ dependencies = [
 
 [[package]]
 name = "pdf_types"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "serde",
  "uuid",
@@ -4033,7 +4029,7 @@ dependencies = [
 
 [[package]]
 name = "pdf_xps"
-version = "1.20.0"
+version = "1.20.1"
 dependencies = [
  "flate2",
  "lopdf",

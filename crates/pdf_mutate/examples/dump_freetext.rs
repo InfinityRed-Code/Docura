@@ -6,8 +6,6 @@ use std::io::Write;
 use lopdf::dictionary;
 
 fn main() {
-    let mut bytes: Vec<u8> = Vec::new();
-
     // Build a tiny one-page PDF in-memory with lopdf.
     let mut doc = lopdf::Document::with_version("1.7");
     let pages_id = doc.new_object_id();
@@ -45,7 +43,7 @@ fn main() {
 
     let mut buf: Vec<u8> = Vec::new();
     doc.save_to(&mut std::io::Cursor::new(&mut buf)).unwrap();
-    bytes = buf;
+    let bytes = buf;
 
     // Now mutate via pdf_mutate.
     let mut mdoc = pdf_mutate::MutableDoc::from_bytes(&bytes).unwrap();

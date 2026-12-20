@@ -79,8 +79,9 @@ pub struct RecentFile {
     pub opened_at_unix: i64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Rotation {
+    #[default]
     R0,
     R90,
     R180,
@@ -104,12 +105,6 @@ impl Rotation {
             Self::R180 => 2,
             Self::R270 => 3,
         }
-    }
-}
-
-impl Default for Rotation {
-    fn default() -> Self {
-        Self::R0
     }
 }
 

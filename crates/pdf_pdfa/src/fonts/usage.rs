@@ -104,7 +104,7 @@ impl Walker<'_> {
                 b"gs" => {
                     if let Some(n) = op.args.first().and_then(|a| a.as_name()) {
                         if let Some(g) = gstates.and_then(|g| util::get_dict(doc, g, n)) {
-                            if let Some(Object::Array(a)) = g.get(b"Font").ok() {
+                            if let Ok(Object::Array(a)) = g.get(b"Font") {
                                 if let Some(Object::Reference(r)) = a.first() {
                                     st.font = Some(*r);
                                 }

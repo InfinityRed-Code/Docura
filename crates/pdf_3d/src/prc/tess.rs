@@ -98,12 +98,12 @@ pub(crate) fn read_tess_3d(t: &PRC_TYPE_TESS_3D) -> RawMesh {
         positions: t
             .tessellation_coordinates
             .coordinates
-            .chunks_exact(3)
+            .as_chunks::<3>().0.iter()
             .map(|c| [c[0].value as f32, c[1].value as f32, c[2].value as f32])
             .collect(),
         normals: t
             .normal_coordinates
-            .chunks_exact(3)
+            .as_chunks::<3>().0.iter()
             .map(|c| [c[0].value as f32, c[1].value as f32, c[2].value as f32])
             .collect(),
         crease_angle: t
@@ -396,7 +396,7 @@ mod tests {
         let g = &build_geometries(&quad(0.6, 1.5))[0].1;
         // Sharp edge: its two points get one vertex per triangle.
         assert_eq!(g.positions.len() / 3, 6);
-        for n in g.normals.chunks_exact(3) {
+        for n in g.normals.as_chunks::<3>().0 {
             let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
             assert!((l - 1.0).abs() < 1e-4, "unit normal, got {n:?}");
         }

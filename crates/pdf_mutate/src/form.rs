@@ -160,7 +160,7 @@ fn widget_kids(doc: &Document, field_id: ObjectId) -> Vec<ObjectId> {
             Object::Array(a) => a.clone(),
             Object::Reference(r) => doc
                 .get_object(*r)
-                .and_then(|o| o.as_array().map(|a| a.clone()))
+                .and_then(|o| o.as_array().cloned())
                 .unwrap_or_default(),
             _ => Vec::new(),
         };
@@ -242,7 +242,7 @@ pub fn set_field_value(doc: &mut Document, name: &str, value: &str) -> MutateRes
         Object::Array(a) => a.iter().filter_map(|o| o.as_reference().ok()).collect(),
         Object::Reference(r) => doc
             .get_object(r)
-            .and_then(|o| o.as_array().map(|a| a.clone()))
+            .and_then(|o| o.as_array().cloned())
             .unwrap_or_default()
             .iter()
             .filter_map(|o| o.as_reference().ok())
@@ -362,7 +362,7 @@ pub fn reset_form_fields(doc: &mut Document, names: &[String]) -> MutateResult<(
         Object::Array(a) => a.iter().filter_map(|o| o.as_reference().ok()).collect(),
         Object::Reference(r) => doc
             .get_object(r)
-            .and_then(|o| o.as_array().map(|a| a.clone()))
+            .and_then(|o| o.as_array().cloned())
             .unwrap_or_default()
             .iter()
             .filter_map(|o| o.as_reference().ok())

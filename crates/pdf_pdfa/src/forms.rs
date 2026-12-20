@@ -115,9 +115,9 @@ fn button_appearance(doc: &mut Document, d: &Dictionary, rect: [f64; 4]) -> Obje
     if radio {
         let r = s * 0.25;
         let k = 0.5523 * r;
-        let _ = write!(
+        let _ = writeln!(
             on,
-            "q 0 g {} {} m {} {} {} {} {} {} c {} {} {} {} {} {} c {} {} {} {} {} {} c {} {} {} {} {} {} c f Q\n",
+            "q 0 g {} {} m {} {} {} {} {} {} c {} {} {} {} {} {} c {} {} {} {} {} {} c {} {} {} {} {} {} c f Q",
             cx + r, cy,
             cx + r, cy + k, cx + k, cy + r, cx, cy + r,
             cx - k, cy + r, cx - r, cy + k, cx - r, cy,
@@ -125,9 +125,9 @@ fn button_appearance(doc: &mut Document, d: &Dictionary, rect: [f64; 4]) -> Obje
             cx + k, cy - r, cx + r, cy - k, cx + r, cy
         );
     } else {
-        let _ = write!(
+        let _ = writeln!(
             on,
-            "q 0 G {} w 1 J 1 j {} {} m {} {} l {} {} l S Q\n",
+            "q 0 G {} w 1 J 1 j {} {} m {} {} l {} {} l S Q",
             (s * 0.1).max(0.5),
             cx - s * 0.3,
             cy,

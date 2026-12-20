@@ -125,6 +125,7 @@ struct Builder<'a> {
     summary: Summary,
     names: HashMap<String, u32>,
     /// Geometries of a tessellation: (style of the faces, geometry index).
+    #[allow(clippy::type_complexity)]
     meshes: HashMap<(usize, usize), std::rc::Rc<Vec<(Option<u32>, u32)>>>,
     materials: HashMap<(usize, u32), Option<RenderMaterial>>,
     triangles: usize,
@@ -347,7 +348,7 @@ impl<'a> Builder<'a> {
 
     fn grow_bounds(&mut self, geometry: u32, m: &M4) {
         let g = &self.out.geometries[geometry as usize];
-        for p in g.positions.chunks_exact(3) {
+        for p in g.positions.as_chunks::<3>().0 {
             let (x, y, z) = (p[0] as f64, p[1] as f64, p[2] as f64);
             let w = [
                 (m[0] * x + m[4] * y + m[8] * z + m[12]) as f32,
@@ -386,6 +387,7 @@ impl<'a> Builder<'a> {
 
     /// Places product occurrence `index` of file structure `fs` and
     /// everything below it.
+    #[allow(clippy::too_many_arguments)]
     fn walk_occurrence(&mut self, fs: usize, index: usize, parent: &str, path: &[String], world: &M4, inherited: &Inherited, depth: usize) {
         if depth > MAX_DEPTH || self.full() {
             return;
@@ -493,6 +495,7 @@ impl<'a> Builder<'a> {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn walk_item(&mut self, fs: usize, item: &'a PRC_TYPE_RI_RepresentationItem, parent: &str, path: &[String], world: &M4, inherited: &Inherited, depth: usize) {
         if depth > MAX_DEPTH + 16 || self.full() {
             return;

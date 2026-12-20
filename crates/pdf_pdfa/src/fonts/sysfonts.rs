@@ -312,6 +312,7 @@ fn bundled_from(w: &Want, family: &dyn Fn(&str) -> Option<&'static pdf_fonts::Fa
     let fam = if w.fixed { "RobotoMono" } else if w.serif { "SourceSerif4" } else { "Roboto" };
     let f = family(fam).or_else(|| family("Roboto")).expect("bundled fonts");
     let data = f.face(w.bold, w.italic);
+    #[allow(clippy::type_complexity)]
     static CACHE: OnceLock<Mutex<HashMap<(usize, usize), Arc<Vec<u8>>>>> = OnceLock::new();
     let key = (data.as_ptr() as usize, data.len());
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
@@ -412,12 +413,12 @@ mod tests {
         // The bundled font directory doubles as a tiny "system" font dir.
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("pdf_fonts").join("fonts");
         let w = Want { name: "Roboto-Bold".into(), ..Default::default() };
-        let f = find(&[dir.clone()], &w, None, true).expect("Roboto-Bold by PostScript name");
+        let f = find(std::slice::from_ref(&dir), &w, None, true).expect("Roboto-Bold by PostScript name");
         assert_eq!(f.ps_name, "Roboto-Bold");
         let w2 = Want { name: "Lato,Italic".into(), italic: true, ..Default::default() };
-        let f2 = find(&[dir.clone()], &w2, None, true).expect("Lato italic by family");
+        let f2 = find(std::slice::from_ref(&dir), &w2, None, true).expect("Lato italic by family");
         assert!(f2.ps_name.contains("Italic"), "{}", f2.ps_name);
-        assert!(find(&[dir.clone()], &Want { name: "NoSuchFont".into(), ..Default::default() }, None, true).is_none());
+        assert!(find(std::slice::from_ref(&dir), &Want { name: "NoSuchFont".into(), ..Default::default() }, None, true).is_none());
         assert_eq!(norm("Times New Roman"), "timesnewroman");
         assert!(!generic_families(&Want { fixed: true, ..Default::default() }, None).is_empty());
     }

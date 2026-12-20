@@ -63,7 +63,7 @@ pub fn draw(scene: &RenderScene, size: u32, dir: V) -> image::RgbImage {
             Some(unit([m[0] * n[0] + m[4] * n[1] + m[8] * n[2], m[1] * n[0] + m[5] * n[1] + m[9] * n[2], m[2] * n[0] + m[6] * n[1] + m[10] * n[2]]))
         };
         let d = scene.materials[inst.material as usize].diffuse;
-        for t in g.indices.chunks_exact(3) {
+        for t in g.indices.as_chunks::<3>().0 {
             let p = [at(t[0]), at(t[1]), at(t[2])];
             let flat = unit(cross(sub(p[1], p[0]), sub(p[2], p[0])));
             let n = [normal(t[0]).unwrap_or(flat), normal(t[1]).unwrap_or(flat), normal(t[2]).unwrap_or(flat)];

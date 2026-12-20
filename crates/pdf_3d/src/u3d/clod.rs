@@ -775,7 +775,7 @@ impl Clod {
                 // All layers or none: a face with a broken index in one
                 // layer is drawn without textures.
                 tex: {
-                    let n = (tl as usize).min(layers);
+                    let n = tl.min(layers);
                     if n > 0 && (0..n).all(|l| ok(&self.f_tex[l][i], self.tex.len())) {
                         (0..n).map(|l| self.f_tex[l][i]).collect()
                     } else {

@@ -111,9 +111,9 @@ pub fn export(doc: &Document, source_filename: Option<&str>) -> MutateResult<Vec
     out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     out.push_str("<xfdf xmlns=\"http://ns.adobe.com/xfdf/\" xml:space=\"preserve\">\n");
     if let Some(f) = source_filename {
-        let _ = write!(
+        let _ = writeln!(
             out,
-            "  <f href=\"{}\"/>\n",
+            "  <f href=\"{}\"/>",
             xml_escape(f)
         );
     }
@@ -154,13 +154,13 @@ pub fn export(doc: &Document, source_filename: Option<&str>) -> MutateResult<Vec
         }
         out.push_str(">\n");
         if let Some(c) = &a.contents {
-            let _ = write!(out, "      <contents>{}</contents>\n", xml_escape(c));
+            let _ = writeln!(out, "      <contents>{}</contents>", xml_escape(c));
         }
         if let Some(d) = shape.as_ref().filter(|d| !d.vertices.is_empty()) {
             let pts: Vec<String> = d.vertices.iter().map(|&p| fmt_point(p)).collect();
             let _ = writeln!(out, "      <vertices>{}</vertices>", pts.join(";"));
         }
-        let _ = write!(out, "    </{tag}>\n");
+        let _ = writeln!(out, "    </{tag}>");
     }
     out.push_str("  </annots>\n");
     out.push_str("</xfdf>\n");
@@ -201,7 +201,7 @@ fn parse_points(s: &str) -> Vec<(f32, f32)> {
         .filter(|t| !t.is_empty())
         .filter_map(|t| t.parse().ok())
         .collect();
-    nums.chunks_exact(2).map(|c| (c[0], c[1])).collect()
+    nums.as_chunks::<2>().0.iter().map(|c| (c[0], c[1])).collect()
 }
 
 fn parse_point(s: &str) -> Option<(f32, f32)> {

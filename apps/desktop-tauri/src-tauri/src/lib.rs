@@ -1193,7 +1193,7 @@ async fn redact_regions(
                 for y in y0..y1 {
                     let row = (y * w + x0) as usize * 4;
                     let end = (y * w + x1) as usize * 4;
-                    for px in rendered.rgba[row..end].chunks_exact_mut(4) {
+                    for px in rendered.rgba[row..end].as_chunks_mut::<4>().0 {
                         px[0] = 0;
                         px[1] = 0;
                         px[2] = 0;
@@ -2829,6 +2829,7 @@ async fn run_form_action(
         return Err("FORM_SCRIPTS_OFF".into());
     }
     let engine = state.engine.clone();
+    #[allow(clippy::type_complexity)]
     let (pre_bytes, new_bytes, alerts) = tokio::task::spawn_blocking(move || -> Result<(Vec<u8>, Vec<u8>, Vec<String>), String> {
         let bytes = engine.document_bytes(document).map_err(|e| e.to_string())?;
         let mut mdoc = pdf_mutate::MutableDoc::from_bytes(&bytes).map_err(|e| e.to_string())?;
@@ -3031,7 +3032,7 @@ async fn delete_form_fields(
         return Err("delete_form_fields: no fields".into());
     }
     // From the back: removing a widget moves the ones after it up.
-    fields.sort_by(|a, b| (b.page, b.annot_index).cmp(&(a.page, a.annot_index)));
+    fields.sort_by_key(|f| std::cmp::Reverse((f.page, f.annot_index)));
     fields.dedup_by_key(|f| (f.page, f.annot_index));
     design_form(state, document, "delete_form_fields", move |mdoc| {
         for f in &fields {
@@ -3879,7 +3880,7 @@ fn pdf_utc_date(epoch: i64) -> String {
     // Howard Hinnant's civil-from-days.
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as i64;
+    let doe = z - era * 146_097;
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
     let y = yoe + era * 400;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
@@ -4740,8 +4741,7 @@ mod undo_revision_tests {
     fn listener_sees_every_change_in_order_per_document() {
         let seen: Arc<StdMutex<Vec<RevisionInfo>>> = Arc::default();
         let sink = seen.clone();
-        let mut u = UndoStacks::default();
-        u.listener = Some(Box::new(move |info| sink.lock().unwrap().push(info)));
+        let mut u = UndoStacks { listener: Some(Box::new(move |info| sink.lock().unwrap().push(info))), ..Default::default() };
         let (a, b) = (doc(1), doc(2));
         u.record(a, b"a0".to_vec());
         u.record(b, b"b0".to_vec());

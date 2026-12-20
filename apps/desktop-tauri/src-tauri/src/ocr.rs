@@ -386,8 +386,8 @@ fn estimate_skew_deg(img: &GrayImage) -> f32 {
     let total = (sw * sh) as f64;
     let sum_all: f64 = hist.iter().enumerate().map(|(i, &c)| i as f64 * c as f64).sum();
     let (mut sum_b, mut w_b, mut best_t, mut best_var) = (0f64, 0f64, 127u8, 0f64);
-    for t in 0..256 {
-        w_b += hist[t] as f64;
+    for (t, &count) in hist.iter().enumerate() {
+        w_b += count as f64;
         if w_b == 0.0 {
             continue;
         }
@@ -395,7 +395,7 @@ fn estimate_skew_deg(img: &GrayImage) -> f32 {
         if w_f == 0.0 {
             break;
         }
-        sum_b += t as f64 * hist[t] as f64;
+        sum_b += t as f64 * count as f64;
         let m_b = sum_b / w_b;
         let m_f = (sum_all - sum_b) / w_f;
         let var = w_b * w_f * (m_b - m_f) * (m_b - m_f);
@@ -490,7 +490,7 @@ fn rotate_gray(img: &GrayImage, angle_deg: f32) -> GrayImage {
 
 fn rgba_to_gray(width: u32, height: u32, rgba: &[u8]) -> GrayImage {
     let mut g = GrayImage::new(width, height);
-    for (i, px) in rgba.chunks_exact(4).enumerate() {
+    for (i, px) in rgba.as_chunks::<4>().0.iter().enumerate() {
         // Rec. 601 luma.
         let l = (0.299 * px[0] as f32 + 0.587 * px[1] as f32 + 0.114 * px[2] as f32) as u8;
         g.as_mut()[i] = l;
@@ -606,6 +606,7 @@ fn ocr_page(
 /// independent and overlap across cores — the actual win over the old
 /// page-by-page loop. Returns recognised pages (sorted) and the skip count.
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::type_complexity)]
 fn ocr_pages_parallel(
     engine: &Arc<dyn PdfEngine>,
     document: DocumentId,
@@ -622,7 +623,7 @@ fn ocr_pages_parallel(
         return Ok((Vec::new(), 0));
     }
     let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
-    let workers = cores.min(pages.len()).min(OCR_MAX_WORKERS).max(1);
+    let workers = cores.min(pages.len()).clamp(1, OCR_MAX_WORKERS);
     // Split cores across workers for Tesseract's OpenMP pool: one page uses all
     // cores, many pages run one single-threaded process each.
     let omp_per_proc = (cores / workers).max(1);
@@ -630,6 +631,7 @@ fn ocr_pages_parallel(
     let next = AtomicUsize::new(0);
     let done = AtomicU32::new(0);
     let skipped = AtomicU32::new(0);
+    #[allow(clippy::type_complexity)]
     let results: Mutex<Vec<(u32, Vec<pdf_mutate::OcrWord>, u32, u32)>> = Mutex::new(Vec::new());
     let first_err: Mutex<Option<String>> = Mutex::new(None);
 
@@ -725,6 +727,7 @@ pub async fn ocr_document(
 ) -> Result<OcrRunResult, String> {
     let engine = state.engine.clone();
     let app2 = app.clone();
+    #[allow(clippy::type_complexity)]
     let (pre_bytes, new_bytes, pages_done, pages_skipped, words_total) =
         tokio::task::spawn_blocking(move || -> Result<(Vec<u8>, Vec<u8>, u32, u32, u32), String> {
             let t = std::time::Instant::now();

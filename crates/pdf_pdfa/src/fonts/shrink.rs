@@ -61,7 +61,7 @@ fn file_of(descriptor: &Dictionary) -> Option<(&'static [u8], ObjectId)> {
     None
 }
 
-fn subtype<'a>(d: &'a Dictionary) -> &'a [u8] {
+fn subtype(d: &Dictionary) -> &[u8] {
     match d.get(b"Subtype") {
         Ok(Object::Name(n)) => n,
         _ => b"",
@@ -238,6 +238,7 @@ impl ttf_parser::OutlineBuilder for Path {
 }
 
 /// A font program as the pass sees it.
+#[allow(clippy::large_enum_variant)]
 enum Program<'a> {
     /// TrueType outlines (FontFile2, or OpenType with a glyf table).
     TrueType(ttf_parser::Face<'a>),
@@ -301,7 +302,7 @@ fn used_glyphs(doc: &Document, user: &User, u: &FontUse, program: &Program) -> O
                 Some(Object::Stream(s)) => {
                     let data = util::stream_data(s)?;
                     let mut map = Vec::with_capacity(data.len() / 2);
-                    for pair in data.chunks_exact(2) {
+                    for pair in data.as_chunks::<2>().0 {
                         map.push(u16::from_be_bytes([pair[0], pair[1]]));
                     }
                     Some(map)
@@ -546,7 +547,7 @@ mod tests {
         let (desc, file) = descriptor(&mut doc, "DocuraWide", "FontFile3", Stream::new(dictionary! { "Subtype" => "Type1C" }, cff.clone()));
         let simple = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "DocuraWide", "Encoding" => "WinAnsiEncoding", "FontDescriptor" => desc });
         // The same program in an OpenType file behind a CID font.
-        let otf = common::edge::opentype_with_cff(&cff, &vec![500; 27]);
+        let otf = common::edge::opentype_with_cff(&cff, &[500; 27]);
         let (desc2, file2) = descriptor(&mut doc, "DocuraWide", "FontFile3", Stream::new(dictionary! { "Subtype" => "OpenType" }, otf.clone()));
         let cid = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "CIDFontType0", "BaseFont" => "DocuraWide", "FontDescriptor" => desc2 });
         let composite = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type0", "BaseFont" => "DocuraWide-Identity-H", "Encoding" => "Identity-V", "DescendantFonts" => vec![cid.into()] });

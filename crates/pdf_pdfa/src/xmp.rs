@@ -217,6 +217,7 @@ pub fn build_packet(m: &Meta, part: u8, conformance: Option<&str>, doc_id: Strin
 }
 
 /// Parse a PDF date ("D:YYYYMMDDHHmmSSOHH'mm'") into its parts.
+#[allow(clippy::type_complexity)]
 fn parse_pdf_date(s: &str) -> Option<(u32, u32, u32, u32, u32, u32, Option<(char, u32, u32)>)> {
     let s = s.trim();
     let s = s.strip_prefix("D:").unwrap_or(s);

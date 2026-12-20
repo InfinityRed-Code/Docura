@@ -246,9 +246,7 @@ pub(crate) fn to_winansi_bytes(text: &str) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len());
     for c in text.chars() {
         let cp = c as u32;
-        if cp <= 0x7F {
-            out.push(cp as u8);
-        } else if (0xA0..=0xFF).contains(&cp) {
+        if cp <= 0x7F || (0xA0..=0xFF).contains(&cp) {
             out.push(cp as u8);
         } else {
             let b: u8 = match c {
@@ -292,7 +290,7 @@ fn build_page_stream(items: &[TextItem<'_>], ctx: &OverlayContext) -> Vec<u8> {
         buf.extend_from_slice(&ctx.gs_alias);
         buf.extend_from_slice(b" gs\n");
     }
-    let _ = write!(&mut buf, "{:.3} g\n", ctx.gray);
+    let _ = writeln!(&mut buf, "{:.3} g", ctx.gray);
     buf.extend_from_slice(b"BT\n");
     buf.extend_from_slice(b"/");
     buf.extend_from_slice(ctx.font_alias);
