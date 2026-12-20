@@ -118,13 +118,15 @@ fn write_packed<W: std::io::Write>(doc: &mut Document, out: &mut W) -> Result<()
         .compression_level(6)
         .build();
     let mut buf = Vec::new();
-    doc.save_with_options(&mut buf, opts)
-        .map_err(|e| PdfaError::Write(e.to_string()))?;
+    doc.save_with_options(&mut buf, opts).map_err(write_error)?;
     if let Some(packed) = pack_xref_stream(&buf) {
         buf = packed;
     }
-    out.write_all(&buf)
-        .map_err(|e| PdfaError::Write(e.to_string()))
+    out.write_all(&buf).map_err(write_error)
+}
+
+fn write_error(e: impl std::fmt::Display) -> PdfaError {
+    PdfaError::Write(e.to_string())
 }
 
 fn find_last(hay: &[u8], needle: &[u8]) -> Option<usize> {

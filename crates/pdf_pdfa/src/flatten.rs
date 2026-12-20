@@ -553,7 +553,7 @@ fn encode_image(r: &crate::RasterPage, lossy: bool) -> Result<lopdf::Stream> {
         return Err(PdfaError::Unsupported("empty page rendering".into()));
     }
     crate::images::page_image(w, h, r.rgb[..w * h * 3].to_vec(), lossy)
-        .ok_or_else(|| PdfaError::Unsupported("encoding the rendered page failed".into()))
+        .ok_or(PdfaError::Unsupported("encoding the rendered page failed".into()))
 }
 
 #[cfg(test)]

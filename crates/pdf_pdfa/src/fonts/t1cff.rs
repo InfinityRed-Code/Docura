@@ -651,7 +651,7 @@ fn parse(raw: &[u8], len1: Option<usize>) -> Option<Font> {
         .filter(|m| m.len() == 6 && *m != [0.001, 0.0, 0.0, 0.001, 0.0, 0.0]);
     let bbox = numbers_after(&clear, b"/FontBBox")
         .filter(|b| b.len() == 4)
-        .unwrap_or_else(|| vec![0.0; 4]);
+        .unwrap_or(vec![0.0; 4]);
     let len_iv = numbers_after(&private, b"/lenIV")
         .and_then(|v| v.first().copied())
         .unwrap_or(4.0) as i64;
@@ -1419,6 +1419,18 @@ mod tests {
         .is_none());
         assert!(convert(&font_with("", CUSTOM, &[], &subrs()), None).is_none());
         assert!(convert(b"no font here", None).is_none());
+        // The encrypted part as hex digits (PFA) is read as well.
+        let binary = font();
+        let split = type1::find(&binary, b"eexec").unwrap() + 6;
+        let mut pfa = binary[..split].to_vec();
+        for b in &binary[split..] {
+            pfa.extend_from_slice(format!("{b:02X}").as_bytes());
+        }
+        assert_eq!(convert(&pfa, None), convert(&binary, None));
+        // (CFF has no quadratic curves; the builder still has to take them.)
+        let mut path = Path::default();
+        ttf_parser::OutlineBuilder::quad_to(&mut path, 1.0, 2.0, 3.0, 4.0);
+        assert_eq!(path.0, [2.0, 1.0, 2.0, 3.0, 4.0]);
         // A font without subroutines and without .notdef gets an empty one.
         let cff = convert(&font_with("", CUSTOM, &glyphs()[1..3], &[]), None).unwrap();
         assert_eq!(
