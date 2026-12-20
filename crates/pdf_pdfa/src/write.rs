@@ -111,8 +111,97 @@ fn write_document<W: std::io::Write>(doc: &mut Document, level: Level, out: &mut
 /// stream, so a second one (more than 100 objects by default) would leave
 /// its objects unreachable for strict readers.
 fn write_packed<W: std::io::Write>(doc: &mut Document, out: &mut W) -> Result<()> {
-    let opts = SaveOptions::builder().use_object_streams(true).use_xref_streams(true).max_objects_per_stream(usize::MAX).compression_level(6).build();
-    doc.save_with_options(out, opts).map_err(|e| PdfaError::Write(e.to_string()))
+    let opts = SaveOptions::builder()
+        .use_object_streams(true)
+        .use_xref_streams(true)
+        .max_objects_per_stream(usize::MAX)
+        .compression_level(6)
+        .build();
+    let mut buf = Vec::new();
+    doc.save_with_options(&mut buf, opts)
+        .map_err(|e| PdfaError::Write(e.to_string()))?;
+    if let Some(packed) = pack_xref_stream(&buf) {
+        buf = packed;
+    }
+    out.write_all(&buf)
+        .map_err(|e| PdfaError::Write(e.to_string()))
+}
+
+fn find_last(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).rposition(|w| w == needle)
+}
+
+fn find_first(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).position(|w| w == needle)
+}
+
+/// The decimal number that follows `key` in a dictionary written by lopdf.
+fn number_after(dict: &[u8], key: &[u8]) -> Option<(usize, usize, usize)> {
+    let at = find_first(dict, key)? + key.len();
+    let start = at + dict[at..].iter().position(|b| !b.is_ascii_whitespace())?;
+    let end = start
+        + dict[start..]
+            .iter()
+            .position(|b| !b.is_ascii_digit())
+            .unwrap_or(dict.len() - start);
+    let value = std::str::from_utf8(&dict[start..end]).ok()?.parse().ok()?;
+    Some((start, end, value))
+}
+
+/// lopdf stores the cross-reference stream as it is: seven bytes for every
+/// object. With the PNG "Up" predictor and Flate it shrinks to a fraction
+/// (the entries of neighbouring objects differ in a byte or two). The
+/// stream is the last object of the file, so nothing after it moves.
+/// `None` when the file does not look as expected; it is then left alone.
+fn pack_xref_stream(file: &[u8]) -> Option<Vec<u8>> {
+    let tail = find_last(file, b"startxref")?;
+    let text = std::str::from_utf8(&file[tail + 9..]).ok()?;
+    let start: usize = text.split_whitespace().next()?.parse().ok()?;
+    let object = file.get(start..tail)?;
+    let dict_end = find_first(object, b">>stream")?;
+    let dict = &object[..dict_end];
+    if find_first(dict, b"/Type/XRef").is_none() || find_first(dict, b"/Filter").is_some() {
+        return None;
+    }
+    let (len_start, len_end, len) = number_after(dict, b"/Length")?;
+    let w_at = find_first(dict, b"/W[")? + 3;
+    let w_end = w_at + dict[w_at..].iter().position(|b| *b == b']')?;
+    let row: usize = std::str::from_utf8(&dict[w_at..w_end])
+        .ok()?
+        .split_whitespace()
+        .map(|n| n.parse::<usize>().unwrap_or(0))
+        .sum();
+    let mut data_at = dict_end + 8;
+    while matches!(object.get(data_at), Some(b'\r' | b'\n')) {
+        data_at += 1;
+    }
+    let data = object.get(data_at..data_at + len)?;
+    if row == 0 || len % row != 0 {
+        return None;
+    }
+    let mut predicted = Vec::with_capacity(len + len / row);
+    let mut prev = vec![0u8; row];
+    for line in data.chunks_exact(row) {
+        predicted.push(2);
+        for (a, b) in line.iter().zip(&prev) {
+            predicted.push(a.wrapping_sub(*b));
+        }
+        prev.copy_from_slice(line);
+    }
+    let packed = util::flate(&predicted);
+    let mut out = Vec::with_capacity(file.len());
+    out.extend_from_slice(&file[..start]);
+    out.extend_from_slice(&dict[..len_start]);
+    out.extend_from_slice(packed.len().to_string().as_bytes());
+    out.extend_from_slice(&dict[len_end..]);
+    out.extend_from_slice(
+        format!("/Filter/FlateDecode/DecodeParms<</Predictor 12/Columns {row}>>>>stream\n")
+            .as_bytes(),
+    );
+    out.extend_from_slice(&packed);
+    out.extend_from_slice(b"\nendstream\nendobj\n");
+    out.extend_from_slice(&file[tail..]);
+    Some(out)
 }
 
 fn fix_header(out: &mut [u8], version: &str) {

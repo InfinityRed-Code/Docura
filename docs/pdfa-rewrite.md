@@ -403,6 +403,118 @@ Nach Ursache (gerundet):
 Dagegen stehen 0,41 MiB, die Ghostscript bei den Seiteninhalten mehr
 schreibt.
 
+### Größe: Überarbeitung in v1.20.0 (#87)
+
+Die Abschnitte oben beschreiben den Stand bis v1.19.0. Mit #87 kam ein
+eigener Größenvergleich auf gewöhnlichen Dokumenten dazu, und vier der
+dort offenen Punkte sind umgesetzt.
+
+**Messen: `mise run pdfa-size`.** `scripts/pdfa-size-corpus.ps1` erzeugt
+18 PDFs, wie sie im Alltag konvertiert werden (Word, Excel, PowerPoint,
+Edge, Scanner- und Foto-JPEG, dazu Handbücher und Grafiken einer
+Ghostscript-Installation: LaTeX/Sphinx, Illustrator), 26,6 MiB, ohne
+private Dokumente. `pdfa_bench` konvertiert sie in alle Stufen, mit beiden
+Konvertern, prüft mit veraPDF und schreibt `sizes.md`: Ausgabe gegen
+Eingabe und intern gegen Ghostscript in Prozent, je Stufe und je Datei.
+`pdf_breakdown` (Beispielprogramm) zeigt, auf welche Stream-Arten sich die
+Bytes einer Datei verteilen, `pdf_render_diff` vergleicht zwei PDFs
+Seite für Seite über PDFium.
+
+**Ergebnis** (Summe der 18 Dateien gegen die Eingabe; Ghostscript 10.07.1
+mit dem Aufruf der App, es schreibt nur 1b/2b/3b):
+
+| Stufe | intern v1.19.0 | intern v1.20.0 | Ghostscript | intern gegen Ghostscript |
+|---|---|---|---|---|
+| 1a | −19,6 % | −31,5 % | – | – |
+| 1b | −22,0 % | −33,9 % | −23,2 % | −14,0 % |
+| 2a, 3a | −39,1 % | −45,7 % | – | – |
+| 2b, 3b | −39,6 % | −46,1 % | −34,3 % | −17,9 % |
+| 2u, 3u | −39,5 % | −46,0 % | – | – |
+| 4, 4e | −39,6 % | −46,1 % | – | – |
+
+Median je Datei (2b): −26,9 % (vorher −13,0 %), Ghostscript −32,6 %.
+Größer als die Eingabe werden bei 2b noch 4 von 18 Dateien (Ghostscript 3),
+bei 1b 8 (vorher 10, Ghostscript 6). Alle 180 Ausgaben bestehen veraPDF,
+von Ghostscript keine. Zeit für alle 18 Dateien (2b): 1,1 s gegen 16,8 s.
+Stufe 4f verlangt eine eingebettete Datei und ist deshalb nicht in diesem
+Vergleich; sie nimmt denselben Weg wie Stufe 4 (Matrix-Test, Korpusdatei
+`attachments`).
+
+**Was sich geändert hat:**
+
+- *Type-1-Schriften werden CFF* (`fonts/t1cff.rs`). Ein Type-1-Programm ist
+  zweifach verschlüsselt und damit nicht komprimierbar; als CFF
+  (`FontFile3`, `/Type1C`) schrumpft es auf etwa ein Viertel. Übernommen
+  werden alle Glyphen mit Name, Breite und Umriss (dieselben Punkte, auch
+  die gebrochenen aus `div`), die Stem-Hints (Hint-Ersetzung als
+  Hint-Masken), die eingebaute Kodierung, Fontmatrix, BBox und die Werte
+  des Private-Dictionarys; Flex wird als die zwei Kurven geschrieben, für
+  die es steht. Das Font-Dictionary bleibt, wie es ist. Der oben verlangte
+  Nachweis: das Ergebnis wird mit `ttf-parser` zurückgelesen und jede
+  Glyphe mit dem verglichen, was der Type-1-Interpreter gezeichnet hat;
+  der Wiedergabetest (`fidelity`) rendert zusätzlich jede Seite mit dem
+  Type-1-Original und mit dem CFF-Ergebnis über PDFium und verlangt
+  gleiche Pixel (1492 Seiten, darunter die drei Handbücher). Nicht
+  umgewandelt werden Schriften mit `seac` (zusammengesetzte Akzente),
+  Multiple-Master-Schriften und alles, was der Interpreter nicht kennt;
+  sie bleiben Type 1. `handbuch_kurz` (11 Schriften): 170 → 63 KiB,
+  Ghostscript 77 KiB.
+- *Screenshots und gerechnete Bilder* (flächig, aber mehr als 256 Farben)
+  dürfen JPEG werden, mit deutlich engeren Grenzen als Fotos: nur Qualität
+  85, 90 oder 95 bei voller Farbauflösung, **SSIM ≥ 0,995 und PSNR ≥
+  40 dB**, und nur, wenn der Stream auf höchstens 70 % schrumpft. Im
+  Sphinx-Handbuch trifft das vier von neun Bildern (SSIM mindestens
+  0,996, PSNR mindestens 41,9 dB, 1,52 MiB gespart); die fünf anderen
+  wären als JPEG größer und bleiben verlustfrei. Bilder mit höchstens 256
+  Farben, mit Maske und kleine Bilder bleiben wie bisher unangetastet.
+- *Fotos* bekommen zwei gröbere Stufen vor den bisherigen (Qualität 70 und
+  80 mit halber Farbauflösung, 4:2:0, nur RGB). Die Grenzen sind dieselben
+  (SSIM ≥ 0,98, PSNR ≥ 34 dB); wo eine gröbere Stufe sie hält, wird die
+  Datei kleiner, sonst ändert sich nichts.
+- *PDF/A-1, unsichtbare Füllungen und Linien.* Office schreibt unsichtbare
+  Umrisse als Deckkraft 0 (`/CA 0`, dann `B` oder `S`), auf jeder Seite mit
+  einem Diagramm oder einer Form. Für PDF/A-1 galt das als Transparenz, die
+  Seite wurde gerendert. Jetzt wird der Seiteninhalt umgeschrieben: was
+  Deckkraft 0 verbirgt, wird nicht gezeichnet (`B` → `f`, `S` → `n`, Text
+  über den Darstellungsmodus), die Seite bleibt Vektor und pixelgleich.
+  Nicht umgeschrieben (und weiter gerendert) werden echte Transparenz
+  (Deckkraft zwischen 0 und 1, Blend-Modi, Masken), verborgene Bilder,
+  Formulare und Verläufe sowie Knockout-Gruppen. Excel-Diagramm, 1b:
+  1326 KiB → 34 KiB.
+- *Gerenderte Seiten* fallen unter „Bilder verlustfrei lassen“: Die Seite
+  wird verlustfrei gepackt (Flate mit PNG-Prädiktor), und nur im Standard
+  als JPEG abgelegt, wenn ein JPEG in den Grenzen für gerechnete Bilder
+  höchstens 70 % davon braucht. Textseiten sind verlustfrei meist kleiner
+  als jedes JPEG; bisher war die Seite immer ein JPEG mit Qualität 90.
+- *Querverweis-Stream.* lopdf schreibt ihn unkomprimiert (7 Byte je
+  Objekt). Er wird jetzt mit PNG-Prädiktor und Flate gepackt:
+  Excel-Tabelle (22 636 Objekte) 158 KiB → 1 KiB.
+
+**Was bleibt**, wo Ghostscript kleiner ist (2b):
+
+| Datei | intern | Ghostscript | Grund |
+|---|---|---|---|
+| `text_grafik_bild_cmyk` | 335 KiB | 103 KiB | vorhandene CMYK-JPEGs bleiben; Ghostscript rechnet nach RGB um und kodiert neu |
+| `grafik_illustrator_gross` | 579 KiB | 243 KiB | CMYK-Fotos in höherer Qualität (SSIM 0,983 gegen 0,89–0,95) |
+| `handbuch_latex_grafiken` | 1354 KiB | 860 KiB | dieselben CMYK-Fotos und -JPEGs |
+| `grafik_illustrator_klein` | 86 KiB | 45 KiB | Schriften (47 gegen 33 KiB), Objektdaten |
+| `excel_tabelle` | 485 KiB | 349 KiB | 22 518 Strukturelemente; Ghostscript verwirft die Tags |
+| `text_grafik_bild` | 132 KiB | 101 KiB | CMYK-Profil (18 KiB), das Ghostscript nicht schreibt; Schrift |
+| `formular_anmerkungen` | 457 KiB | 374 KiB | Schriften für ausfüllbare Felder, CMYK-Profil; Ghostscript macht die Felder zu Seiteninhalt |
+
+Und gegen die Eingabe:
+
+- **PDF/A-1 mit Tags** (`excel_tabelle`, 1a/1b: +152 %; getaggter
+  Word-Bericht +18 %). PDF 1.4 kennt keine Objekt-Streams: jedes
+  Strukturelement ist ein eigenes, unkomprimiertes Objekt mit eigener
+  Zeile in der Querverweistabelle. Ab PDF/A-2 entfällt das (−51 %).
+  Kleiner ginge es in 1b nur ohne Tags, also mit Verlust für
+  Screenreader; das ist nicht umgesetzt.
+- **Stufe a ohne Tags in der Eingabe** (`word_bericht_fotos_klein`, 1a:
+  +46 %): die Tags werden erzeugt, in PDF/A-1 wieder je Element ein Objekt.
+- **Formular** (+19 %): eingebettete Schriften für die Felder.
+- **Scans und Fotos als JPEG** (+0,1 bis +0,3 %): Farbprofil und Metadaten.
+
 ## 6. App-Integration
 
 - Einstellung `pdfa_engine`: `builtin` (neu, Standard sobald Parität erreicht)

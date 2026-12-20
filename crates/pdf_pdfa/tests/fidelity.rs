@@ -247,9 +247,14 @@ fn reduced_output_reads_and_renders_like_the_unreduced_one() {
             if !same_text(&what, &reference, &with_jpeg, &mut problems) {
                 continue;
             }
-            let Some(images) = detail(&default, "images_recompressed") else {
-                same_pixels(&what, &reference, &with_jpeg, &mut problems);
-                continue;
+            // (A rendered page may be a JPEG as well; it is measured too.)
+            let images = match (detail(&default, "images_recompressed"), detail(&default, "pages_rendered")) {
+                (Some(images), _) => images,
+                (None, Some(pages)) => format!("– (Seiten gerendert: {pages})"),
+                (None, None) => {
+                    same_pixels(&what, &reference, &with_jpeg, &mut problems);
+                    continue;
+                }
             };
             recompressed += 1;
             let (mut changed, mut worst_ssim, mut worst_psnr) = (0usize, 1.0f64, f64::INFINITY);

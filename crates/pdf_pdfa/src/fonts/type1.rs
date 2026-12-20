@@ -12,7 +12,7 @@ pub struct Type1 {
     pub scale: f64,
 }
 
-fn strip_pfb(data: &[u8]) -> Vec<u8> {
+pub(super) fn strip_pfb(data: &[u8]) -> Vec<u8> {
     if data.first() != Some(&0x80) {
         return data.to_vec();
     }
@@ -32,7 +32,7 @@ fn strip_pfb(data: &[u8]) -> Vec<u8> {
     out
 }
 
-fn decrypt(data: &[u8], mut r: u16, skip: usize) -> Vec<u8> {
+pub(super) fn decrypt(data: &[u8], mut r: u16, skip: usize) -> Vec<u8> {
     const C1: u16 = 52845;
     const C2: u16 = 22719;
     let mut out = Vec::with_capacity(data.len());
@@ -53,8 +53,27 @@ fn is_hex(b: u8) -> bool {
     b.is_ascii_hexdigit()
 }
 
-fn find(h: &[u8], n: &[u8]) -> Option<usize> {
+pub(super) fn find(h: &[u8], n: &[u8]) -> Option<usize> {
     h.windows(n.len()).position(|w| w == n)
+}
+
+/// Clear text and decrypted private part of a FontFile stream.
+pub(super) fn parts(raw: &[u8], len1: Option<usize>) -> Option<(Vec<u8>, Vec<u8>)> {
+    let data = strip_pfb(raw);
+    let eexec = find(&data, b"eexec")?;
+    let clear_end = len1.filter(|l| *l <= data.len() && *l > eexec).unwrap_or(eexec + 5);
+    let mut start = eexec + 5;
+    while start < data.len() && matches!(data[start], b' ' | b'\r' | b'\n' | b'\t') {
+        start += 1;
+    }
+    let enc_part = &data[start..];
+    let bin: Vec<u8> = if enc_part.len() >= 4 && enc_part[..4].iter().all(|&c| is_hex(c)) {
+        let hex: Vec<u8> = enc_part.iter().copied().filter(|c| is_hex(*c)).collect();
+        hex.chunks(2).filter(|c| c.len() == 2).filter_map(|c| u8::from_str_radix(std::str::from_utf8(c).ok()?, 16).ok()).collect()
+    } else {
+        enc_part.to_vec()
+    };
+    Some((data[..clear_end].to_vec(), decrypt(&bin, 55665, 4)))
 }
 
 /// Parse a FontFile stream. `len1` is /Length1 (clear-text part).
