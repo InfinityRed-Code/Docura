@@ -11,6 +11,26 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.20.3] — 2026-12-22
+
+Stronger text in the page view (#92).
+
+### Fixed
+- **Text paler than in Acrobat at the same size (#92).** PDFium draws
+  glyphs unhinted: the stem of a small letter falls between two pixel
+  columns and comes out as two columns of grey, where Acrobat fits it to
+  the pixel grid and shows one column of black. The page view now
+  strengthens text: the page is rendered a second time with text not
+  anti-aliased, which tells where the text is and on which side of each
+  outline a pixel lies, and the smooth rendering is moved towards it
+  (darker inside the glyph, a steeper edge outside). On the form used for
+  the comparison the text carries about as much ink as in Acrobat.
+  Dark text on light ground and light text on dark; images, lines and
+  fills stay exactly as rendered. Up to 250 % in screen pixels (beyond
+  that a stem is pixels wide), for the page view only: exports, prints
+  and thumbnails are unchanged. Rendering a page for the screen takes
+  about twice as long for it (a text page at 150 %: 5 ms → 12 ms).
+
 ## [1.20.2] — 2026-12-22
 
 Sharper text in the page view (#90).

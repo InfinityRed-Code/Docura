@@ -1,6 +1,7 @@
-//! Rendering for the screen (issue #90): with `lcd` the text is
-//! anti-aliased per colour stripe, in the order of an RGB panel; without it,
-//! and in every render that is not for the screen, in grey. Whole page and
+//! Rendering for the screen: with `lcd` the text is anti-aliased per
+//! colour stripe, in the order of an RGB panel; without it, and in every
+//! render that is not for the screen, in grey (issue #90). And text for the
+//! screen is stronger than PDFium draws it (issue #92). Whole page and
 //! region.
 //!
 //! One test function only: PDFium tests of one binary must not run in
@@ -32,6 +33,16 @@ fn text_page() -> Vec<u8> {
     let mut out = Vec::new();
     d.save_to(&mut out).unwrap();
     out
+}
+
+/// How much ink there is: the darkness of all pixels, summed up.
+fn weight(r: &RenderedPage) -> u64 {
+    r.rgba.as_chunks::<4>().0.iter().map(|p| 765 - (p[0] as u64 + p[1] as u64 + p[2] as u64)).sum()
+}
+
+/// No pixel of `a` is lighter than in `b`, in any colour.
+fn nowhere_lighter(a: &RenderedPage, b: &RenderedPage) -> bool {
+    a.rgba.as_chunks::<4>().0.iter().zip(b.rgba.as_chunks::<4>().0).all(|(p, q)| (0..3).all(|c| p[c] <= q[c]))
 }
 
 /// (pixels that are not white, pixels with a colour cast, coloured pixels
@@ -74,10 +85,18 @@ fn text_for_the_screen_is_antialiased_per_colour_stripe_on_request() {
     let plain = engine.render(req).unwrap();
     let (ink, cast, ..) = colours(&plain);
     assert!(ink > 2000 && cast == 0, "{ink} {cast}");
-    // For the screen without sub-pixel text: the very same bitmap.
+    // For the screen without sub-pixel text: grey as well, but stronger,
+    // and nowhere weaker.
     let grey = engine.render_screen(req, false).unwrap();
     assert_eq!((grey.width_px, grey.height_px), (plain.width_px, plain.height_px));
-    assert!(grey.rgba.as_chunks::<4>().0.iter().zip(plain.rgba.as_chunks::<4>().0).all(|(a, b)| a[..3] == b[..3]));
+    assert_eq!(colours(&grey).1, 0);
+    let (before, after) = (weight(&plain), weight(&grey));
+    assert!(after * 100 > before * 108 && after * 100 < before * 130, "{before} {after}");
+    assert!(nowhere_lighter(&grey, &plain));
+    // Deep in, where a stem is pixels wide, text is left as PDFium draws it.
+    let deep = RenderRequest { zoom: ZoomLevel(3.0), ..req };
+    let (a, b) = (engine.render(deep).unwrap(), engine.render_screen(deep, false).unwrap());
+    assert!(a.rgba.as_chunks::<4>().0.iter().zip(b.rgba.as_chunks::<4>().0).all(|(p, q)| p[..3] == q[..3]));
     // With it: colour fringes, red towards the left of a stem (RGB panel).
     let lcd = engine.render_screen(req, true).unwrap();
     assert_eq!((lcd.width_px, lcd.height_px), (plain.width_px, plain.height_px));
@@ -89,18 +108,21 @@ fn text_for_the_screen_is_antialiased_per_colour_stripe_on_request() {
     let plain = engine.render_region(req, x, y, w, h).unwrap();
     assert_eq!(colours(&plain).1, 0);
     let grey = engine.render_region_screen(req, x, y, w, h, false).unwrap();
-    assert!(grey.rgba.as_chunks::<4>().0.iter().zip(plain.rgba.as_chunks::<4>().0).all(|(a, b)| a[..3] == b[..3]));
+    assert_eq!(colours(&grey).1, 0);
+    assert!(weight(&grey) * 100 > weight(&plain) * 108 && nowhere_lighter(&grey, &plain));
     let lcd = engine.render_region_screen(req, x, y, w, h, true).unwrap();
     assert_eq!((lcd.width_px, lcd.height_px), (w, h));
     let (ink, cast, warm, cold) = colours(&lcd);
     assert!(ink > 500 && cast * 3 > ink && warm > 30 && cold == 0, "{ink} {cast} {warm} {cold}");
-    // A region shows what the whole page shows there.
+    // A region shows what the whole page shows there. (But for its rim:
+    // there the strengthening does not see the text beyond the region.)
     let page = engine.render_screen(req, true).unwrap();
     let pw = page.width_px as usize;
-    for row in 0..h as usize {
-        let a = &lcd.rgba[row * w as usize * 4..(row + 1) * w as usize * 4];
-        let start = ((row + y as usize) * pw + x as usize) * 4;
-        let b = &page.rgba[start..start + w as usize * 4];
+    let rim = 2;
+    for row in rim..h as usize - rim {
+        let a = &lcd.rgba[(row * w as usize + rim) * 4..((row + 1) * w as usize - rim) * 4];
+        let start = ((row + y as usize) * pw + x as usize + rim) * 4;
+        let b = &page.rgba[start..start + (w as usize - 2 * rim) * 4];
         assert!(a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0).all(|(p, q)| p[..3] == q[..3]), "row {row}");
     }
 }
