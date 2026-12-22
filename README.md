@@ -9,7 +9,7 @@ traits so the same binary plan applies once the Linux PDFium binary is in place.
 > The application is branded **Docura PDF** (`com.docura.pdf`). The repository,
 > crates, and internal keys stay named `rustpdf` for historical reasons.
 
-Current status: **v1.20.3** — milestones v0.1 through v1.0 (Reader, Navigation,
+Current status: **v1.21.0** — milestones v0.1 through v1.0 (Reader, Navigation,
 Organise, Export & Virtual printer, Annotation, Forms, Fill & Sign, Security &
 Redaction, Export & Conversion, OCR) are shipped; v1.1 "Performance & Polish"
 is largely done (simplified UI, render pool, caches, tray, accessibility —
@@ -131,6 +131,12 @@ full inventory lives in [`docs/roadmap.md`](docs/roadmap.md).
   with highly compressed geometry; a model that holds only exact CAD
   geometry and no triangle mesh keeps its poster, with a hint, and its 3D
   data can be saved.
+- **Zoom as elsewhere.** 100 % is 96 dpi, as in Acrobat, PDF24 and the
+  browsers; a document opens at "Automatic" (page width, at most 125 %).
+  The default can be changed in the settings.
+- **Ribbon out of the way.** Only the row of tabs is shown; the functions
+  of a tab open while the pointer rests on it, and those of another tab
+  when the pointer moves there. Ctrl+F1 pins the ribbon.
 - **Sharp pages.** Pages are rendered in screen pixels (display scaling
   included) and reach the window without loss where it matters: text and
   drawings as PNG, photographs as JPEG. With ClearType switched on in

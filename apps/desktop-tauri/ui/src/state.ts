@@ -22,8 +22,9 @@ export const state = {
 
   // View
   ribbonTab: "reader" as RibbonTab,
-  zoom: 1.0,
-  fitMode: "page" as FitMode,
+  // CSS pixels per point; 100 % is 96 / 72 (see render-geom).
+  zoom: 96 / 72,
+  fitMode: "auto" as FitMode,
   viewMode: "continuous" as ViewMode,
   docRotation: 0,
   pageRotation: new Map<number, number>(),

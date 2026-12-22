@@ -6,7 +6,7 @@ import { SCRIPT_MODE_KEY, scriptMode } from "./formscripts";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { enable as enableAutostart, disable as disableAutostart, isEnabled } from "@tauri-apps/plugin-autostart";
 import type {
-  FitMode, GhostscriptInfo, SearchHit, VirtualPrinterInfo,
+  FitMode, GhostscriptInfo, RibbonTab, SearchHit, VirtualPrinterInfo,
 } from "./types";
 import { state } from "./state";
 import { ghostscriptView } from "./gsview";
@@ -21,7 +21,7 @@ import {
   confirmDiscardChanges, confirmFormsLostInPdfa, docBaseName, doRedo, doUndo,
   openByPath, openWithDialog, saveDocument, saveDocumentAs,
 } from "./doc";
-import { deleteSelectedPages, triggerPrint } from "./edit";
+import { deleteSelectedPages, setRibbonTab, showRibbonPanels, triggerPrint } from "./edit";
 import { disarmAllTools } from "./annot";
 import { isColorPopoverOpenIn } from "./colorpicker";
 import { SettingsForm, type FieldValue } from "./settingsform";
@@ -71,17 +71,24 @@ function initWindowControls() {
 
 // ---------- Ribbon auto-hide ----------
 //
-// Pinned (default, chevron down): the ribbon body always takes its row.
-// Auto-hide (chevron up): only the tab strip stays; hovering a tab — or
-// reaching it with the keyboard — slides the body in as an overlay, and it
-// hides again shortly after the pointer leaves tabs and body. The choice is
-// remembered; Ctrl+F1 toggles it like in Office.
+// Auto-hide (default, chevron up): only the tab strip stays; hovering a tab
+// — or reaching it with the keyboard — slides the body in as an overlay,
+// and it hides again shortly after the pointer leaves tabs and body.
+// Hovering another tab shows that tab's functions (a preview: the tab one
+// works on, and with it the mode of the window, changes only with a click
+// on the tab or on one of the functions shown).
+// Pinned (chevron down): the ribbon body always takes its row, and tabs
+// change with a click. The choice is remembered; Ctrl+F1 toggles it like
+// in Office.
 
 const RIBBON_PINNED_KEY = "docura-ribbon-pinned";
 const PEEK_OPEN_MS = 120; // brushing past the tabs must not flash the ribbon
 const PEEK_CLOSE_MS = 350; // bridges the gap between tabs and body
 
-let ribbonPinned = true;
+let ribbonPinned = false;
+// The tab whose functions the collapsed ribbon shows instead of those of
+// the tab one works on (issue #94).
+let previewTab: RibbonTab | null = null;
 let peekOpenTimer = 0;
 let peekCloseTimer = 0;
 // A native popup (select list, colour picker) is open. The pointer is
@@ -93,10 +100,38 @@ function ribbonEl(): HTMLElement {
   return document.querySelector<HTMLElement>(".ribbon")!;
 }
 
+function markPreviewTab() {
+  document.querySelectorAll<HTMLElement>(".ribbonTab[data-ribbon-tab]").forEach((el) => {
+    el.classList.toggle("peekTab", previewTab !== null && el.dataset.ribbonTab === previewTab);
+  });
+}
+
+/** Show the functions of `tab` without making it the tab one works on;
+ * `null` (or that very tab): back to the functions of the working tab. */
+function setPreviewTab(tab: RibbonTab | null) {
+  const next = tab === state.ribbonTab ? null : tab;
+  if (next === previewTab) return;
+  previewTab = next;
+  showRibbonPanels(next ?? state.ribbonTab);
+  markPreviewTab();
+}
+
+/** A function of the previewed tab is about to be used: that tab becomes
+ * the working tab first, so that the function finds its mode. */
+function commitPreviewTab() {
+  if (previewTab === null) return;
+  const tab = previewTab;
+  previewTab = null;
+  markPreviewTab();
+  setRibbonTab(tab);
+}
+
 function peekRibbon(on: boolean) {
   window.clearTimeout(peekOpenTimer);
   window.clearTimeout(peekCloseTimer);
-  ribbonEl().classList.toggle("peek", on && !ribbonPinned);
+  const show = on && !ribbonPinned;
+  ribbonEl().classList.toggle("peek", show);
+  if (!show) setPreviewTab(null);
 }
 
 /** Whether something in the peeking ribbon still needs it visible. */
@@ -138,7 +173,7 @@ function setRibbonPinned(pinned: boolean, persist = true) {
   btn.setAttribute("aria-label", tip);
   refreshIcons();
   // The viewer gained / lost the ribbon row without a window resize.
-  if (changed && state.currentDoc && (state.fitMode === "width" || state.fitMode === "page")) reflow();
+  if (changed && state.currentDoc && state.fitMode !== "custom" && state.fitMode !== "actual") reflow();
 }
 
 export function toggleRibbonPinned() {
@@ -151,21 +186,35 @@ function initRibbonAutoHide() {
   const body = dom.ribbonBody;
   let saved: string | null = null;
   try { saved = localStorage.getItem(RIBBON_PINNED_KEY); } catch {}
-  setRibbonPinned(saved !== "0", false);
+  setRibbonPinned(saved === "1", false);
   document.getElementById("ribbonPinBtn")!.addEventListener("click", toggleRibbonPinned);
 
   strip.querySelectorAll<HTMLElement>(".ribbonTab").forEach((tab) => {
     tab.addEventListener("pointerenter", () => {
       if (ribbonPinned) return;
-      if (ribbon.classList.contains("peek")) { window.clearTimeout(peekCloseTimer); return; }
+      window.clearTimeout(peekCloseTimer);
       window.clearTimeout(peekOpenTimer);
+      // The same short wait whether the body opens or changes to another
+      // tab: brushing past a tab on the way to the body must do neither.
       peekOpenTimer = window.setTimeout(() => {
-        if (tab.matches(":hover")) peekRibbon(true);
+        if (!tab.matches(":hover")) return;
+        peekRibbon(true);
+        setPreviewTab(tab.dataset.ribbonTab as RibbonTab);
       }, PEEK_OPEN_MS);
     });
-    // A click (or touch) opens at once.
-    tab.addEventListener("click", () => peekRibbon(true));
+    // A click (or touch) opens at once, and makes the tab the working tab
+    // (the handler in `edit` does that): no preview any more.
+    tab.addEventListener("click", () => {
+      previewTab = null;
+      markPreviewTab();
+      showRibbonPanels(state.ribbonTab);
+      peekRibbon(true);
+    });
   });
+  // Using a function of a previewed tab makes it the working tab, before
+  // the function itself sees the event.
+  body.addEventListener("pointerdown", commitPreviewTab, true);
+  body.addEventListener("keydown", commitPreviewTab, true);
   for (const el of [strip, body]) {
     el.addEventListener("pointerenter", () => window.clearTimeout(peekCloseTimer));
     el.addEventListener("pointerleave", () => {
@@ -511,14 +560,15 @@ export function initChrome() {
   const langSelect = document.getElementById("langSelect") as HTMLSelectElement;
   langSelect.value = getLang();
 
-  // Default zoom — the fit mode applied to documents on open. Persisted in
+  // Default zoom — the fit mode applied to documents on open: "automatic"
+  // (page width, but not beyond 125 %) unless chosen otherwise. Persisted in
   // localStorage and seeded into state now so the first opened doc uses it.
   const defaultZoomSelect = document.getElementById("defaultZoomSelect") as HTMLSelectElement;
   const applyDefaultZoom = (v: string) => {
-    const mode = (["page", "width", "actual"].includes(v) ? v : "page") as FitMode;
+    const mode = (["auto", "page", "width", "actual"].includes(v) ? v : "auto") as FitMode;
     setFitMode(mode);
   };
-  const savedZoom = localStorage.getItem("docura-default-zoom") ?? "page";
+  const savedZoom = localStorage.getItem("docura-default-zoom") ?? "auto";
   defaultZoomSelect.value = savedZoom;
   applyDefaultZoom(savedZoom);
 

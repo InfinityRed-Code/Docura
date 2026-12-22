@@ -6,12 +6,17 @@ import type {
 import { state, callbacks } from "./state";
 import { dom, setStatus } from "./dom";
 import { t } from "./i18n";
-import { baseZoom, cssSize, screenRect } from "./render-geom";
+import {
+  autoZoom, baseZoom, clampZoom, cssSize, nextZoomStop, percentOfZoom, screenRect, zoomOfPercent,
+} from "./render-geom";
+
+export { clampZoom };
 
 // Entries of the status-bar zoom dropdown.
-const ZOOM_PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 2, 4];
+// (In per cent; 100 % is 96 dpi, see render-geom.)
+const ZOOM_PRESETS = [50, 75, 100, 125, 150, 200, 400];
 // Stops used by the zoom-in / zoom-out buttons and Ctrl +/-.
-const ZOOM_STEPS = [0.1, 0.25, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5, 6, 8, 10];
+const ZOOM_STEPS = [10, 25, 50, 67, 75, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500, 600, 800];
 const EVICT_DIST = 10;
 const MAX_RENDER_DIST = 6;
 // Largest whole-page bitmap requested, in screen pixels. Beyond it (deep zoom on large
@@ -28,12 +33,12 @@ const ZOOM_SETTLE_MS = 160;
 const TEXT_LAYER_SCALE = 2;
 
 export function syncZoomUi() {
-  const pct = Math.round(state.zoom * 100);
+  const pct = Math.round(percentOfZoom(state.zoom));
   dom.zoomCustomOpt.textContent = `${pct}%`;
   // A fit mode always shows the effective percentage; a preset is only
   // selected when the user picked an exact zoom.
   const hit = state.fitMode === "custom"
-    ? ZOOM_PRESETS.find((v) => Math.abs(v - state.zoom) < 0.005)
+    ? ZOOM_PRESETS.find((v) => Math.abs(zoomOfPercent(v) - state.zoom) < 0.005)
     : undefined;
   dom.zoomSelect.value = hit !== undefined ? String(hit) : "custom";
   document.getElementById("fitWidthBtn")?.classList.toggle("active", state.fitMode === "width");
@@ -49,12 +54,8 @@ export function setFitMode(mode: FitMode) {
 
 /** Step the zoom to the next/previous stop (buttons, Ctrl +/-). */
 export function stepZoom(dir: 1 | -1) {
-  const z = state.zoom;
-  const next = dir > 0
-    ? ZOOM_STEPS.find((v) => v > z + 0.001) ?? ZOOM_STEPS[ZOOM_STEPS.length - 1]
-    : [...ZOOM_STEPS].reverse().find((v) => v < z - 0.001) ?? ZOOM_STEPS[0];
   state.fitMode = "custom";
-  state.zoom = clampZoom(next);
+  state.zoom = clampZoom(nextZoomStop(state.zoom, dir, ZOOM_STEPS));
   holdRendersForZoom();
   reflow();
 }
@@ -102,20 +103,18 @@ export function computeZoom(): number {
   const cols = state.viewMode === "double" ? 2 : 1;
   const colW = (vw - (cols - 1) * 10) / cols;
   switch (state.fitMode) {
+    case "auto":
+      return autoZoom(colW / rs.w);
     case "width":
       return clampZoom(colW / rs.w);
     case "page":
       return clampZoom(Math.min(colW / rs.w, vh / rs.h));
     case "actual":
-      return 1.0;
+      return zoomOfPercent(100);
     case "custom":
     default:
       return state.zoom;
   }
-}
-
-export function clampZoom(z: number) {
-  return Math.max(0.1, Math.min(10, z));
 }
 
 export function effectiveRotation(idx: number): number {
@@ -1073,11 +1072,11 @@ export function initViewer() {
   dom.zoomSelect.addEventListener("change", () => {
     const v = dom.zoomSelect.value;
     if (v === "custom") { syncZoomUi(); return; }
-    if (v === "width" || v === "page") { setFitMode(v); return; }
-    const z = parseFloat(v);
-    if (!isFinite(z)) return;
+    if (v === "auto" || v === "width" || v === "page") { setFitMode(v); return; }
+    const percent = parseFloat(v);
+    if (!isFinite(percent)) return;
     state.fitMode = "custom";
-    state.zoom = clampZoom(z);
+    state.zoom = clampZoom(zoomOfPercent(percent));
     reflow();
   });
 
@@ -1178,6 +1177,6 @@ export function initViewer() {
 
   // Resize re-flows fit modes
   window.addEventListener("resize", () => {
-    if (state.fitMode === "width" || state.fitMode === "page") reflow();
+    if (state.fitMode !== "custom" && state.fitMode !== "actual") reflow();
   });
 }
