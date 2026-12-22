@@ -41,6 +41,7 @@ mod fontmatch;
 mod forms;
 mod notes;
 mod proxy;
+mod text_boost;
 mod textedit;
 
 /// Control characters PDFium emits for glyphs without a Unicode mapping
@@ -525,10 +526,36 @@ fn password_error<E: std::fmt::Display>(e: E, had_password: bool) -> CoreError {
     }
 }
 
+/// Strengthens the text in `smooth` with `hard`, the same rendering with
+/// text not anti-aliased (see [`text_boost`]).
+fn boost_text(bindings: &dyn PdfiumLibraryBindings, smooth: &PdfBitmap, hard: &PdfBitmap) {
+    let (width, height) = (smooth.width() as usize, smooth.height() as usize);
+    if hard.width() as usize != width || hard.height() as usize != height || width == 0 || height == 0 {
+        return;
+    }
+    let (a, b) = (bindings.get_handle_from_bitmap(smooth), bindings.get_handle_from_bitmap(hard));
+    // SAFETY: both bitmaps are live for this call and not touched by anyone
+    // else (the engine lock is held); PDFium owns `stride * height` bytes
+    // behind each buffer, and the two buffers are different allocations.
+    unsafe {
+        let (stride, stride_b) = (bindings.FPDFBitmap_GetStride(a), bindings.FPDFBitmap_GetStride(b));
+        let (pa, pb) = (bindings.FPDFBitmap_GetBuffer(a) as *mut u8, bindings.FPDFBitmap_GetBuffer(b) as *const u8);
+        if stride <= 0 || stride != stride_b || pa.is_null() || pb.is_null() {
+            return;
+        }
+        let len = stride as usize * height;
+        let smooth = std::slice::from_raw_parts_mut(pa, len);
+        let hard = std::slice::from_raw_parts(pb, len);
+        text_boost::boost(smooth, hard, width, height, stride as usize);
+    }
+}
+
 impl PdfiumEngine {
-    /// [`PdfEngine::render`]; `lcd`: sub-pixel anti-aliasing of text, see
-    /// [`PdfEngine::render_screen`].
-    fn render_page(&self, req: RenderRequest, lcd: bool) -> CoreResult<RenderedPage> {
+    /// [`PdfEngine::render`]; `screen`: for the page view (stronger text,
+    /// see [`text_boost`]), and with it whether text is anti-aliased per
+    /// colour stripe, see [`PdfEngine::render_screen`].
+    fn render_page(&self, req: RenderRequest, screen: Option<bool>) -> CoreResult<RenderedPage> {
+        let lcd = screen == Some(true);
         proxy::full_speed();
         let t_lock = std::time::Instant::now();
         let mut inner = self.lock();
@@ -548,7 +575,7 @@ impl PdfiumEngine {
             Rotation::R180 => PdfPageRenderRotation::Degrees180,
             Rotation::R270 => PdfPageRenderRotation::Degrees270,
         };
-        let config = PdfRenderConfig::new()
+        let config = |smooth_text: bool| PdfRenderConfig::new()
             .scale_page_by_factor(req.zoom.0)
             .rotate(rot, true)
             // The note icons are drawn into the same bitmap, in this order.
@@ -556,7 +583,8 @@ impl PdfiumEngine {
             // PDFium anti-aliases per colour stripe only into a bitmap
             // without an alpha channel.
             .set_format(if lcd { PdfBitmapFormat::BGRx } else { PdfBitmapFormat::BGRA })
-            .use_lcd_text_rendering(lcd);
+            .use_lcd_text_rendering(lcd)
+            .set_text_smoothing(smooth_text);
         let t_render = std::time::Instant::now();
         // Sticky-note icons are painted here, upright (see `notes`).
         let bindings = document.bindings();
@@ -564,8 +592,16 @@ impl PdfiumEngine {
         let sticky =
             notes::HiddenNotes::hide(bindings, page_handle, req.page.0, || entry.note_colors());
         let bitmap = page
-            .render_with_config(&config)
+            .render_with_config(&config(true))
             .map_err(|e| CoreError::Engine(format!("render: {e}")))?;
+        if screen.is_some() && req.zoom.0 <= text_boost::MAX_ZOOM {
+            // Stronger text (see `text_boost`), before anything else is
+            // drawn on top.
+            let hard = page
+                .render_with_config(&config(false))
+                .map_err(|e| CoreError::Engine(format!("render: {e}")))?;
+            boost_text(bindings, &bitmap, &hard);
+        }
         sticky.draw(
             note_icons,
             bindings.get_handle_from_bitmap(&bitmap),
@@ -594,8 +630,9 @@ impl PdfiumEngine {
         })
     }
 
-    /// [`PdfEngine::render_region`]; `lcd` as in [`Self::render_page`].
-    fn render_page_region(&self, req: RenderRequest, x: i32, y: i32, width: u32, height: u32, lcd: bool) -> CoreResult<RenderedPage> {
+    /// [`PdfEngine::render_region`]; `screen` as in [`Self::render_page`].
+    fn render_page_region(&self, req: RenderRequest, x: i32, y: i32, width: u32, height: u32, screen: Option<bool>) -> CoreResult<RenderedPage> {
+        let lcd = screen == Some(true);
         if width == 0 || height == 0 || width > 8192 || height > 8192 {
             return Err(CoreError::Engine(format!("bad region size {width}x{height}")));
         }
@@ -638,6 +675,19 @@ impl PdfiumEngine {
             notes::HiddenNotes::hide(bindings, page_handle, req.page.0, || entry.note_colors());
         // SAFETY: `bmp` and `page_handle` are live; PDFium clips to the bitmap.
         unsafe { bindings.FPDF_RenderPageBitmap(bmp, page_handle, -x, -y, full_w, full_h, rot, flags) };
+        if screen.is_some() && req.zoom.0 <= text_boost::MAX_ZOOM {
+            // Stronger text (see `text_boost`), before widgets and icons.
+            const FPDF_RENDER_NO_SMOOTHTEXT: i32 = 0x1000;
+            let hard = PdfBitmap::empty(width as i32, height as i32, format)
+                .map_err(|e| CoreError::Engine(format!("bitmap: {e}")))?;
+            let hard_bmp = bindings.get_handle_from_bitmap(&hard);
+            // SAFETY: as above, for the second bitmap of the same size.
+            unsafe {
+                bindings.FPDFBitmap_FillRect(hard_bmp, 0, 0, width as i32, height as i32, 0xFFFF_FFFF);
+                bindings.FPDF_RenderPageBitmap(hard_bmp, page_handle, -x, -y, full_w, full_h, rot, flags | FPDF_RENDER_NO_SMOOTHTEXT);
+            }
+            boost_text(bindings, &bitmap, &hard);
+        }
         // Form fields are not part of that: PDFium draws widgets only through
         // the form module (as `render` does via pdfium-render).
         if document.form().is_some() {
@@ -723,11 +773,11 @@ impl PdfEngine for PdfiumEngine {
     }
 
     fn render(&self, req: RenderRequest) -> CoreResult<RenderedPage> {
-        self.render_page(req, false)
+        self.render_page(req, None)
     }
 
     fn render_screen(&self, req: RenderRequest, lcd: bool) -> CoreResult<RenderedPage> {
-        self.render_page(req, lcd)
+        self.render_page(req, Some(lcd))
     }
 
     fn extract_text(&self, doc: DocumentId, page: PageIndex) -> CoreResult<String> {
@@ -1049,11 +1099,11 @@ impl PdfEngine for PdfiumEngine {
     }
 
     fn render_region(&self, req: RenderRequest, x: i32, y: i32, width: u32, height: u32) -> CoreResult<RenderedPage> {
-        self.render_page_region(req, x, y, width, height, false)
+        self.render_page_region(req, x, y, width, height, None)
     }
 
     fn render_region_screen(&self, req: RenderRequest, x: i32, y: i32, width: u32, height: u32, lcd: bool) -> CoreResult<RenderedPage> {
-        self.render_page_region(req, x, y, width, height, lcd)
+        self.render_page_region(req, x, y, width, height, Some(lcd))
     }
 
     fn detail_scale(&self, doc: DocumentId) -> Option<f32> {
