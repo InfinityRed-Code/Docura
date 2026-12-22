@@ -457,15 +457,16 @@ export function buildHtml(): string {
       <button id="zoomOut" class="sbBtn" title="${t("tip.zoomOut")}"><i data-lucide="zoom-out"></i></button>
       <select id="zoomSelect" title="${t("tip.zoom")}">
         <option value="custom" id="zoomCustomOpt">100%</option>
+        <option value="auto">${t("fit.auto")}</option>
         <option value="width">${t("fit.width")}</option>
         <option value="page">${t("fit.page")}</option>
-        <option value="0.5">50%</option>
-        <option value="0.75">75%</option>
-        <option value="1">100%</option>
-        <option value="1.25">125%</option>
-        <option value="1.5">150%</option>
-        <option value="2">200%</option>
-        <option value="4">400%</option>
+        <option value="50">50%</option>
+        <option value="75">75%</option>
+        <option value="100">100%</option>
+        <option value="125">125%</option>
+        <option value="150">150%</option>
+        <option value="200">200%</option>
+        <option value="400">400%</option>
       </select>
       <button id="zoomIn" class="sbBtn" title="${t("tip.zoomIn")}"><i data-lucide="zoom-in"></i></button>
       <button id="fitWidthBtn" class="sbBtn" title="${t("tip.fitWidth")}"><i data-lucide="move-horizontal"></i></button>
@@ -531,6 +532,7 @@ export function buildHtml(): string {
             </label>
             <label>${t("set.defaultZoom")}
               <select id="defaultZoomSelect">
+                <option value="auto">${t("fit.auto")}</option>
                 <option value="page">${t("fit.page")}</option>
                 <option value="width">${t("fit.width")}</option>
                 <option value="actual">${t("fit.actual")}</option>
@@ -965,6 +967,9 @@ export const CSS = `
                cursor:pointer; font:inherit; font-size:0.85rem; border-radius:0;
                border-bottom:2px solid transparent; }
   .ribbonTab:hover { background:transparent; color:var(--text); }
+  /* A tab whose functions are shown while the pointer rests on it (ribbon
+     collapsed): marked, but not the tab one is working on. */
+  .ribbonTab.peekTab { color:var(--text); box-shadow:inset 0 -2px 0 var(--border-strong, var(--text-3)); }
   .ribbonTab.active { background:transparent; color:var(--accent); font-weight:600;
                       border-bottom:2px solid var(--accent); }
   /* Tag behind a tab label ("Beta"): drawn from data-tag in a second grid

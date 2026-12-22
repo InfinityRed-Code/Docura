@@ -444,8 +444,9 @@ async fn render_region(
     height: u32,
     lcd: Option<bool>,
 ) -> Result<RenderedPayload, String> {
-    // (The view zoom goes up to 10, times the scaling of the screen.)
-    if !(zoom.is_finite() && zoom > 0.0 && zoom <= 40.0) {
+    // (The view zoom goes up to 800 %, 10.67 pixels per point, times the
+    // scaling of the screen, up to 400 %.)
+    if !(zoom.is_finite() && zoom > 0.0 && zoom <= 48.0) {
         return Err(format!("bad zoom {zoom}"));
     }
     let rotation = Rotation::from_quarter_turns(rotation.unwrap_or(0) % 4);

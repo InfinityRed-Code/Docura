@@ -44,7 +44,7 @@ export type DocPermissions = {
   can_assemble: boolean;
 };
 
-export type FitMode = "custom" | "width" | "page" | "actual";
+export type FitMode = "custom" | "auto" | "width" | "page" | "actual";
 export type ViewMode = "single" | "continuous" | "double";
 export type RibbonTab = "reader" | "comment" | "organize" | "edit" | "sign" | "forms" | "convert" | "protect";
 export type InsertWhere = "before" | "after" | "end";
