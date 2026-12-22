@@ -355,12 +355,61 @@ struct RenderedPayload {
     data_url: String,
 }
 
-fn make_cache_key(doc: DocumentId, page: u32, zoom: f32, rotation_q: u8) -> CacheKey {
+/// What a page bitmap is rendered for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum RenderFor {
+    /// The page view: one bitmap pixel per screen pixel, never scaled or
+    /// saved. `lcd`: text anti-aliased per colour stripe of the screen.
+    Screen { lcd: bool },
+    /// A thumbnail: small, stored as JPEG on disk.
+    Thumbnail,
+}
+
+impl RenderFor {
+    /// Value for [`CacheKey::variant`].
+    fn variant(self) -> u8 {
+        match self {
+            RenderFor::Thumbnail => 0,
+            RenderFor::Screen { lcd: false } => 1,
+            RenderFor::Screen { lcd: true } => 2,
+        }
+    }
+}
+
+fn make_cache_key(doc: DocumentId, page: u32, zoom: f32, rotation_q: u8, target: RenderFor) -> CacheKey {
     CacheKey {
         document: doc,
         page: PageIndex(page),
         zoom_milli: (zoom * 1000.0).round() as u32,
         rotation_q: rotation_q % 4,
+        variant: target.variant(),
+    }
+}
+
+/// Does Windows smooth fonts with ClearType? Then text in the page view
+/// is anti-aliased the same way (per colour stripe); with plain smoothing
+/// or none, and on other systems, in grey.
+fn lcd_text_enabled() -> bool {
+    #[cfg(windows)]
+    {
+        #[link(name = "user32")]
+        extern "system" {
+            fn SystemParametersInfoW(action: u32, param: u32, value: *mut core::ffi::c_void, flags: u32) -> i32;
+        }
+        const SPI_GETFONTSMOOTHING: u32 = 0x004A;
+        const SPI_GETFONTSMOOTHINGTYPE: u32 = 0x200A;
+        const FE_FONTSMOOTHINGCLEARTYPE: u32 = 2;
+        let (mut on, mut kind) = (0i32, 0u32);
+        // SAFETY: both calls write one 32-bit value to the pointer given.
+        let ok = unsafe {
+            SystemParametersInfoW(SPI_GETFONTSMOOTHING, 0, (&mut on as *mut i32).cast(), 0) != 0
+                && SystemParametersInfoW(SPI_GETFONTSMOOTHINGTYPE, 0, (&mut kind as *mut u32).cast(), 0) != 0
+        };
+        ok && on != 0 && kind == FE_FONTSMOOTHINGCLEARTYPE
+    }
+    #[cfg(not(windows))]
+    {
+        false
     }
 }
 
@@ -371,8 +420,10 @@ async fn render_page(
     page: u32,
     zoom: f32,
     rotation: Option<u8>,
+    lcd: Option<bool>,
 ) -> Result<RenderedPayload, String> {
-    render_internal(state, document, page, zoom, rotation, 82).await
+    let lcd = lcd.unwrap_or(false) && lcd_text_enabled();
+    render_internal(state, document, page, zoom, rotation, RenderFor::Screen { lcd }).await
 }
 
 /// Render only a `width × height` pixel window (at `x`, `y`) of a page as
@@ -391,21 +442,25 @@ async fn render_region(
     y: i32,
     width: u32,
     height: u32,
+    lcd: Option<bool>,
 ) -> Result<RenderedPayload, String> {
-    if !(zoom.is_finite() && zoom > 0.0 && zoom <= 16.0) {
+    // (The view zoom goes up to 10, times the scaling of the screen.)
+    if !(zoom.is_finite() && zoom > 0.0 && zoom <= 40.0) {
         return Err(format!("bad zoom {zoom}"));
     }
     let rotation = Rotation::from_quarter_turns(rotation.unwrap_or(0) % 4);
     let engine = state.engine.clone();
     let t0 = std::time::Instant::now();
+    let lcd = lcd.unwrap_or(false) && lcd_text_enabled();
     let rendered = tokio::task::spawn_blocking(move || {
         engine
-            .render_region(
+            .render_region_screen(
                 RenderRequest { document, page: PageIndex(page), zoom: ZoomLevel(zoom), rotation },
                 x,
                 y,
                 width,
                 height,
+                lcd,
             )
             .map_err(|e| e.to_string())
     })
@@ -413,7 +468,7 @@ async fn render_region(
     .map_err(|e| e.to_string())??;
     let (w, h) = (rendered.width_px, rendered.height_px);
     let rgba = rendered.rgba;
-    let data_url = tokio::task::spawn_blocking(move || encode_data_url(w, h, &rgba, 85))
+    let data_url = tokio::task::spawn_blocking(move || encode_data_url(w, h, &rgba, RenderFor::Screen { lcd }))
         .await
         .map_err(|e| e.to_string())??;
     tracing::info!("render_region page={page} zoom={zoom} {w}x{h} total={:?}", t0.elapsed());
@@ -426,11 +481,11 @@ async fn render_internal(
     page: u32,
     zoom: f32,
     rotation: Option<u8>,
-    quality: u8,
+    target: RenderFor,
 ) -> Result<RenderedPayload, String> {
     let rot_q = rotation.unwrap_or(0) % 4;
     let rotation = Rotation::from_quarter_turns(rot_q);
-    let key = make_cache_key(document, page, zoom, rot_q);
+    let key = make_cache_key(document, page, zoom, rot_q, target);
     let t_total = std::time::Instant::now();
     if let Some(cached) = state.cache.lock().get(&key).cloned() {
         tracing::info!(
@@ -446,14 +501,12 @@ async fn render_internal(
     let engine = state.engine.clone();
     let rendered = tokio::task::spawn_blocking(move || {
         let t0 = std::time::Instant::now();
-        let r = engine
-            .render(RenderRequest {
-                document,
-                page: PageIndex(page),
-                zoom: ZoomLevel(zoom),
-                rotation,
-            })
-            .map_err(|e| e.to_string());
+        let req = RenderRequest { document, page: PageIndex(page), zoom: ZoomLevel(zoom), rotation };
+        let r = match target {
+            RenderFor::Screen { lcd } => engine.render_screen(req, lcd),
+            RenderFor::Thumbnail => engine.render(req),
+        }
+        .map_err(|e| e.to_string());
         tracing::info!("pdfium_render page={} zoom={} t={:?}", page, zoom, t0.elapsed());
         r
     })
@@ -463,7 +516,7 @@ async fn render_internal(
     let h = rendered.height_px;
     let rgba = rendered.rgba;
     let t_enc0 = std::time::Instant::now();
-    let data_url = tokio::task::spawn_blocking(move || encode_data_url(w, h, &rgba, quality))
+    let data_url = tokio::task::spawn_blocking(move || encode_data_url(w, h, &rgba, target))
         .await
         .map_err(|e| e.to_string())??;
     let enc_t = t_enc0.elapsed();
@@ -478,16 +531,62 @@ async fn render_internal(
     );
     let t_cache = t_cache0.elapsed();
     tracing::info!(
-        "render_page MISS page={} zoom={} q={} {}x{} encode={:?} cache_insert={:?} total={:?}",
-        page, zoom, quality, w, h, enc_t, t_cache, t_total.elapsed()
+        "render_page MISS page={} zoom={} for={:?} {}x{} encode={:?} cache_insert={:?} total={:?}",
+        page, zoom, target, w, h, enc_t, t_cache, t_total.elapsed()
     );
     Ok(RenderedPayload { width: w, height: h, data_url })
 }
 
-fn encode_data_url(width: u32, height: u32, rgba: &[u8], quality: u8) -> Result<String, String> {
-    let jpg = encode_jpeg(width, height, rgba, quality)?;
-    let b64 = base64::engine::general_purpose::STANDARD.encode(&jpg);
-    Ok(format!("data:image/jpeg;base64,{b64}"))
+/// Is the bitmap mostly flat colour (text, line art, forms) rather than a
+/// photograph or scan? Every fourth row is looked at: the share of pixels
+/// equal to their left neighbour.
+fn mostly_flat(width: u32, height: u32, rgba: &[u8]) -> bool {
+    let row = width as usize * 4;
+    if width < 2 || height == 0 || rgba.len() < row * height as usize {
+        return false;
+    }
+    let (mut same, mut total) = (0usize, 0usize);
+    for line in rgba.chunks_exact(row).step_by(4) {
+        for x in (4..row).step_by(4) {
+            same += (line[x..x + 3] == line[x - 4..x - 1]) as usize;
+        }
+        total += width as usize - 1;
+    }
+    same * 2 >= total
+}
+
+/// PNG with the fastest compression: for a page of text about as quick as
+/// a JPEG and, unlike it, exact.
+fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
+    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+    let t = std::time::Instant::now();
+    // (PDFium's bitmap is opaque: a quarter less to compress without alpha.)
+    let mut rgb = Vec::with_capacity(rgba.len() / 4 * 3);
+    for p in rgba.as_chunks::<4>().0 {
+        rgb.extend_from_slice(&p[..3]);
+    }
+    let mut out = Vec::with_capacity(rgb.len() / 8);
+    image::ImageEncoder::write_image(PngEncoder::new_with_quality(&mut out, CompressionType::Fast, FilterType::Adaptive), &rgb, width, height, image::ExtendedColorType::Rgb8)
+        .map_err(|e| e.to_string())?;
+    tracing::info!("encode_png {}x{} png={:?} out={}KB", width, height, t.elapsed(), out.len() / 1024);
+    Ok(out)
+}
+
+/// The bitmap as the data URL the UI shows.
+///
+/// For the page view, text and drawings go out as PNG: JPEG softens exactly
+/// the edges small text consists of and smears the colour fringes of
+/// sub-pixel anti-aliasing. Photographs and scans, where a PNG would be many
+/// times larger, stay JPEG, at a higher quality and with the colour at full
+/// resolution. Thumbnails are small JPEGs.
+fn encode_data_url(width: u32, height: u32, rgba: &[u8], target: RenderFor) -> Result<String, String> {
+    let (mime, bytes) = match target {
+        RenderFor::Screen { .. } if mostly_flat(width, height, rgba) => ("image/png", encode_png(width, height, rgba)?),
+        RenderFor::Screen { .. } => ("image/jpeg", encode_jpeg(width, height, rgba, 88, true)?),
+        RenderFor::Thumbnail => ("image/jpeg", encode_jpeg(width, height, rgba, 60, false)?),
+    };
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    Ok(format!("data:{mime};base64,{b64}"))
 }
 
 /// Persistent thumbnail cache directory (`<app_cache>/thumbnails`).
@@ -616,7 +715,7 @@ async fn render_thumbnail(
 
     let pt = page_width_pt.max(1.0);
     let zoom = (max_width as f32 / pt).clamp(0.05, 1.0);
-    let payload = render_internal(state, document, page, zoom, rotation, 60).await?;
+    let payload = render_internal(state, document, page, zoom, rotation, RenderFor::Thumbnail).await?;
 
     // Persist to disk (best-effort; never fail the render on a cache write).
     if let Some(file) = disk_file {
@@ -816,7 +915,7 @@ async fn export_pages_as_images(
                 .map_err(|e| e.to_string())?;
             let path = dir.join(format!("{}_p{:03}.{}", args.base, p + 1, ext));
             if ext == "jpg" {
-                let jpeg = encode_jpeg(r.width_px, r.height_px, &r.rgba, 90)?;
+                let jpeg = encode_jpeg(r.width_px, r.height_px, &r.rgba, 90, false)?;
                 std::fs::write(&path, jpeg).map_err(|e| format!("write {}: {e}", path.display()))?;
             } else {
                 image::save_buffer(
@@ -1201,7 +1300,7 @@ async fn redact_regions(
                     }
                 }
             }
-            let jpeg = encode_jpeg(w, h, &rendered.rgba, 90)?;
+            let jpeg = encode_jpeg(w, h, &rendered.rgba, 90, false)?;
             mdoc.replace_page_with_jpeg(page, jpeg, w, h, sz.width_pt, sz.height_pt)
                 .map_err(|e| e.to_string())?;
         }
@@ -4043,7 +4142,8 @@ async fn search_document(
     .map_err(|e| e.to_string())?
 }
 
-fn encode_jpeg(width: u32, height: u32, rgba: &[u8], quality: u8) -> Result<Vec<u8>, String> {
+/// `full_chroma`: colour at full resolution (4:4:4) instead of half.
+fn encode_jpeg(width: u32, height: u32, rgba: &[u8], quality: u8, full_chroma: bool) -> Result<Vec<u8>, String> {
     // mozjpeg (libjpeg-turbo SIMD). PDFium writes opaque RGBA — feed JCS_EXT_RGBA
     // directly so the encoder drops alpha without an explicit compositing pass.
     let t_jpg = std::time::Instant::now();
@@ -4055,6 +4155,9 @@ fn encode_jpeg(width: u32, height: u32, rgba: &[u8], quality: u8) -> Result<Vec<
     comp.set_optimize_coding(false);
     comp.set_size(width as usize, height as usize);
     comp.set_quality(quality as f32);
+    if full_chroma {
+        comp.set_chroma_sampling_pixel_sizes((1, 1), (1, 1));
+    }
     let mut started = comp.start_compress(Vec::with_capacity(rgba.len() / 10))
         .map_err(|e| e.to_string())?;
     started.write_scanlines(rgba).map_err(|e| e.to_string())?;
@@ -4735,6 +4838,68 @@ mod undo_revision_tests {
         assert_eq!(u.revision(d).revision, r2);
         u.rollback_pop(d, true);
         assert_eq!(u.revision(d).revision, r_back);
+    }
+
+    /// Issue #90: the page view gets text as PNG (exact), photographs as
+    /// JPEG; thumbnails are always JPEG; the variants do not share a cache
+    /// entry.
+    #[test]
+    fn page_bitmaps_for_the_screen_are_exact_where_it_matters() {
+        let (w, h) = (64u32, 48u32);
+        // Text: white with a few dark pixels.
+        let mut text = vec![255u8; (w * h * 4) as usize];
+        for i in (0..text.len()).step_by(4 * 7) {
+            text[i..i + 3].copy_from_slice(&[0, 0, 0]);
+        }
+        // A photograph: no two neighbours alike.
+        let mut seed = 1u32;
+        let mut photo = vec![255u8; (w * h * 4) as usize];
+        for p in photo.as_chunks_mut::<4>().0 {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            p[..3].copy_from_slice(&seed.to_be_bytes()[..3]);
+        }
+        assert!(mostly_flat(w, h, &text) && !mostly_flat(w, h, &photo));
+        // Nothing to look at: not flat (and never out of bounds).
+        assert!(!mostly_flat(1, 5, &[0; 20]) && !mostly_flat(4, 0, &[]) && !mostly_flat(8, 8, &[0; 16]));
+
+        let decode = |url: &str, mime: &str| {
+            let b64 = url.strip_prefix(&format!("data:{mime};base64,")).unwrap_or_else(|| panic!("{}", &url[..30]));
+            base64::engine::general_purpose::STANDARD.decode(b64).unwrap()
+        };
+        for lcd in [false, true] {
+            let url = encode_data_url(w, h, &text, RenderFor::Screen { lcd }).unwrap();
+            let png = image::load_from_memory(&decode(&url, "image/png")).unwrap().to_rgb8();
+            assert_eq!((png.width(), png.height()), (w, h));
+            // Every pixel as rendered.
+            assert!(png.as_raw().as_chunks::<3>().0.iter().zip(text.as_chunks::<4>().0).all(|(a, b)| a == &b[..3]));
+            let url = encode_data_url(w, h, &photo, RenderFor::Screen { lcd }).unwrap();
+            assert!(decode(&url, "image/jpeg").starts_with(&[0xFF, 0xD8]));
+        }
+        for bitmap in [&text, &photo] {
+            let url = encode_data_url(w, h, bitmap, RenderFor::Thumbnail).unwrap();
+            assert!(data_url_jpeg(&url).is_some_and(|j| j.starts_with(&[0xFF, 0xD8])));
+        }
+        // Colour at full resolution keeps a one-pixel colour stripe apart
+        // from its neighbours; at half resolution it bleeds into them.
+        let mut stripes = vec![255u8; (w * h * 4) as usize];
+        for (i, p) in stripes.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            if i % 2 == 0 {
+                p[..3].copy_from_slice(&[255, 0, 0]);
+            }
+        }
+        let error = |full: bool| {
+            let jpeg = encode_jpeg(w, h, &stripes, 88, full).unwrap();
+            let back = image::load_from_memory(&jpeg).unwrap().to_rgb8();
+            back.as_raw().as_chunks::<3>().0.iter().zip(stripes.as_chunks::<4>().0).map(|(a, b)| (0..3).map(|k| a[k].abs_diff(b[k]) as u64).sum::<u64>()).sum::<u64>()
+        };
+        assert!(error(true) * 3 < error(false), "{} {}", error(true), error(false));
+
+        let targets = [RenderFor::Thumbnail, RenderFor::Screen { lcd: false }, RenderFor::Screen { lcd: true }];
+        let keys: Vec<CacheKey> = targets.iter().map(|t| make_cache_key(doc(1), 0, 1.0, 0, *t)).collect();
+        assert!(keys[0] != keys[1] && keys[1] != keys[2] && keys[0] != keys[2]);
+        assert_eq!(keys[1], make_cache_key(doc(1), 0, 1.0, 4, RenderFor::Screen { lcd: false }));
+        // (Whatever the system says: asking must not fail.)
+        let _ = lcd_text_enabled();
     }
 
     #[test]

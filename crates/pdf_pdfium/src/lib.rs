@@ -525,6 +525,138 @@ fn password_error<E: std::fmt::Display>(e: E, had_password: bool) -> CoreError {
     }
 }
 
+impl PdfiumEngine {
+    /// [`PdfEngine::render`]; `lcd`: sub-pixel anti-aliasing of text, see
+    /// [`PdfEngine::render_screen`].
+    fn render_page(&self, req: RenderRequest, lcd: bool) -> CoreResult<RenderedPage> {
+        proxy::full_speed();
+        let t_lock = std::time::Instant::now();
+        let mut inner = self.lock();
+        let lock_t = t_lock.elapsed();
+        let Inner { docs, note_icons } = &mut *inner;
+        let entry = docs.get(&req.document).ok_or(CoreError::DocumentNotLoaded)?;
+        let document = entry.render_doc(req.zoom.0).ok_or(CoreError::DocumentNotLoaded)?;
+        let t_page = std::time::Instant::now();
+        let page = document
+            .pages()
+            .get(req.page.0 as i32)
+            .map_err(|e| CoreError::Engine(format!("page: {e}")))?;
+        let page_t = t_page.elapsed();
+        let rot = match req.rotation {
+            Rotation::R0 => PdfPageRenderRotation::None,
+            Rotation::R90 => PdfPageRenderRotation::Degrees90,
+            Rotation::R180 => PdfPageRenderRotation::Degrees180,
+            Rotation::R270 => PdfPageRenderRotation::Degrees270,
+        };
+        let config = PdfRenderConfig::new()
+            .scale_page_by_factor(req.zoom.0)
+            .rotate(rot, true)
+            // The note icons are drawn into the same bitmap, in this order.
+            .set_reverse_byte_order(true)
+            // PDFium anti-aliases per colour stripe only into a bitmap
+            // without an alpha channel.
+            .set_format(if lcd { PdfBitmapFormat::BGRx } else { PdfBitmapFormat::BGRA })
+            .use_lcd_text_rendering(lcd);
+        let t_render = std::time::Instant::now();
+        // Sticky-note icons are painted here, upright (see `notes`).
+        let bindings = document.bindings();
+        let page_handle = bindings.get_handle_from_page(&page);
+        let sticky =
+            notes::HiddenNotes::hide(bindings, page_handle, req.page.0, || entry.note_colors());
+        let bitmap = page
+            .render_with_config(&config)
+            .map_err(|e| CoreError::Engine(format!("render: {e}")))?;
+        sticky.draw(
+            note_icons,
+            bindings.get_handle_from_bitmap(&bitmap),
+            page_handle,
+            (0, 0),
+            (bitmap.width(), bitmap.height()),
+            req.rotation as i32,
+            req.zoom.0,
+            true,
+        );
+        drop(sticky);
+        let render_t = t_render.elapsed();
+        let width = bitmap.width() as u32;
+        let height = bitmap.height() as u32;
+        let t_bytes = std::time::Instant::now();
+        let rgba = bitmap.as_rgba_bytes();
+        tracing::info!(
+            "pdfium::render page={} zoom={:.2} {}x{} lock_wait={:?} page_open={:?} render={:?} rgba_copy={:?}",
+            req.page.0, req.zoom.0, width, height,
+            lock_t, page_t, render_t, t_bytes.elapsed()
+        );
+        Ok(RenderedPage {
+            width_px: width,
+            height_px: height,
+            rgba,
+        })
+    }
+
+    /// [`PdfEngine::render_region`]; `lcd` as in [`Self::render_page`].
+    fn render_page_region(&self, req: RenderRequest, x: i32, y: i32, width: u32, height: u32, lcd: bool) -> CoreResult<RenderedPage> {
+        if width == 0 || height == 0 || width > 8192 || height > 8192 {
+            return Err(CoreError::Engine(format!("bad region size {width}x{height}")));
+        }
+        proxy::full_speed();
+        let mut inner = self.lock();
+        let Inner { docs, note_icons } = &mut *inner;
+        let entry = docs.get(&req.document).ok_or(CoreError::DocumentNotLoaded)?;
+        let document = entry.render_doc(req.zoom.0).ok_or(CoreError::DocumentNotLoaded)?;
+        let t = std::time::Instant::now();
+        let page = document
+            .pages()
+            .get(req.page.0 as i32)
+            .map_err(|e| CoreError::Engine(format!("page: {e}")))?;
+        let (rot, swap) = match req.rotation {
+            Rotation::R0 => (0, false),
+            Rotation::R90 => (1, true),
+            Rotation::R180 => (2, false),
+            Rotation::R270 => (3, true),
+        };
+        let (pw, ph) = (page.width().value, page.height().value);
+        let (dw, dh) = if swap { (ph, pw) } else { (pw, ph) };
+        let full_w = (dw * req.zoom.0).round() as i32;
+        let full_h = (dh * req.zoom.0).round() as i32;
+        let bindings = document.bindings();
+        // (Without an alpha channel for sub-pixel text, as in `render_page`.)
+        let format = if lcd { PdfBitmapFormat::BGRx } else { PdfBitmapFormat::BGRA };
+        let bitmap = PdfBitmap::empty(width as i32, height as i32, format)
+            .map_err(|e| CoreError::Engine(format!("bitmap: {e}")))?;
+        let bmp = bindings.get_handle_from_bitmap(&bitmap);
+        // SAFETY: `bmp` is the bitmap created above, `width`×`height` in size.
+        unsafe { bindings.FPDFBitmap_FillRect(bmp, 0, 0, width as i32, height as i32, 0xFFFF_FFFF) };
+        // Draw the whole page shifted by (-x, -y): PDFium clips to the
+        // bitmap and skips page objects (image tiles) outside it entirely.
+        const FPDF_ANNOT: i32 = 0x01;
+        const FPDF_LCD_TEXT: i32 = 0x02;
+        let flags = if lcd { FPDF_ANNOT | FPDF_LCD_TEXT } else { FPDF_ANNOT };
+        let page_handle = bindings.get_handle_from_page(&page);
+        // Sticky-note icons are painted here, upright (see `notes`).
+        let sticky =
+            notes::HiddenNotes::hide(bindings, page_handle, req.page.0, || entry.note_colors());
+        // SAFETY: `bmp` and `page_handle` are live; PDFium clips to the bitmap.
+        unsafe { bindings.FPDF_RenderPageBitmap(bmp, page_handle, -x, -y, full_w, full_h, rot, flags) };
+        // Form fields are not part of that: PDFium draws widgets only through
+        // the form module (as `render` does via pdfium-render).
+        if document.form().is_some() {
+            forms::draw_widgets(bindings, document, bmp, page_handle, (-x, -y), (full_w, full_h), rot, flags);
+        }
+        sticky.draw(note_icons, bmp, page_handle, (-x, -y), (full_w, full_h), rot, req.zoom.0, false);
+        drop(sticky);
+        let rgba = bitmap.as_rgba_bytes();
+        tracing::info!(
+            "pdfium::render_region page={} zoom={:.2} at {x},{y} {width}x{height} of {full_w}x{full_h} level={:?} t={:?}",
+            req.page.0,
+            req.zoom.0,
+            entry.hi_level(req.zoom.0).map(|(i, _)| i),
+            t.elapsed()
+        );
+        Ok(RenderedPage { width_px: width, height_px: height, rgba })
+    }
+}
+
 impl PdfEngine for PdfiumEngine {
     fn open_bytes_with_password(
         &self,
@@ -591,65 +723,11 @@ impl PdfEngine for PdfiumEngine {
     }
 
     fn render(&self, req: RenderRequest) -> CoreResult<RenderedPage> {
-        proxy::full_speed();
-        let t_lock = std::time::Instant::now();
-        let mut inner = self.lock();
-        let lock_t = t_lock.elapsed();
-        let Inner { docs, note_icons } = &mut *inner;
-        let entry = docs.get(&req.document).ok_or(CoreError::DocumentNotLoaded)?;
-        let document = entry.render_doc(req.zoom.0).ok_or(CoreError::DocumentNotLoaded)?;
-        let t_page = std::time::Instant::now();
-        let page = document
-            .pages()
-            .get(req.page.0 as i32)
-            .map_err(|e| CoreError::Engine(format!("page: {e}")))?;
-        let page_t = t_page.elapsed();
-        let rot = match req.rotation {
-            Rotation::R0 => PdfPageRenderRotation::None,
-            Rotation::R90 => PdfPageRenderRotation::Degrees90,
-            Rotation::R180 => PdfPageRenderRotation::Degrees180,
-            Rotation::R270 => PdfPageRenderRotation::Degrees270,
-        };
-        let config = PdfRenderConfig::new()
-            .scale_page_by_factor(req.zoom.0)
-            .rotate(rot, true)
-            // The note icons are drawn into the same bitmap, in this order.
-            .set_reverse_byte_order(true);
-        let t_render = std::time::Instant::now();
-        // Sticky-note icons are painted here, upright (see `notes`).
-        let bindings = document.bindings();
-        let page_handle = bindings.get_handle_from_page(&page);
-        let sticky =
-            notes::HiddenNotes::hide(bindings, page_handle, req.page.0, || entry.note_colors());
-        let bitmap = page
-            .render_with_config(&config)
-            .map_err(|e| CoreError::Engine(format!("render: {e}")))?;
-        sticky.draw(
-            note_icons,
-            bindings.get_handle_from_bitmap(&bitmap),
-            page_handle,
-            (0, 0),
-            (bitmap.width(), bitmap.height()),
-            req.rotation as i32,
-            req.zoom.0,
-            true,
-        );
-        drop(sticky);
-        let render_t = t_render.elapsed();
-        let width = bitmap.width() as u32;
-        let height = bitmap.height() as u32;
-        let t_bytes = std::time::Instant::now();
-        let rgba = bitmap.as_rgba_bytes();
-        tracing::info!(
-            "pdfium::render page={} zoom={:.2} {}x{} lock_wait={:?} page_open={:?} render={:?} rgba_copy={:?}",
-            req.page.0, req.zoom.0, width, height,
-            lock_t, page_t, render_t, t_bytes.elapsed()
-        );
-        Ok(RenderedPage {
-            width_px: width,
-            height_px: height,
-            rgba,
-        })
+        self.render_page(req, false)
+    }
+
+    fn render_screen(&self, req: RenderRequest, lcd: bool) -> CoreResult<RenderedPage> {
+        self.render_page(req, lcd)
     }
 
     fn extract_text(&self, doc: DocumentId, page: PageIndex) -> CoreResult<String> {
@@ -970,68 +1048,12 @@ impl PdfEngine for PdfiumEngine {
         Ok(())
     }
 
-    fn render_region(
-        &self,
-        req: RenderRequest,
-        x: i32,
-        y: i32,
-        width: u32,
-        height: u32,
-    ) -> CoreResult<RenderedPage> {
-        if width == 0 || height == 0 || width > 8192 || height > 8192 {
-            return Err(CoreError::Engine(format!("bad region size {width}x{height}")));
-        }
-        proxy::full_speed();
-        let mut inner = self.lock();
-        let Inner { docs, note_icons } = &mut *inner;
-        let entry = docs.get(&req.document).ok_or(CoreError::DocumentNotLoaded)?;
-        let document = entry.render_doc(req.zoom.0).ok_or(CoreError::DocumentNotLoaded)?;
-        let t = std::time::Instant::now();
-        let page = document
-            .pages()
-            .get(req.page.0 as i32)
-            .map_err(|e| CoreError::Engine(format!("page: {e}")))?;
-        let (rot, swap) = match req.rotation {
-            Rotation::R0 => (0, false),
-            Rotation::R90 => (1, true),
-            Rotation::R180 => (2, false),
-            Rotation::R270 => (3, true),
-        };
-        let (pw, ph) = (page.width().value, page.height().value);
-        let (dw, dh) = if swap { (ph, pw) } else { (pw, ph) };
-        let full_w = (dw * req.zoom.0).round() as i32;
-        let full_h = (dh * req.zoom.0).round() as i32;
-        let bindings = document.bindings();
-        let bitmap = PdfBitmap::empty(width as i32, height as i32, PdfBitmapFormat::BGRA)
-            .map_err(|e| CoreError::Engine(format!("bitmap: {e}")))?;
-        let bmp = bindings.get_handle_from_bitmap(&bitmap);
-        // SAFETY: `bmp` is the bitmap created above, `width`×`height` in size.
-        unsafe { bindings.FPDFBitmap_FillRect(bmp, 0, 0, width as i32, height as i32, 0xFFFF_FFFF) };
-        // Draw the whole page shifted by (-x, -y): PDFium clips to the
-        // bitmap and skips page objects (image tiles) outside it entirely.
-        const FPDF_ANNOT: i32 = 0x01;
-        let page_handle = bindings.get_handle_from_page(&page);
-        // Sticky-note icons are painted here, upright (see `notes`).
-        let sticky =
-            notes::HiddenNotes::hide(bindings, page_handle, req.page.0, || entry.note_colors());
-        // SAFETY: `bmp` and `page_handle` are live; PDFium clips to the bitmap.
-        unsafe { bindings.FPDF_RenderPageBitmap(bmp, page_handle, -x, -y, full_w, full_h, rot, FPDF_ANNOT) };
-        // Form fields are not part of that: PDFium draws widgets only through
-        // the form module (as `render` does via pdfium-render).
-        if document.form().is_some() {
-            forms::draw_widgets(bindings, document, bmp, page_handle, (-x, -y), (full_w, full_h), rot, FPDF_ANNOT);
-        }
-        sticky.draw(note_icons, bmp, page_handle, (-x, -y), (full_w, full_h), rot, req.zoom.0, false);
-        drop(sticky);
-        let rgba = bitmap.as_rgba_bytes();
-        tracing::info!(
-            "pdfium::render_region page={} zoom={:.2} at {x},{y} {width}x{height} of {full_w}x{full_h} level={:?} t={:?}",
-            req.page.0,
-            req.zoom.0,
-            entry.hi_level(req.zoom.0).map(|(i, _)| i),
-            t.elapsed()
-        );
-        Ok(RenderedPage { width_px: width, height_px: height, rgba })
+    fn render_region(&self, req: RenderRequest, x: i32, y: i32, width: u32, height: u32) -> CoreResult<RenderedPage> {
+        self.render_page_region(req, x, y, width, height, false)
+    }
+
+    fn render_region_screen(&self, req: RenderRequest, x: i32, y: i32, width: u32, height: u32, lcd: bool) -> CoreResult<RenderedPage> {
+        self.render_page_region(req, x, y, width, height, lcd)
     }
 
     fn detail_scale(&self, doc: DocumentId) -> Option<f32> {
