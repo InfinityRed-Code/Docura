@@ -110,13 +110,19 @@ export async function triggerPrint() {
 
 // ---------- Ribbon ----------
 
-export function setRibbonTab(tab: RibbonTab) {
-  const changed = state.ribbonTab !== tab;
-  state.ribbonTab = tab;
+/** Show the functions of `tab` in the ribbon body. Nothing else: which
+ * tab one works on is `setRibbonTab`'s business. */
+export function showRibbonPanels(tab: RibbonTab) {
   dom.ribbonBody.dataset.active = tab;
   dom.ribbonBody.querySelectorAll<HTMLElement>(":scope > [data-ribbon]").forEach((el) => {
     el.classList.toggle("offTab", el.dataset.ribbon !== tab);
   });
+}
+
+export function setRibbonTab(tab: RibbonTab) {
+  const changed = state.ribbonTab !== tab;
+  state.ribbonTab = tab;
+  showRibbonPanels(tab);
   document.querySelectorAll(".ribbonTab[data-ribbon-tab]").forEach((el) => {
     const on = (el as HTMLElement).dataset.ribbonTab === tab;
     el.classList.toggle("active", on);

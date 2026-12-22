@@ -25,3 +25,42 @@ export function screenRect(x0: number, y0: number, x1: number, y1: number, scale
 export function cssSize(pixels: number, scale: number): number {
   return pixels / scale;
 }
+
+// ---------- Zoom in per cent (issue #94) ----------
+
+/** CSS pixels per point at 100 %: 96 dpi, as in Acrobat and the browsers. */
+export const PX_PER_PT = 96 / 72;
+/** Smallest and largest zoom in per cent. */
+export const MIN_PERCENT = 10;
+export const MAX_PERCENT = 800;
+/** "Automatic" never enlarges a page beyond this. */
+export const AUTO_MAX_PERCENT = 125;
+
+/** Zoom (CSS pixels per point) of a percentage. */
+export function zoomOfPercent(percent: number): number {
+  return (percent / 100) * PX_PER_PT;
+}
+
+/** Percentage of a zoom (CSS pixels per point). */
+export function percentOfZoom(zoom: number): number {
+  return (zoom / PX_PER_PT) * 100;
+}
+
+/** A zoom within the limits. */
+export function clampZoom(zoom: number): number {
+  return Math.max(zoomOfPercent(MIN_PERCENT), Math.min(zoomOfPercent(MAX_PERCENT), zoom));
+}
+
+/** "Automatic": the page as wide as the window (`fitWidth`: that zoom),
+ * but not enlarged beyond [`AUTO_MAX_PERCENT`]. */
+export function autoZoom(fitWidth: number): number {
+  return clampZoom(Math.min(fitWidth, zoomOfPercent(AUTO_MAX_PERCENT)));
+}
+
+/** The next stop above (`dir` 1) or below (-1) `zoom` among `percents`
+ * (ascending); the last one in that direction if there is none. */
+export function nextZoomStop(zoom: number, dir: 1 | -1, percents: readonly number[]): number {
+  const stops = percents.map(zoomOfPercent);
+  if (dir > 0) return stops.find((v) => v > zoom + 0.001) ?? stops[stops.length - 1];
+  return [...stops].reverse().find((v) => v < zoom - 0.001) ?? stops[0];
+}

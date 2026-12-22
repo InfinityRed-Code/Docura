@@ -149,6 +149,7 @@ const en: Dict = {
   "tip.search": "Search (Ctrl+F)", "tip.saveAs": "Save as (Ctrl+Shift+S)",
   "tip.print": "Print (Ctrl+P)", "tip.props": "Document properties",
   "fit.custom": "Custom", "fit.width": "Fit width", "fit.page": "Fit page", "fit.actual": "Actual size (100%)",
+  "fit.auto": "Automatic",
   "view.single": "Single page", "view.continuous": "Continuous", "view.double": "Two pages",
   // Edit ribbon
   "grp.modi": "Modes", "grp.rotate": "Rotate", "grp.insert": "Insert",
@@ -1206,6 +1207,7 @@ const de: Dict = {
   "tip.search": "Suchen (Strg+F)", "tip.saveAs": "Speichern unter (Strg+Umsch+S)",
   "tip.print": "Drucken (Strg+P)", "tip.props": "Dokumenteigenschaften",
   "fit.custom": "Benutzerdefiniert", "fit.width": "Breite anpassen", "fit.page": "Seite anpassen", "fit.actual": "100% (Original)",
+  "fit.auto": "Automatisch",
   "view.single": "Einzelseite", "view.continuous": "Fortlaufend", "view.double": "Zwei Seiten",
   "grp.modi": "Modi", "grp.rotate": "Drehen", "grp.insert": "Einfügen",
   "grp.textDecoration": "Textauszeichnung", "grp.draw": "Zeichnen", "grp.text": "Text",

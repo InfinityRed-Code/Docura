@@ -11,6 +11,31 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.21.0] — 2026-12-22
+
+Zoom and ribbon as one knows them from elsewhere (#94).
+
+### Changed
+- **100 % is 96 dpi.** A point is one and a third pixel at 100 %, as in
+  Acrobat, PDF24 and the browsers; before, 100 % was 72 dpi and a page
+  a quarter smaller than anywhere else at the same number. Zoom steps and
+  the zoom list are in these per cent, from 10 % to 800 %.
+- **Documents open at "Automatic":** the page as wide as the window, but
+  not enlarged beyond 125 %. Before, a document opened with the whole page
+  in view, which on most screens meant small, soft text. "Automatic" is
+  also in the zoom list, and the default zoom of the settings offers it
+  next to "Fit page", "Fit width" and "100 %"; a default chosen earlier
+  stays.
+- **The ribbon is collapsed by default.** Only the row of tabs takes
+  space; the functions of a tab open while the pointer rests on it.
+  Pinning (the chevron, Ctrl+F1) is remembered as before.
+
+### Added
+- **Other tabs open on hover.** With the ribbon collapsed, moving the
+  pointer to another tab shows that tab's functions. This is a preview:
+  the window does not change its mode (page grid, form designer …) until
+  a function of that tab is used or the tab is clicked.
+
 ## [1.20.3] — 2026-12-22
 
 Stronger text in the page view (#92).

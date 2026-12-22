@@ -2,7 +2,9 @@
 // shows them pixel for pixel (render-geom.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { baseZoom, cssSize, screenRect } from "../src/render-geom.ts";
+import {
+  autoZoom, baseZoom, clampZoom, cssSize, nextZoomStop, percentOfZoom, screenRect, zoomOfPercent,
+} from "../src/render-geom.ts";
 
 const A4 = 595 * 842;
 const BUDGET = 12_000_000;
@@ -48,4 +50,40 @@ test("a bitmap is laid out at its size in screen pixels", () => {
   assert.equal(cssSize(595, 1), 595);
   // 446 CSS pixels would stretch 670 screen pixels to 669.
   assert.notEqual(cssSize(670, 1.5), 446);
+});
+
+// Issue #94: 100 % is 96 dpi, as in Acrobat and the browsers.
+
+test("100 % shows a point as one and a third pixel", () => {
+  assert.equal(zoomOfPercent(100), 96 / 72);
+  assert.equal(zoomOfPercent(75), 1);
+  assert.equal(percentOfZoom(1), 75);
+  // A4 at 100 %: 210 mm at 96 dpi.
+  assert.equal(Math.round(595.276 * zoomOfPercent(100)), Math.round((210 / 25.4) * 96));
+  for (const p of [10, 67, 125, 800]) assert.ok(Math.abs(percentOfZoom(zoomOfPercent(p)) - p) < 1e-9);
+});
+
+test("the zoom stays between 10 % and 800 %", () => {
+  assert.equal(clampZoom(0), zoomOfPercent(10));
+  assert.equal(clampZoom(1000), zoomOfPercent(800));
+  assert.equal(clampZoom(2), 2);
+});
+
+test("automatic: as wide as the window, but not enlarged beyond 125 %", () => {
+  // A narrow window: the page fills it.
+  assert.equal(autoZoom(0.9), 0.9);
+  // A wide one: 125 % and no more.
+  assert.equal(autoZoom(4), zoomOfPercent(125));
+  assert.equal(autoZoom(0.01), zoomOfPercent(10));
+});
+
+test("zoom steps go from stop to stop and end at the last one", () => {
+  const stops = [50, 75, 100, 125];
+  assert.equal(nextZoomStop(zoomOfPercent(75), 1, stops), zoomOfPercent(100));
+  assert.equal(nextZoomStop(zoomOfPercent(75), -1, stops), zoomOfPercent(50));
+  // From in between (a fit mode): the neighbours.
+  assert.equal(nextZoomStop(zoomOfPercent(80), 1, stops), zoomOfPercent(100));
+  assert.equal(nextZoomStop(zoomOfPercent(80), -1, stops), zoomOfPercent(75));
+  assert.equal(nextZoomStop(zoomOfPercent(125), 1, stops), zoomOfPercent(125));
+  assert.equal(nextZoomStop(zoomOfPercent(50), -1, stops), zoomOfPercent(50));
 });
