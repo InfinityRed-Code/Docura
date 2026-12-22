@@ -34,6 +34,20 @@ pub trait PdfEngine: Send + Sync {
     fn page_count(&self, doc: DocumentId) -> CoreResult<u32>;
     fn page_size(&self, doc: DocumentId, page: PageIndex) -> CoreResult<PageSize>;
     fn render(&self, req: RenderRequest) -> CoreResult<RenderedPage>;
+    /// [`render`](Self::render) for a bitmap that is shown on a screen at
+    /// exactly its size, one bitmap pixel per screen pixel. With `lcd` the
+    /// text is anti-aliased per colour stripe of the screen (sub-pixel, as
+    /// ClearType does it): sharper small text, but only right unscaled on
+    /// such a screen. Never for bitmaps that are saved, printed or scaled.
+    /// Default: plain `render`.
+    fn render_screen(&self, req: RenderRequest, _lcd: bool) -> CoreResult<RenderedPage> {
+        self.render(req)
+    }
+    /// [`render_region`](Self::render_region) for the screen, see
+    /// [`render_screen`](Self::render_screen).
+    fn render_region_screen(&self, req: RenderRequest, x: i32, y: i32, width: u32, height: u32, _lcd: bool) -> CoreResult<RenderedPage> {
+        self.render_region(req, x, y, width, height)
+    }
     /// Render only the `width × height` pixel rectangle at (`x`, `y`) of the
     /// page as it would appear rendered whole at `req.zoom` / `req.rotation`.
     /// Used for sharp detail at zoom levels where a full-page bitmap would be

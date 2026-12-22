@@ -21,6 +21,10 @@ pub struct CacheKey {
     pub page: PageIndex,
     pub zoom_milli: u32,
     pub rotation_q: u8,
+    /// What the bitmap is for; the same page at the same zoom differs
+    /// between them (encoding, text anti-aliasing). The values are the
+    /// caller's.
+    pub variant: u8,
 }
 
 #[derive(Debug, Clone)]

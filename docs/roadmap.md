@@ -231,6 +231,7 @@ Gescannte Dokumente. Ohne OCR bleibt die App für ca. 20 % der echten PDFs blind
 Harter Schnitt: alles flüssig, stabil, mitnehmbar.
 
 - [x] Render-Worker-Pool (N Threads, Priorisierung nach Viewport) [C] — PDFium-Rasterung ist nicht threadsafe (Engine-Mutex), daher: begrenzter Render-Pool im Frontend (3 gleichzeitig, nearest-to-viewport zuerst), Backend pipelined Rasterung (seriell) + JPEG-Encode (parallel via `spawn_blocking`); Epoch-Guard verwirft veraltete Paints bei Zoom/Rotate
+- [x] Scharfer Text in der Seitenansicht (#90, v1.20.2): Seiten in Bildschirmpixeln (Windows-Skalierung), Text und Zeichnungen verlustfrei als PNG statt JPEG, ClearType-Glättung je Farbstreifen [C][U]
 - [ ] Progressive Rendering (niedrige Auflösung zuerst, dann scharf) [C][E]
 - [ ] GPU-beschleunigtes Blitting der Seitenbilder (wgpu-Backed Canvas optional) [X: wgpu]
 - [x] Virtuelles Scrollen im kontinuierlichen Modus (nur sichtbare Seiten) [U] — Seiten-Render ist virtualisiert: nur viewport-nahe Slots werden gerendert (IntersectionObserver, `MAX_RENDER_DIST`) und ferne wieder evictet; DOM-Slots bleiben leichte Platzhalter

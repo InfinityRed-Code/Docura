@@ -6,6 +6,7 @@ import type {
 import { state, callbacks } from "./state";
 import { dom, setStatus } from "./dom";
 import { t } from "./i18n";
+import { baseZoom, cssSize, screenRect } from "./render-geom";
 
 // Entries of the status-bar zoom dropdown.
 const ZOOM_PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 2, 4];
@@ -13,7 +14,7 @@ const ZOOM_PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 2, 4];
 const ZOOM_STEPS = [0.1, 0.25, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5, 6, 8, 10];
 const EVICT_DIST = 10;
 const MAX_RENDER_DIST = 6;
-// Largest whole-page bitmap requested. Beyond it (deep zoom on large
+// Largest whole-page bitmap requested, in screen pixels. Beyond it (deep zoom on large
 // formats) the page bitmap stays at this size, upscaled, and the visible
 // window is rendered sharply on top ("detail").
 const MAX_PAGE_PIXELS = 12_000_000;
@@ -218,6 +219,9 @@ export function sizeSlots() {
     slot.wrap.style.height = `${h}px`;
     slot.img.width = w;
     slot.img.height = h;
+    // (Until the bitmap for this zoom arrives, the present one is scaled.)
+    slot.img.style.width = "";
+    slot.img.style.height = "";
     setPointScale(slot, w, rs.w);
     scaleTextLayer(slot);
     if (slot.detail) placeDetail(slot.detail, state.zoom);
@@ -244,6 +248,8 @@ export function evictSlot(idx: number) {
   slot.img.removeAttribute("src");
   slot.img.width = 0;
   slot.img.height = 0;
+  slot.img.style.width = "";
+  slot.img.style.height = "";
   slot.selectLayer.innerHTML = "";
   slot.textKey = null;
   slot.highlightLayer.innerHTML = "";
@@ -283,14 +289,29 @@ export function setupObserver() {
   for (const s of state.slots) state.observer.observe(s.wrap);
 }
 
-/** Zoom at which page `idx` is rendered as a whole: the view zoom, capped
- * by the bitmap budget and — for proxied scans — the proxy's sharpness. */
+/** Screen pixels per CSS pixel (125 % display scaling: 1.25). Pages are
+ * rendered with that many pixels, so that one bitmap pixel lands on one
+ * screen pixel: a bitmap in CSS pixels would be stretched by the web view,
+ * which blurs small text first. */
+export function screenScale(): number {
+  const r = typeof window === "undefined" ? 1 : window.devicePixelRatio;
+  return r > 0 ? r : 1;
+}
+
+/** May text be anti-aliased per colour stripe of the screen (the backend
+ * only does so where Windows uses ClearType)? Not in the dark page mode:
+ * its colour filter turns the fringes the wrong way round. */
+function subpixelText(): boolean {
+  return !state.darkMode;
+}
+
+/** Zoom at which page `idx` is rendered as a whole, in CSS pixels per
+ * point: the view zoom, capped by the bitmap budget and — for proxied
+ * scans — the proxy's sharpness. The bitmap itself has [`screenScale`]
+ * times as many pixels each way. */
 export function baseZoomFor(idx: number): number {
   const rs = rotatedSize(idx);
-  const area = Math.max(1, rs.w * rs.h);
-  let z = Math.min(state.zoom, Math.sqrt(MAX_PAGE_PIXELS / area));
-  if (state.detailScale) z = Math.min(z, state.detailScale);
-  return z;
+  return baseZoom(state.zoom, rs.w * rs.h, screenScale(), MAX_PAGE_PIXELS, state.detailScale);
 }
 
 function needsDetail(idx: number): boolean {
@@ -395,13 +416,19 @@ async function renderSlot(idx: number) {
   const genAtStart = state.contentGen;
   const rot = effectiveRotation(idx);
   const renderZoom = baseZoomFor(idx);
+  const scale = screenScale();
+  // At the view zoom the bitmap is shown pixel for pixel; a capped one is
+  // stretched.
+  const exact = renderZoom >= zoomAtStart - 1e-3;
+  const lcd = exact && subpixelText();
   slot.renderingZoom = zoomAtStart;
   try {
     const res = await invoke<Rendered>("render_page", {
       document: docAtStart,
       page: idx,
-      zoom: renderZoom,
+      zoom: renderZoom * scale,
       rotation: rot,
+      lcd,
     });
     // Drop the result if the view was invalidated (zoom/rotate/doc change) or
     // the document switched while this render was in flight.
@@ -413,6 +440,11 @@ async function renderSlot(idx: number) {
     const ch = Math.round(rs.h * zoomAtStart);
     slot.img.width = cw;
     slot.img.height = ch;
+    // A bitmap at the view zoom is laid out at exactly its size in screen
+    // pixels. The rounded slot size can be a fraction of a pixel off, and
+    // stretching by that little still resamples every pixel of the text.
+    slot.img.style.width = exact ? `${cssSize(res.width, scale)}px` : "";
+    slot.img.style.height = exact ? `${cssSize(res.height, scale)}px` : "";
     slot.wrap.style.width = `${cw}px`;
     slot.wrap.style.height = `${ch}px`;
     setPointScale(slot, cw, rs.w);
@@ -457,12 +489,13 @@ function dropDetail(slot: Slot) {
  * while a zoom gesture runs, the previous sharp window stays visible,
  * scaled, until its replacement arrives. */
 function placeDetail(img: HTMLImageElement, zoom: number) {
-  const k = zoom / Number(img.dataset.zoom);
-  const x0 = Number(img.dataset.x0), y0 = Number(img.dataset.y0);
-  img.style.left = `${x0 * k}px`;
-  img.style.top = `${y0 * k}px`;
-  img.style.width = `${(Number(img.dataset.x1) - x0) * k}px`;
-  img.style.height = `${(Number(img.dataset.y1) - y0) * k}px`;
+  // From the window's size in screen pixels, so that at its own zoom it
+  // is shown pixel for pixel.
+  const k = zoom / Number(img.dataset.zoom) / Number(img.dataset.scale);
+  img.style.left = `${Number(img.dataset.dx) * k}px`;
+  img.style.top = `${Number(img.dataset.dy) * k}px`;
+  img.style.width = `${Number(img.dataset.dw) * k}px`;
+  img.style.height = `${Number(img.dataset.dh) * k}px`;
 }
 
 let detailTimer: number | null = null;
@@ -547,9 +580,13 @@ async function updateDetail(idx: number, vr: DOMRect, wr: DOMRect) {
   const doc = state.currentDoc;
   const epoch = state.renderEpoch;
   try {
+    // The window in screen pixels, like the page bitmap (see screenScale).
+    const scale = screenScale();
+    const { x: dx, y: dy, width: dw, height: dh } = screenRect(x0, y0, x1, y1, scale);
     const res = await invoke<Rendered>("render_region", {
-      document: doc, page: idx, zoom, rotation: rot,
-      x: x0, y: y0, width: x1 - x0, height: y1 - y0,
+      document: doc, page: idx, zoom: zoom * scale, rotation: rot,
+      x: dx, y: dy, width: dw, height: dh,
+      lcd: subpixelText(),
     });
     if (doc !== state.currentDoc || epoch !== state.renderEpoch || slot.detailKey !== key) return;
     let img = slot.detail;
@@ -569,6 +606,11 @@ async function updateDetail(idx: number, vr: DOMRect, wr: DOMRect) {
     img.dataset.y0 = String(y0);
     img.dataset.x1 = String(x1);
     img.dataset.y1 = String(y1);
+    img.dataset.scale = String(scale);
+    img.dataset.dx = String(dx);
+    img.dataset.dy = String(dy);
+    img.dataset.dw = String(dw);
+    img.dataset.dh = String(dh);
     placeDetail(img, zoom);
     // Fields that showed a stand-in until the page caught up can drop it.
     callbacks.renderFormFor(idx);
@@ -809,6 +851,18 @@ export function refreshPageBitmaps() {
   }
 }
 
+// The window moved to a screen with another scaling, or the scaling was
+// changed: the bitmaps no longer match the screen's pixels.
+function watchScreenScale() {
+  if (typeof window === "undefined" || !window.matchMedia) return;
+  const query = window.matchMedia(`(resolution: ${screenScale()}dppx)`);
+  query.addEventListener("change", () => {
+    watchScreenScale();
+    if (state.currentDoc) refreshPageBitmaps();
+  }, { once: true });
+}
+watchScreenScale();
+
 /** True once the slot shows the document as it is now. */
 export function slotIsCurrent(slot: Slot): boolean {
   return slot.loaded && slot.baseGen === state.contentGen && slot.detail?.dataset.gen !== STALE_DETAIL;
@@ -894,8 +948,11 @@ export function rotate(delta: number, docWide: boolean) {
 }
 
 export function setDarkMode(on: boolean) {
+  const changed = state.darkMode !== on;
   state.darkMode = on;
   document.body.classList.toggle("dark", state.darkMode);
+  // The text anti-aliasing differs between the modes (see subpixelText).
+  if (changed && state.currentDoc) refreshPageBitmaps();
   document.getElementById("darkToggle")?.classList.toggle("active", on);
 }
 

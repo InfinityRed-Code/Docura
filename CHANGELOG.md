@@ -11,6 +11,32 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.20.2] — 2026-12-22
+
+Sharper text in the page view (#90).
+
+### Fixed
+- **Blurred text, most of all at small zoom (#90).** Three causes, all in
+  how a rendered page reached the window:
+  - Pages were sent as JPEG (quality 82, colour at half resolution), which
+    softens exactly the edges small text consists of. Text and drawings
+    now go out as PNG, every pixel as rendered; that is also quicker to
+    encode. Photographs and scans stay JPEG, at a higher quality and with
+    the colour at full resolution.
+  - The display scaling of Windows was ignored: at 125 % or 150 % the page
+    had fewer pixels than the screen shows and the web view stretched it.
+    Pages and the sharp window at deep zoom are now rendered in screen
+    pixels and laid out pixel for pixel; they are rendered again when the
+    window moves to a screen with another scaling.
+  - Text was anti-aliased in grey only. Where Windows uses ClearType, the
+    page view now anti-aliases text per colour stripe of the screen, as
+    Acrobat and the browsers do. Not in the dark page mode (its colour
+    filter would turn the fringes the wrong way round), not where a page
+    bitmap is shown enlarged, and never in exports, prints or thumbnails.
+- The sharp window at deep zoom was refused beyond a zoom of 1600 %
+  counted in screen pixels; the limit is 4000 % now (view zoom 1000 % on
+  a screen scaled up to 400 %).
+
 ## [1.20.1] — 2026-12-20
 
 Maintenance release; nothing changes for users.
