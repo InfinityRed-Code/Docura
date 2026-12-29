@@ -56,4 +56,4 @@ lopdf = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 pdf_sign = { workspace = true, features = ["win-store"] }
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Graphics_Printing", "Win32_Security", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Graphics_Printing", "Win32_Security", "Win32_Storage_Xps", "Win32_System_SystemInformation", "Win32_System_Threading"] }

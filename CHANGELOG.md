@@ -11,6 +11,29 @@ scope each tag landed.
 
 ## [Unreleased]
 
+## [1.22.0] — 2026-12-29
+
+A print dialog with the choices one expects.
+
+### Added
+- **Choose what and how to print.** Printing now opens Docura's own
+  dialog: printer, pages (all, the current one, or a list such as
+  "1-3, 5, 8-"), color or black and white, two-sided, orientation, size
+  (fit to paper, reduce oversized pages only, actual size), copies and
+  collating. "Properties…" opens the settings of the printer driver for
+  paper size, tray and quality. Before, the Windows dialog was shown with
+  its page range switched off.
+- Black and white also works on printers whose driver ignores that
+  setting: the pages are sent in shades of gray.
+
+### Changed
+- The paper turns with each page: landscape pages are printed on
+  landscape paper instead of small on a portrait sheet.
+- A job in the print queue has the name of the document, not "rustpdf".
+- When printing fails halfway, the job is withdrawn instead of being
+  printed in part; canceling the file name question of a PDF printer is
+  no longer reported as an error.
+
 ## [1.21.0] — 2026-12-22
 
 Zoom and ribbon as one knows them from elsewhere (#94).

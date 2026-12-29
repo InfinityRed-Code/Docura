@@ -80,6 +80,10 @@ const RULES: Rule[] = [
   { re: /^nothing recognised$/, key: "ocr.noText" },
   { re: /^soffice: ([\s\S]+)$/, key: "err.officeStart", params: (m) => ({ detail: m[1] }) },
 
+  // Printing
+  { re: /^printer not available: (.+)$/, key: "err.printerGone", params: (m) => ({ name: m[1] }) },
+  { re: /^print job refused: ([\s\S]+)$/, key: "err.printRefused", params: (m) => ({ detail: m[1] }) },
+
   // Virtual printer
   { re: /^The built-in converter could not process this print job \(([\s\S]+?)\), and neither could Ghostscript: ([\s\S]+)$/,
     key: "err.convBoth", params: (m) => ({ detail: m[1], gs: m[2] }) },

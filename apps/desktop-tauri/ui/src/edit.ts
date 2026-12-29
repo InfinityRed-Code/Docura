@@ -93,21 +93,6 @@ export async function rotateSelectionOrCurrent(degrees: number) {
   }
 }
 
-// ---------- Print ----------
-
-export async function triggerPrint() {
-  if (!state.currentDoc) return;
-  setStatus(t("st.printDialog"));
-  try {
-    // Opens the native Windows print dialog (printer selection, copies, …) on
-    // the Rust side and rasterises the PDF onto the chosen printer.
-    const printed = await invoke<boolean>("print_document", { document: state.currentDoc });
-    setStatus(printed ? t("st.printSent") : t("st.printCancelled"));
-  } catch (e) {
-    setStatus(t("st.printError", { e: String(e) }));
-  }
-}
-
 // ---------- Ribbon ----------
 
 /** Show the functions of `tab` in the ribbon body. Nothing else: which
@@ -565,9 +550,6 @@ async function busy(btn: HTMLButtonElement, fn: () => Promise<void>) {
 // ---------- Init ----------
 
 export function initEdit() {
-  // Print
-  document.getElementById("printBtn")!.addEventListener("click", triggerPrint);
-
   // Ribbon tabs
   document.querySelectorAll(".ribbonTab[data-ribbon-tab]").forEach((el) => {
     el.addEventListener("click", () => {

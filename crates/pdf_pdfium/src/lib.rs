@@ -35,8 +35,6 @@ use pdf_types::{
 };
 use pdfium_render::prelude::*;
 
-#[cfg(windows)]
-mod print_win;
 mod fontmatch;
 mod forms;
 mod notes;
@@ -1027,11 +1025,6 @@ impl PdfEngine for PdfiumEngine {
         // hold the lock preventing that.
         let bytes = unsafe { &*entry.bytes_raw };
         Ok(bytes.to_vec())
-    }
-
-    #[cfg(windows)]
-    fn print_with_dialog(&self, doc: DocumentId) -> CoreResult<bool> {
-        print_win::print_document_dialog(self, doc)
     }
 
     fn list_form_fields(&self, doc: DocumentId) -> CoreResult<Vec<FormFieldInfo>> {

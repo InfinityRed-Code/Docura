@@ -127,11 +127,4 @@ pub trait PdfEngine: Send + Sync {
             "text editing is not supported by this engine".into(),
         ))
     }
-    /// Show the native OS print dialog and print the document. Returns `true`
-    /// if the user printed, `false` if they cancelled. Default: unsupported.
-    fn print_with_dialog(&self, _doc: DocumentId) -> CoreResult<bool> {
-        Err(crate::error::CoreError::Engine(
-            "printing is not supported on this platform".into(),
-        ))
-    }
 }
