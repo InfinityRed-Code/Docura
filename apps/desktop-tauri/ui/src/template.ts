@@ -788,6 +788,58 @@ export function buildHtml(): string {
       </div>
     </div>
   </div>
+  <div id="printOverlay" class="propsOverlay hidden">
+    <div class="propsModal" role="dialog" aria-modal="true" aria-labelledby="printTitle" style="width:30rem;">
+      <div class="propsHeader"><strong id="printTitle">${t("print.title")}</strong><button id="printClose" class="propsClose" title="${t("tip.close")}">✕</button></div>
+      <div class="propsPanel wmPanel">
+        <div class="printRow">
+          <label>${t("print.printer")}<select id="printPrinter"></select></label>
+          <button id="printProps" class="printProps" title="${t("print.propsHint")}">${t("print.props")}</button>
+        </div>
+        <span id="printPaper" class="sigHint"></span>
+        <div class="printRow">
+          <label>${t("print.pages")}<select id="printScope">
+            <option value="all">${t("print.all")}</option>
+            <option value="current">${t("print.current")}</option>
+            <option value="range">${t("print.range")}</option>
+          </select></label>
+          <label id="printRangeRow" class="hidden">${t("print.rangeLabel")}<input id="printRange" type="text" autocomplete="off" spellcheck="false" /></label>
+        </div>
+        <div class="printRow">
+          <label>${t("print.color")}<select id="printColor">
+            <option value="color">${t("print.inColor")}</option>
+            <option value="gray">${t("print.inGray")}</option>
+          </select></label>
+          <label>${t("print.duplex")}<select id="printDuplex">
+            <option value="off">${t("print.duplexOff")}</option>
+            <option value="long">${t("print.duplexLong")}</option>
+            <option value="short">${t("print.duplexShort")}</option>
+          </select></label>
+        </div>
+        <div class="printRow">
+          <label>${t("print.orientation")}<select id="printOrientation">
+            <option value="auto">${t("print.orientAuto")}</option>
+            <option value="portrait">${t("print.portrait")}</option>
+            <option value="landscape">${t("print.landscape")}</option>
+          </select></label>
+          <label>${t("print.scaling")}<select id="printScaling">
+            <option value="fit">${t("print.fit")}</option>
+            <option value="shrink">${t("print.shrink")}</option>
+            <option value="actual">${t("print.actual")}</option>
+          </select></label>
+        </div>
+        <div class="printRow">
+          <label>${t("print.copies")}<input id="printCopies" type="number" min="1" max="999" step="1" value="1" /></label>
+          <span class="commentChk printCollate"><input type="checkbox" id="printCollate" /><label for="printCollate">${t("print.collate")}</label></span>
+        </div>
+        <span id="printError" class="printError" role="alert"></span>
+        <div class="wmActions">
+          <button id="printCommit" class="primaryBtn">${t("print.go")}</button>
+          <button id="printCancel">${t("tip.cancel")}</button>
+        </div>
+      </div>
+    </div>
+  </div>
   <div id="exportImgOverlay" class="propsOverlay hidden">
     <div class="propsModal" style="width:24rem;">
       <div class="propsHeader"><strong>${t("export.title")}</strong><button id="exportImgClose" class="propsClose">✕</button></div>
@@ -1853,6 +1905,15 @@ export const CSS = `
   .wmPanel input[type="text"], .wmPanel input[type="number"], .wmPanel input[type="password"], .wmPanel select {
     background:var(--bg); color:var(--text); border:1px solid var(--border-2); border-radius:5px; padding:0.35rem 0.5rem; font:inherit; }
   .wmPanel input:focus, .wmPanel select:focus { outline:2px solid var(--accent-tint); border-color:var(--accent); }
+  /* Print dialog: two fields per row, equally wide. */
+  .printRow { display:flex; gap:0.8rem; align-items:flex-end; }
+  .printRow > * { flex:1 1 0; min-width:0; }
+  .printRow > .hidden { display:none; }
+  .printRow > .printProps { flex:0 0 auto; margin:0.4rem 0; background:var(--bg); color:var(--text); border:1px solid var(--border-2); border-radius:5px; padding:0.35rem 0.9rem; cursor:pointer; }
+  .printRow > .printProps:hover:not(:disabled) { background:var(--hover); }
+  .printProps:disabled { opacity:0.5; cursor:default; }
+  .printCollate { padding-bottom:0.35rem; }
+  .printError { display:block; min-height:1.2rem; color:#c0392b; font-size:0.85rem; }
   .wmActions { display:flex; gap:0.5rem; justify-content:flex-end; margin-top:0.7rem; }
   .wmActions button { background:var(--bg); color:var(--text); border:1px solid var(--border-2); border-radius:5px; padding:0.35rem 0.9rem; cursor:pointer; }
   .wmActions button:hover { background:var(--hover); }

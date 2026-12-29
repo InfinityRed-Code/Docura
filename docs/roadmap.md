@@ -145,6 +145,7 @@ Unterschreiben — Adobe-Kernfeature.
 - [x] **Foxit-Light-Theme** als Default + Hell/Dunkel-Umschalter in den Einstellungen
 - [x] **i18n** — Deutsch (Standard) + Englisch, umschaltbar (`i18n.ts`, `t()`); komplette Oberfläche lokalisiert
 - [x] **Nativer Windows-Druckdialog** (`PrintDlgW` + GDI/pdfium-Raster auf Drucker-DC) statt Still-Druck auf Standarddrucker
+- [x] Eigener Druckdialog (1.22.0): Drucker, Seitenauswahl, Farbe/Schwarz-Weiß, beidseitig, Ausrichtung je Seite, Größe, Kopien; Treiber-Eigenschaften über `DocumentPropertiesW` (`src-tauri/src/print.rs`, `ui/src/print.ts`) statt `PrintDlgW` [S][U]
 
 > Offen aus v0.6: Feld-Berechnungen (JS-Formeln). Status-Toasts in
 > `edit.ts`/`doc.ts`/`chrome.ts`/`viewer.ts` noch nicht lokalisiert.

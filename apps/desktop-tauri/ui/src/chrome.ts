@@ -21,7 +21,8 @@ import {
   confirmDiscardChanges, confirmFormsLostInPdfa, docBaseName, doRedo, doUndo,
   openByPath, openWithDialog, saveDocument, saveDocumentAs,
 } from "./doc";
-import { deleteSelectedPages, setRibbonTab, showRibbonPanels, triggerPrint } from "./edit";
+import { deleteSelectedPages, setRibbonTab, showRibbonPanels } from "./edit";
+import { triggerPrint } from "./print";
 import { disarmAllTools } from "./annot";
 import { isColorPopoverOpenIn } from "./colorpicker";
 import { SettingsForm, type FieldValue } from "./settingsform";

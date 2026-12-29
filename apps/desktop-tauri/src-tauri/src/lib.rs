@@ -7,6 +7,7 @@ use base64::Engine;
 use parking_lot::Mutex;
 
 mod ocr;
+mod print;
 mod threed;
 mod pdfa;
 mod update;
@@ -3740,14 +3741,45 @@ async fn redo_doc(
 }
 
 #[tauri::command]
-/// Show the native OS print dialog and print the document. Returns `true` if
-/// the user printed, `false` if they cancelled.
+async fn list_printers() -> Result<Vec<print::PrinterEntry>, String> {
+    tokio::task::spawn_blocking(print::list_printers).await.map_err(|e| e.to_string())?
+}
+
+/// What the printer can do and what it is set to.
+#[tauri::command]
+async fn printer_options(printer: String) -> Result<print::PrinterOptions, String> {
+    tokio::task::spawn_blocking(move || print::printer_options(&printer)).await.map_err(|e| e.to_string())?
+}
+
+/// Show the printer driver's own settings dialog. `None` if cancelled.
+#[tauri::command]
+async fn printer_properties(
+    window: tauri::WebviewWindow,
+    printer: String,
+    choices: print::Choices,
+) -> Result<Option<print::PrinterOptions>, String> {
+    #[cfg(windows)]
+    let owner = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
+    #[cfg(not(windows))]
+    let owner = {
+        let _ = window;
+        0
+    };
+    tokio::task::spawn_blocking(move || print::printer_properties(&printer, choices, owner))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Print the chosen pages. Returns `false` if the user cancelled in a dialog
+/// of the printer.
+#[tauri::command]
 async fn print_document(
     state: tauri::State<'_, AppState>,
     document: DocumentId,
+    job: print::PrintJob,
 ) -> Result<bool, String> {
     let engine = state.engine.clone();
-    tokio::task::spawn_blocking(move || engine.print_with_dialog(document).map_err(|e| e.to_string()))
+    tokio::task::spawn_blocking(move || print::print(&*engine, document, &job))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -4571,6 +4603,9 @@ pub fn run() {
             save_attachment_cmd,
             document_metadata_cmd,
             document_permissions_cmd,
+            list_printers,
+            printer_options,
+            printer_properties,
             print_document,
             save_pdf_as,
             get_pdf_security,
